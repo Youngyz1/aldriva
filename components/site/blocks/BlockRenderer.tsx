@@ -2047,13 +2047,19 @@ async function ServicesEmbedBlockRenderer({
   block,
   tenantId,
   isTeamMember,
+  currency,
+  currencyLocale,
 }: {
   block: ServicesEmbedBlock;
   tenantId?: string;
   isTeamMember?: boolean;
+  currency?: string;
+  currencyLocale?: Locale;
 }) {
   const services = tenantId ? await resolveServicesEmbed(block, tenantId, Boolean(isTeamMember)) : [];
   const layout = block.layout ?? "grid";
+  const displayCurrency = normalizeCurrencyCode(currency) ?? "USD";
+  const locale: Locale = currencyLocale === "fr" ? "fr" : "en";
   return (
     <section className="w-full">
       <SectionHeading heading={block.heading || "Our Services"} subheading={block.subheading} />
@@ -2080,7 +2086,7 @@ async function ServicesEmbedBlockRenderer({
                     {svc.duration_minutes && <p className="text-xs text-[var(--ps-muted)]">{svc.duration_minutes} min</p>}
                   </div>
                 </div>
-                {/* TODO: multi-currency not in Phase 5 — hardcoded USD */}<div className="text-sm font-semibold text-[var(--ps-text)]">${svc.price.toFixed(2)}</div>
+                <div className="text-sm font-semibold text-[var(--ps-text)]">{formatCurrency(svc.price, displayCurrency, locale)}</div>
               </div>
             );
           })}
@@ -2104,7 +2110,7 @@ async function ServicesEmbedBlockRenderer({
                   <h3 className="text-base font-bold text-[var(--ps-text)]">{svc.title}</h3>
                   {svc.description && <p className="mt-[var(--ps-space-1)] text-xs text-[var(--ps-muted)] line-clamp-2">{svc.description}</p>}
                   <div className="mt-[var(--ps-space-3)] flex items-center justify-between">
-                    <span className="text-sm font-bold">${svc.price.toFixed(2)}</span>
+                    <span className="text-sm font-bold">{formatCurrency(svc.price, displayCurrency, locale)}</span>
                     {svc.duration_minutes && <span className="text-xs text-[var(--ps-muted)]">{svc.duration_minutes} min</span>}
                   </div>
                 </div>
@@ -2949,6 +2955,8 @@ export async function BlockRenderer({
           block={b}
           tenantId={tenantId}
           isTeamMember={isTeamMember}
+          currency={currency}
+          currencyLocale={currencyLocale}
         />
       );
       break;
