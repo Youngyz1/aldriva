@@ -40,7 +40,7 @@ export async function GET(
       } else {
         const verifiedScannerToken = verifyScannerToken(token, eventId);
         if (verifiedScannerToken.valid && verifiedScannerToken.payload && verifiedScannerToken.payload.eventId === eventId) {
-          userId = verifiedScannerToken.payload.userId;
+          userId = verifiedScannerToken.payload.userId ?? null;
         }
       }
     }

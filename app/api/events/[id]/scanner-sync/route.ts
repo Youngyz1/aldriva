@@ -40,7 +40,7 @@ export async function POST(
     if (tokenToVerify) {
       const verified = verifyScannerToken(tokenToVerify, eventId);
       if (verified.valid && verified.payload) {
-        delegatingUserId = verified.payload.userId;
+        delegatingUserId = verified.payload.userId ?? null;
         isAuthorized = true;
       }
     }
