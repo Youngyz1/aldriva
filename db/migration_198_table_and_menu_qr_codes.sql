@@ -64,12 +64,12 @@ CREATE INDEX IF NOT EXISTS idx_qr_redirect_codes_table
 
 -- ── 5. public.table_sessions ─────────────────────────────────────────────────
 -- Created lazily upon first order submission (POST), NOT on GET /q/<code>.
--- Customer guest session token is generated here.
+-- session_token_hash stores SHA-256 hash at rest (raw token never stored).
 CREATE TABLE IF NOT EXISTS public.table_sessions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   table_id uuid NOT NULL REFERENCES public.business_tables(id) ON DELETE CASCADE,
   business_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
-  session_token text NOT NULL UNIQUE DEFAULT encode(extensions.gen_random_bytes(24), 'hex'),
+  session_token_hash text NOT NULL UNIQUE CHECK (session_token_hash ~ '^[0-9a-f]{64}$'),
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'bill_requested', 'paid', 'closed')),
   opened_at timestamptz NOT NULL DEFAULT now(),
   closed_at timestamptz NULL,
@@ -77,12 +77,80 @@ CREATE TABLE IF NOT EXISTS public.table_sessions (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS idx_table_sessions_table_active
-  ON public.table_sessions(table_id) WHERE status IN ('active', 'bill_requested');
+-- Partial unique index ensures at most ONE active or bill_requested session per table
+CREATE UNIQUE INDEX IF NOT EXISTS idx_table_sessions_table_active_unique
+  ON public.table_sessions(table_id)
+  WHERE status IN ('active', 'bill_requested');
+
 CREATE INDEX IF NOT EXISTS idx_table_sessions_business
   ON public.table_sessions(business_id);
-CREATE INDEX IF NOT EXISTS idx_table_sessions_token
-  ON public.table_sessions(session_token);
+CREATE INDEX IF NOT EXISTS idx_table_sessions_token_hash
+  ON public.table_sessions(session_token_hash);
+
+-- Atomic helper to get or create an active table session without race conditions
+CREATE OR REPLACE FUNCTION public.get_or_create_active_table_session(
+  p_table_id uuid,
+  p_business_id uuid,
+  p_session_token_hash text
+)
+RETURNS TABLE (
+  session_id uuid,
+  session_token_hash text,
+  session_status text,
+  is_new boolean
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_session public.table_sessions%ROWTYPE;
+BEGIN
+  IF p_session_token_hash IS NULL OR p_session_token_hash !~ '^[0-9a-f]{64}$' THEN
+    RAISE EXCEPTION 'INVALID_SESSION_TOKEN_HASH: must be a 64-character lowercase hex string';
+  END IF;
+
+  -- 1. Try to fetch existing active/bill_requested session for this table
+  SELECT * INTO v_session
+    FROM public.table_sessions
+   WHERE table_id = p_table_id
+     AND status IN ('active', 'bill_requested')
+   LIMIT 1;
+
+  IF FOUND THEN
+    RETURN QUERY SELECT v_session.id, v_session.session_token_hash, v_session.status, false;
+    RETURN;
+  END IF;
+
+  -- 2. Insert new session handling race condition
+  INSERT INTO public.table_sessions (
+    table_id,
+    business_id,
+    session_token_hash,
+    status
+  ) VALUES (
+    p_table_id,
+    p_business_id,
+    p_session_token_hash,
+    'active'
+  )
+  ON CONFLICT (table_id) WHERE status IN ('active', 'bill_requested')
+  DO NOTHING
+  RETURNING * INTO v_session;
+
+  IF FOUND THEN
+    RETURN QUERY SELECT v_session.id, v_session.session_token_hash, v_session.status, true;
+  ELSE
+    -- Lost race, fetch the winning session
+    SELECT * INTO v_session
+      FROM public.table_sessions
+     WHERE table_id = p_table_id
+       AND status IN ('active', 'bill_requested')
+     LIMIT 1;
+    RETURN QUERY SELECT v_session.id, v_session.session_token_hash, v_session.status, false;
+  END IF;
+END;
+$$;
 
 -- ── 6. public.businesses: table_ordering_mode ────────────────────────────────
 ALTER TABLE public.businesses
@@ -111,8 +179,27 @@ ALTER TABLE public.orders
   ADD COLUMN IF NOT EXISTS table_id uuid NULL REFERENCES public.business_tables(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS table_session_id uuid NULL REFERENCES public.table_sessions(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS table_label text NULL,
+  ADD COLUMN IF NOT EXISTS guest_token_hash text NULL,
   ADD COLUMN IF NOT EXISTS dine_in_confirmation text NOT NULL DEFAULT 'not_applicable',
   ADD COLUMN IF NOT EXISTS dine_in_declined_reason text NULL;
+
+-- Validate guest_token_hash format if provided
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.orders'::regclass
+       AND conname = 'orders_guest_token_hash_check'
+  ) THEN
+    ALTER TABLE public.orders
+      ADD CONSTRAINT orders_guest_token_hash_check
+      CHECK (guest_token_hash IS NULL OR guest_token_hash ~ '^[0-9a-f]{64}$')
+      NOT VALID;
+    ALTER TABLE public.orders
+      VALIDATE CONSTRAINT orders_guest_token_hash_check;
+  END IF;
+END;
+$$;
 
 CREATE INDEX IF NOT EXISTS idx_orders_table_session_id
   ON public.orders(table_session_id) WHERE table_session_id IS NOT NULL;
@@ -120,6 +207,8 @@ CREATE INDEX IF NOT EXISTS idx_orders_table_id
   ON public.orders(table_id) WHERE table_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_orders_dine_in_pending
   ON public.orders(business_id, created_at) WHERE dine_in_confirmation = 'pending';
+CREATE INDEX IF NOT EXISTS idx_orders_dine_in_guest_pending
+  ON public.orders(guest_token_hash, business_id) WHERE dine_in_confirmation = 'pending';
 
 -- Update fulfilment_type check to include 'dine_in' via NOT VALID + VALIDATE
 DO $$
@@ -205,7 +294,192 @@ BEGIN
 END;
 $$;
 
--- ── 8. Row Level Security & Permissions ──────────────────────────────────────
+-- ── 8. Atomic Dine-In Order Submission Function ──────────────────────────────
+-- Enforces caps atomically: max 2 pending per device, max 4 pending per session.
+-- Unconditionally forces dine_in_confirmation = 'pending'.
+CREATE OR REPLACE FUNCTION public.submit_dine_in_order(
+  p_business_id uuid,
+  p_table_session_id uuid,
+  p_guest_token_hash text,
+  p_customer_name text,
+  p_customer_email text DEFAULT NULL,
+  p_customer_note text DEFAULT NULL,
+  p_currency text DEFAULT 'USD',
+  p_subtotal numeric DEFAULT 0.00,
+  p_total_amount numeric DEFAULT 0.00,
+  p_items jsonb DEFAULT '[]'::jsonb,
+  p_idempotency_key text DEFAULT NULL
+)
+RETURNS TABLE (
+  order_id uuid,
+  order_number text,
+  tracking_token text,
+  table_id uuid,
+  table_label text,
+  dine_in_confirmation text
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_session public.table_sessions%ROWTYPE;
+  v_table public.business_tables%ROWTYPE;
+  v_biz public.businesses%ROWTYPE;
+  v_organizer_id uuid;
+  v_device_pending_count int;
+  v_session_pending_count int;
+  v_order_number text;
+  v_order public.orders%ROWTYPE;
+  v_tracking_token text;
+BEGIN
+  IF p_guest_token_hash IS NULL OR p_guest_token_hash !~ '^[0-9a-f]{64}$' THEN
+    RAISE EXCEPTION 'INVALID_GUEST_TOKEN_HASH: must be a 64-character lowercase hex string';
+  END IF;
+
+  -- 1. Lock table session row to serialize submissions for this table
+  SELECT * INTO v_session
+    FROM public.table_sessions
+   WHERE id = p_table_session_id
+     AND business_id = p_business_id
+     AND status IN ('active', 'bill_requested')
+   FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'INVALID_OR_INACTIVE_TABLE_SESSION';
+  END IF;
+
+  -- Verify table exists and is active
+  SELECT * INTO v_table
+    FROM public.business_tables
+   WHERE id = v_session.table_id
+     AND business_id = p_business_id
+     AND is_active = true;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'TABLE_NOT_FOUND_OR_INACTIVE';
+  END IF;
+
+  -- Verify business exists and fetch organizer_id
+  SELECT * INTO v_biz
+    FROM public.businesses
+   WHERE id = p_business_id
+     AND is_active = true;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'BUSINESS_NOT_FOUND_OR_INACTIVE';
+  END IF;
+
+  v_organizer_id := v_biz.organizer_id;
+
+  -- 2. Check pending caps atomically under row lock
+  -- Device cap: max 2 pending dine-in orders per device per business
+  SELECT count(*) INTO v_device_pending_count
+    FROM public.orders
+   WHERE guest_token_hash = p_guest_token_hash
+     AND business_id = p_business_id
+     AND dine_in_confirmation = 'pending';
+
+  IF v_device_pending_count >= 2 THEN
+    RAISE EXCEPTION 'DEVICE_PENDING_ORDER_LIMIT_REACHED: Maximum 2 pending dine-in orders per device allowed';
+  END IF;
+
+  -- Session cap: max 4 pending dine-in orders per table session
+  SELECT count(*) INTO v_session_pending_count
+    FROM public.orders
+   WHERE table_session_id = p_table_session_id
+     AND dine_in_confirmation = 'pending';
+
+  IF v_session_pending_count >= 4 THEN
+    RAISE EXCEPTION 'TABLE_SESSION_PENDING_ORDER_LIMIT_REACHED: Maximum 4 pending dine-in orders per table session allowed';
+  END IF;
+
+  -- 3. Idempotency check
+  IF p_idempotency_key IS NOT NULL AND length(trim(p_idempotency_key)) > 0 THEN
+    SELECT * INTO v_order
+      FROM public.orders
+     WHERE organizer_id = v_organizer_id
+       AND idempotency_key = p_idempotency_key;
+
+    IF FOUND THEN
+      RETURN QUERY SELECT
+        v_order.id,
+        v_order.order_number,
+        v_order.tracking_token,
+        v_order.table_id,
+        v_order.table_label,
+        v_order.dine_in_confirmation;
+      RETURN;
+    END IF;
+  END IF;
+
+  -- 4. Generate order number & tracking token
+  v_order_number := 'DIN-' || upper(substr(encode(extensions.gen_random_bytes(4), 'hex'), 1, 6));
+  v_tracking_token := encode(extensions.gen_random_bytes(24), 'hex');
+
+  -- 5. Insert order with dine_in_confirmation UNCONDITIONALLY forced to 'pending'
+  INSERT INTO public.orders (
+    organizer_id,
+    business_id,
+    order_number,
+    tracking_token,
+    customer_name,
+    customer_phone,
+    customer_email,
+    customer_note,
+    fulfilment_type,
+    table_id,
+    table_session_id,
+    table_label,
+    guest_token_hash,
+    currency,
+    subtotal,
+    delivery_fee,
+    total_amount,
+    status,
+    payment_method,
+    payment_status,
+    dine_in_confirmation,
+    items,
+    idempotency_key
+  ) VALUES (
+    v_organizer_id,
+    p_business_id,
+    v_order_number,
+    v_tracking_token,
+    p_customer_name,
+    NULL, -- phone is optional for dine-in
+    p_customer_email,
+    p_customer_note,
+    'dine_in',
+    v_table.id,
+    v_session.id,
+    v_table.label,
+    p_guest_token_hash,
+    p_currency,
+    p_subtotal,
+    0.00,
+    p_total_amount,
+    'pending',
+    'on_fulfilment',
+    'unpaid',
+    'pending',
+    p_items,
+    p_idempotency_key
+  )
+  RETURNING * INTO v_order;
+
+  RETURN QUERY SELECT
+    v_order.id,
+    v_order.order_number,
+    v_order.tracking_token,
+    v_order.table_id,
+    v_order.table_label,
+    v_order.dine_in_confirmation;
+END;
+$$;
+
+-- ── 9. Row Level Security & Permissions ──────────────────────────────────────
 ALTER TABLE public.business_tables ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.qr_redirect_codes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.table_sessions ENABLE ROW LEVEL SECURITY;
@@ -218,6 +492,13 @@ GRANT ALL ON TABLE public.business_tables, public.qr_redirect_codes, public.tabl
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.business_tables TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.qr_redirect_codes TO authenticated;
 GRANT SELECT, UPDATE ON TABLE public.table_sessions TO authenticated;
+
+-- Revoke direct execute on helper functions from client roles, grant to service_role
+REVOKE ALL ON FUNCTION public.get_or_create_active_table_session(uuid, uuid, text) FROM anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_or_create_active_table_session(uuid, uuid, text) TO service_role;
+
+REVOKE ALL ON FUNCTION public.submit_dine_in_order(uuid, uuid, text, text, text, text, text, numeric, numeric, jsonb, text) FROM anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.submit_dine_in_order(uuid, uuid, text, text, text, text, text, numeric, numeric, jsonb, text) TO service_role;
 
 -- business_tables policies
 DROP POLICY IF EXISTS "Staff can view business tables" ON public.business_tables;

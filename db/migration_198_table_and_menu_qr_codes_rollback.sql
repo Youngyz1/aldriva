@@ -37,10 +37,14 @@ DROP TABLE IF EXISTS public.table_sessions;
 DROP TABLE IF EXISTS public.qr_redirect_codes;
 DROP TABLE IF EXISTS public.business_tables;
 
--- ── 4. Drop helper function ──────────────────────────────────────────────────
+-- ── 4. Drop helper functions ─────────────────────────────────────────────────
+DROP FUNCTION IF EXISTS public.submit_dine_in_order(uuid, uuid, text, text, text, text, text, numeric, numeric, jsonb, text);
+DROP FUNCTION IF EXISTS public.get_or_create_active_table_session(uuid, uuid, text);
 DROP FUNCTION IF EXISTS public.generate_qr_short_code();
 
 -- ── 5. Revert public.orders extensions ───────────────────────────────────────
+ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS orders_guest_token_hash_check;
+
 ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS orders_phone_required_by_fulfilment;
 ALTER TABLE public.orders ALTER COLUMN customer_phone SET NOT NULL;
 
@@ -60,6 +64,7 @@ ALTER TABLE public.orders
   CHECK (fulfilment_type IN ('pickup', 'delivery'));
 
 ALTER TABLE public.orders
+  DROP COLUMN IF EXISTS guest_token_hash,
   DROP COLUMN IF EXISTS dine_in_declined_reason,
   DROP COLUMN IF EXISTS dine_in_confirmation,
   DROP COLUMN IF EXISTS table_label,
