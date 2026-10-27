@@ -225,5 +225,11 @@
   "lib/__tests__/seating-stress.test.cjs",
   "lib/dashboard/__tests__/venue-fit-view.test.cjs",
   "lib/__tests__/migration-196-event-staff-sessions.test.cjs",
-  "lib/__tests__/sanitize-url.test.cjs"
+  "lib/__tests__/sanitize-url.test.cjs",
+  "lib/__tests__/evergreen-photo-resolution.test.cjs",
+  "lib/__tests__/invitation-image-presentation.test.cjs",
+  "lib/__tests__/website-preview-channel-and-save-queue.test.cjs",
+  "lib/__tests__/website-v2-create-flow.test.cjs",
+  "lib/__tests__/website-v2-editor-schema.test.cjs",
+  "lib/security/__tests__/website-v2-menu-choices.test.cjs"
 ]
