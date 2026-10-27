@@ -94,10 +94,10 @@ CREATE OR REPLACE FUNCTION public.get_or_create_active_table_session(
   p_session_token_hash text
 )
 RETURNS TABLE (
-  session_id uuid,
-  session_token_hash text,
-  session_status text,
-  is_new boolean
+  out_session_id uuid,
+  out_session_token_hash text,
+  out_session_status text,
+  out_is_new boolean
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -111,10 +111,10 @@ BEGIN
   END IF;
 
   -- 1. Try to fetch existing active/bill_requested session for this table
-  SELECT * INTO v_session
-    FROM public.table_sessions
-   WHERE table_id = p_table_id
-     AND status IN ('active', 'bill_requested')
+  SELECT s.* INTO v_session
+    FROM public.table_sessions s
+   WHERE s.table_id = p_table_id
+     AND s.status IN ('active', 'bill_requested')
    LIMIT 1;
 
   IF FOUND THEN
@@ -142,10 +142,10 @@ BEGIN
     RETURN QUERY SELECT v_session.id, v_session.session_token_hash, v_session.status, true;
   ELSE
     -- Lost race, fetch the winning session
-    SELECT * INTO v_session
-      FROM public.table_sessions
-     WHERE table_id = p_table_id
-       AND status IN ('active', 'bill_requested')
+    SELECT s.* INTO v_session
+      FROM public.table_sessions s
+     WHERE s.table_id = p_table_id
+       AND s.status IN ('active', 'bill_requested')
      LIMIT 1;
     RETURN QUERY SELECT v_session.id, v_session.session_token_hash, v_session.status, false;
   END IF;
@@ -211,6 +211,7 @@ CREATE INDEX IF NOT EXISTS idx_orders_dine_in_guest_pending
   ON public.orders(guest_token_hash, business_id) WHERE dine_in_confirmation = 'pending';
 
 -- Update fulfilment_type check to include 'dine_in' via NOT VALID + VALIDATE
+-- Preserves existing live constraint: (fulfilment_type = ANY (ARRAY['pickup'::text, 'delivery'::text]))
 DO $$
 BEGIN
   IF EXISTS (
@@ -223,7 +224,7 @@ BEGIN
 
   ALTER TABLE public.orders
     ADD CONSTRAINT orders_fulfilment_type_check
-    CHECK (fulfilment_type IN ('pickup', 'delivery', 'dine_in'))
+    CHECK (fulfilment_type = ANY (ARRAY['pickup'::text, 'delivery'::text, 'dine_in'::text]))
     NOT VALID;
   ALTER TABLE public.orders
     VALIDATE CONSTRAINT orders_fulfilment_type_check;
@@ -231,6 +232,7 @@ END;
 $$;
 
 -- Update delivery address required check to allow dine_in via NOT VALID + VALIDATE
+-- Preserves existing live constraint: ((((fulfilment_type = 'delivery'::text) AND (delivery_address IS NOT NULL) AND (length(TRIM(BOTH FROM delivery_address)) > 0)) OR (fulfilment_type = 'pickup'::text)))
 DO $$
 BEGIN
   IF EXISTS (
@@ -244,8 +246,9 @@ BEGIN
   ALTER TABLE public.orders
     ADD CONSTRAINT orders_delivery_address_required
     CHECK (
-      (fulfilment_type = 'delivery' AND delivery_address IS NOT NULL AND length(trim(delivery_address)) > 0)
-      OR (fulfilment_type IN ('pickup', 'dine_in'))
+      (((fulfilment_type = 'delivery'::text) AND (delivery_address IS NOT NULL) AND (length(TRIM(BOTH FROM delivery_address)) > 0))
+       OR (fulfilment_type = 'pickup'::text)
+       OR (fulfilment_type = 'dine_in'::text))
     )
     NOT VALID;
   ALTER TABLE public.orders
@@ -295,6 +298,9 @@ END;
 $$;
 
 -- ── 8. Atomic Dine-In Order Submission Function ──────────────────────────────
+-- OUT parameter names prefixed with out_ to eliminate PL/pgSQL variable ambiguity.
+-- Idempotency check executes FIRST before cap validation.
+-- Checks table_ordering_mode != 'menu_only'.
 -- Enforces caps atomically: max 2 pending per device, max 4 pending per session.
 -- Unconditionally forces dine_in_confirmation = 'pending'.
 CREATE OR REPLACE FUNCTION public.submit_dine_in_order(
@@ -311,12 +317,12 @@ CREATE OR REPLACE FUNCTION public.submit_dine_in_order(
   p_idempotency_key text DEFAULT NULL
 )
 RETURNS TABLE (
-  order_id uuid,
-  order_number text,
-  tracking_token text,
-  table_id uuid,
-  table_label text,
-  dine_in_confirmation text
+  out_order_id uuid,
+  out_order_number text,
+  out_tracking_token text,
+  out_table_id uuid,
+  out_table_label text,
+  out_dine_in_confirmation text
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -337,34 +343,11 @@ BEGIN
     RAISE EXCEPTION 'INVALID_GUEST_TOKEN_HASH: must be a 64-character lowercase hex string';
   END IF;
 
-  -- 1. Lock table session row to serialize submissions for this table
-  SELECT * INTO v_session
-    FROM public.table_sessions
-   WHERE id = p_table_session_id
-     AND business_id = p_business_id
-     AND status IN ('active', 'bill_requested')
-   FOR UPDATE;
-
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'INVALID_OR_INACTIVE_TABLE_SESSION';
-  END IF;
-
-  -- Verify table exists and is active
-  SELECT * INTO v_table
-    FROM public.business_tables
-   WHERE id = v_session.table_id
-     AND business_id = p_business_id
-     AND is_active = true;
-
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'TABLE_NOT_FOUND_OR_INACTIVE';
-  END IF;
-
-  -- Verify business exists and fetch organizer_id
-  SELECT * INTO v_biz
-    FROM public.businesses
-   WHERE id = p_business_id
-     AND is_active = true;
+  -- 1. Fetch business and organizer_id
+  SELECT b.* INTO v_biz
+    FROM public.businesses b
+   WHERE b.id = p_business_id
+     AND b.is_active = true;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'BUSINESS_NOT_FOUND_OR_INACTIVE';
@@ -372,34 +355,12 @@ BEGIN
 
   v_organizer_id := v_biz.organizer_id;
 
-  -- 2. Check pending caps atomically under row lock
-  -- Device cap: max 2 pending dine-in orders per device per business
-  SELECT count(*) INTO v_device_pending_count
-    FROM public.orders
-   WHERE guest_token_hash = p_guest_token_hash
-     AND business_id = p_business_id
-     AND dine_in_confirmation = 'pending';
-
-  IF v_device_pending_count >= 2 THEN
-    RAISE EXCEPTION 'DEVICE_PENDING_ORDER_LIMIT_REACHED: Maximum 2 pending dine-in orders per device allowed';
-  END IF;
-
-  -- Session cap: max 4 pending dine-in orders per table session
-  SELECT count(*) INTO v_session_pending_count
-    FROM public.orders
-   WHERE table_session_id = p_table_session_id
-     AND dine_in_confirmation = 'pending';
-
-  IF v_session_pending_count >= 4 THEN
-    RAISE EXCEPTION 'TABLE_SESSION_PENDING_ORDER_LIMIT_REACHED: Maximum 4 pending dine-in orders per table session allowed';
-  END IF;
-
-  -- 3. Idempotency check
+  -- 2. Idempotency check FIRST (before caps or mode checks to ensure safe retries)
   IF p_idempotency_key IS NOT NULL AND length(trim(p_idempotency_key)) > 0 THEN
-    SELECT * INTO v_order
-      FROM public.orders
-     WHERE organizer_id = v_organizer_id
-       AND idempotency_key = p_idempotency_key;
+    SELECT o.* INTO v_order
+      FROM public.orders o
+     WHERE o.organizer_id = v_organizer_id
+       AND o.idempotency_key = p_idempotency_key;
 
     IF FOUND THEN
       RETURN QUERY SELECT
@@ -413,11 +374,61 @@ BEGIN
     END IF;
   END IF;
 
-  -- 4. Generate order number & tracking token
+  -- 3. Verify ordering mode is NOT menu_only
+  IF v_biz.table_ordering_mode = 'menu_only' THEN
+    RAISE EXCEPTION 'TABLE_ORDERING_DISABLED: Business has configured table ordering to menu_only';
+  END IF;
+
+  -- 4. Lock table session row to serialize submissions for this table
+  SELECT s.* INTO v_session
+    FROM public.table_sessions s
+   WHERE s.id = p_table_session_id
+     AND s.business_id = p_business_id
+     AND s.status IN ('active', 'bill_requested')
+   FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'INVALID_OR_INACTIVE_TABLE_SESSION';
+  END IF;
+
+  -- Verify table exists and is active
+  SELECT t.* INTO v_table
+    FROM public.business_tables t
+   WHERE t.id = v_session.table_id
+     AND t.business_id = p_business_id
+     AND t.is_active = true;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'TABLE_NOT_FOUND_OR_INACTIVE';
+  END IF;
+
+  -- 5. Check pending caps atomically under row lock (fully qualified column names)
+  -- Device cap: max 2 pending dine-in orders per device per business
+  SELECT count(*) INTO v_device_pending_count
+    FROM public.orders o
+   WHERE o.guest_token_hash = p_guest_token_hash
+     AND o.business_id = p_business_id
+     AND o.dine_in_confirmation = 'pending';
+
+  IF v_device_pending_count >= 2 THEN
+    RAISE EXCEPTION 'DEVICE_PENDING_ORDER_LIMIT_REACHED: Maximum 2 pending dine-in orders per device allowed';
+  END IF;
+
+  -- Session cap: max 4 pending dine-in orders per table session
+  SELECT count(*) INTO v_session_pending_count
+    FROM public.orders o
+   WHERE o.table_session_id = p_table_session_id
+     AND o.dine_in_confirmation = 'pending';
+
+  IF v_session_pending_count >= 4 THEN
+    RAISE EXCEPTION 'TABLE_SESSION_PENDING_ORDER_LIMIT_REACHED: Maximum 4 pending dine-in orders per table session allowed';
+  END IF;
+
+  -- 6. Generate order number & tracking token
   v_order_number := 'DIN-' || upper(substr(encode(extensions.gen_random_bytes(4), 'hex'), 1, 6));
   v_tracking_token := encode(extensions.gen_random_bytes(24), 'hex');
 
-  -- 5. Insert order with dine_in_confirmation UNCONDITIONALLY forced to 'pending'
+  -- 7. Insert order with dine_in_confirmation UNCONDITIONALLY forced to 'pending'
   INSERT INTO public.orders (
     organizer_id,
     business_id,

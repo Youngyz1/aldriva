@@ -54,14 +54,14 @@ ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS orders_delivery_address_requ
 ALTER TABLE public.orders
   ADD CONSTRAINT orders_delivery_address_required
   CHECK (
-    (fulfilment_type = 'delivery' AND delivery_address IS NOT NULL AND length(trim(delivery_address)) > 0)
-    OR (fulfilment_type = 'pickup')
+    (((fulfilment_type = 'delivery'::text) AND (delivery_address IS NOT NULL) AND (length(TRIM(BOTH FROM delivery_address)) > 0))
+     OR (fulfilment_type = 'pickup'::text))
   );
 
 ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS orders_fulfilment_type_check;
 ALTER TABLE public.orders
   ADD CONSTRAINT orders_fulfilment_type_check
-  CHECK (fulfilment_type IN ('pickup', 'delivery'));
+  CHECK (fulfilment_type = ANY (ARRAY['pickup'::text, 'delivery'::text]));
 
 ALTER TABLE public.orders
   DROP COLUMN IF EXISTS guest_token_hash,

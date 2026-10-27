@@ -14,36 +14,86 @@ DECLARE
   v_order_rec record;
   v_cap_error_raised boolean := false;
   v_unique_error_raised boolean := false;
+  v_menu_only_error_raised boolean := false;
+  v_orig_ordering_mode text;
 BEGIN
   -- ── 1. Check tables exist ───────────────────────────────────────────────────
-  ASSERT (SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'business_tables')),
-    'Assertion Failed: business_tables table missing';
-  ASSERT (SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'qr_redirect_codes')),
-    'Assertion Failed: qr_redirect_codes table missing';
-  ASSERT (SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'table_sessions')),
-    'Assertion Failed: table_sessions table missing';
+  ASSERT (SELECT EXISTS (
+    SELECT 1 FROM information_schema.tables
+     WHERE table_schema = 'public'
+       AND table_name = 'business_tables'
+  )), 'Assertion Failed: business_tables table missing';
+
+  ASSERT (SELECT EXISTS (
+    SELECT 1 FROM information_schema.tables
+     WHERE table_schema = 'public'
+       AND table_name = 'qr_redirect_codes'
+  )), 'Assertion Failed: qr_redirect_codes table missing';
+
+  ASSERT (SELECT EXISTS (
+    SELECT 1 FROM information_schema.tables
+     WHERE table_schema = 'public'
+       AND table_name = 'table_sessions'
+  )), 'Assertion Failed: table_sessions table missing';
 
   -- ── 2. Check columns on orders ──────────────────────────────────────────────
-  ASSERT (SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'table_id')),
-    'Assertion Failed: orders.table_id missing';
-  ASSERT (SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'table_session_id')),
-    'Assertion Failed: orders.table_session_id missing';
-  ASSERT (SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'table_label')),
-    'Assertion Failed: orders.table_label missing';
-  ASSERT (SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'guest_token_hash')),
-    'Assertion Failed: orders.guest_token_hash missing';
-  ASSERT (SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'dine_in_confirmation')),
-    'Assertion Failed: orders.dine_in_confirmation missing';
-  ASSERT (SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'dine_in_declined_reason')),
-    'Assertion Failed: orders.dine_in_declined_reason missing';
+  ASSERT (SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public'
+       AND table_name = 'orders'
+       AND column_name = 'table_id'
+  )), 'Assertion Failed: orders.table_id missing';
+
+  ASSERT (SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public'
+       AND table_name = 'orders'
+       AND column_name = 'table_session_id'
+  )), 'Assertion Failed: orders.table_session_id missing';
+
+  ASSERT (SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public'
+       AND table_name = 'orders'
+       AND column_name = 'table_label'
+  )), 'Assertion Failed: orders.table_label missing';
+
+  ASSERT (SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public'
+       AND table_name = 'orders'
+       AND column_name = 'guest_token_hash'
+  )), 'Assertion Failed: orders.guest_token_hash missing';
+
+  ASSERT (SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public'
+       AND table_name = 'orders'
+       AND column_name = 'dine_in_confirmation'
+  )), 'Assertion Failed: orders.dine_in_confirmation missing';
+
+  ASSERT (SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public'
+       AND table_name = 'orders'
+       AND column_name = 'dine_in_declined_reason'
+  )), 'Assertion Failed: orders.dine_in_declined_reason missing';
 
   -- ── 3. Check customer_phone is nullable ─────────────────────────────────────
-  ASSERT (SELECT is_nullable = 'YES' FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'customer_phone'),
+  ASSERT (SELECT is_nullable = 'YES'
+            FROM information_schema.columns
+           WHERE table_schema = 'public'
+             AND table_name = 'orders'
+             AND column_name = 'customer_phone'),
     'Assertion Failed: orders.customer_phone must be nullable for dine-in';
 
   -- ── 4. Check businesses.table_ordering_mode exists ──────────────────────────
-  ASSERT (SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'businesses' AND column_name = 'table_ordering_mode')),
-    'Assertion Failed: businesses.table_ordering_mode missing';
+  ASSERT (SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public'
+       AND table_name = 'businesses'
+       AND column_name = 'table_ordering_mode'
+  )), 'Assertion Failed: businesses.table_ordering_mode missing';
 
   -- ── 5. Check RLS is enabled on all 3 new tables ─────────────────────────────
   ASSERT (SELECT rowsecurity FROM pg_tables WHERE schemaname = 'public' AND tablename = 'business_tables'),
@@ -84,11 +134,11 @@ BEGIN
      WHERE proname = 'submit_dine_in_order'
   )), 'Assertion Failed: function submit_dine_in_order missing';
 
-  -- ── 10. Behavioral Simulation Test (Atomic Caps & Constraints) ──────────────
-  -- Pick any active business to test or run in a dry-run sub-block
-  SELECT id, organizer_id INTO v_test_biz_id, v_test_org_id
-    FROM public.businesses
-   WHERE is_active = true
+  -- ── 10. Behavioral Simulation Test (Atomic Caps, Modes & Constraints) ───────
+  SELECT b.id, b.organizer_id, b.table_ordering_mode
+    INTO v_test_biz_id, v_test_org_id, v_orig_ordering_mode
+    FROM public.businesses b
+   WHERE b.is_active = true
    LIMIT 1;
 
   IF v_test_biz_id IS NOT NULL THEN
@@ -98,7 +148,7 @@ BEGIN
     RETURNING id INTO v_test_table_id;
 
     -- B. Test active session creation via get_or_create_active_table_session
-    SELECT session_id INTO v_test_session_id
+    SELECT out_session_id INTO v_test_session_id
       FROM public.get_or_create_active_table_session(v_test_table_id, v_test_biz_id, v_test_session_hash);
 
     ASSERT v_test_session_id IS NOT NULL,
@@ -115,7 +165,40 @@ BEGIN
     ASSERT v_unique_error_raised = true,
       'Assertion Failed: partial unique index did not prevent duplicate active session for table';
 
-    -- D. Test atomic dine-in order submission (order 1)
+    -- D. Test table_ordering_mode = 'menu_only' REJECTS order submission
+    UPDATE public.businesses
+       SET table_ordering_mode = 'menu_only'
+     WHERE id = v_test_biz_id;
+
+    BEGIN
+      SELECT * INTO v_order_rec
+        FROM public.submit_dine_in_order(
+          v_test_biz_id,
+          v_test_session_id,
+          v_test_guest_hash,
+          'Guest Reject Test',
+          NULL,
+          NULL,
+          'USD',
+          10.00,
+          10.00,
+          '[]'::jsonb
+        );
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLERRM LIKE '%TABLE_ORDERING_DISABLED%' THEN
+        v_menu_only_error_raised := true;
+      END IF;
+    END;
+
+    ASSERT v_menu_only_error_raised = true,
+      'Assertion Failed: submit_dine_in_order did not reject order when table_ordering_mode = menu_only';
+
+    -- Restore original table_ordering_mode
+    UPDATE public.businesses
+       SET table_ordering_mode = COALESCE(v_orig_ordering_mode, 'order_pay_later')
+     WHERE id = v_test_biz_id;
+
+    -- E. Test atomic dine-in order submission (order 1 succeeds)
     SELECT * INTO v_order_rec
       FROM public.submit_dine_in_order(
         v_test_biz_id,
@@ -130,10 +213,10 @@ BEGIN
         '[]'::jsonb
       );
 
-    ASSERT v_order_rec.dine_in_confirmation = 'pending',
+    ASSERT v_order_rec.out_dine_in_confirmation = 'pending',
       'Assertion Failed: submit_dine_in_order did not force dine_in_confirmation = pending';
 
-    -- E. Test atomic dine-in order submission (order 2)
+    -- F. Test atomic dine-in order submission (order 2 succeeds)
     SELECT * INTO v_order_rec
       FROM public.submit_dine_in_order(
         v_test_biz_id,
@@ -148,7 +231,7 @@ BEGIN
         '[]'::jsonb
       );
 
-    -- F. Test per-device cap limit (order 3 for same device must raise DEVICE_PENDING_ORDER_LIMIT_REACHED)
+    -- G. Test per-device cap limit (order 3 for same device must raise DEVICE_PENDING_ORDER_LIMIT_REACHED)
     BEGIN
       SELECT * INTO v_order_rec
         FROM public.submit_dine_in_order(
@@ -178,6 +261,6 @@ BEGIN
     DELETE FROM public.business_tables WHERE id = v_test_table_id;
   END IF;
 
-  RAISE NOTICE 'Migration 198 all pre/post-checks and cap simulation passed successfully!';
+  RAISE NOTICE 'Migration 198 all pre/post-checks, menu_only mode guard, and cap simulation passed successfully!';
 END;
 $$;
