@@ -77,6 +77,106 @@ CREATE TABLE IF NOT EXISTS public.table_sessions (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Self-healing reconciliation for environments where draft 1 (bea9888) was previously applied
+DO $$
+DECLARE
+  v_invalid_active_count integer;
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public'
+       AND table_name = 'table_sessions'
+       AND column_name = 'session_token_hash'
+  ) THEN
+    -- Check if legacy session_token column exists
+    IF EXISTS (
+      SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND table_name = 'table_sessions'
+         AND column_name = 'session_token'
+    ) THEN
+      -- Safety check: ensure no active/bill_requested sessions have null or empty tokens
+      SELECT count(*) INTO v_invalid_active_count
+        FROM public.table_sessions
+       WHERE status IN ('active', 'bill_requested')
+         AND (session_token IS NULL OR char_length(btrim(session_token)) = 0);
+
+      IF v_invalid_active_count > 0 THEN
+        RAISE EXCEPTION
+          'MIGRATION_198_BLOCKED: % active table_session(s) have NULL or empty session_token. Refusing to invent synthetic hashes. Resolve or close these sessions manually before running migration.',
+          v_invalid_active_count;
+      END IF;
+
+      -- Add session_token_hash as nullable initially
+      ALTER TABLE public.table_sessions
+        ADD COLUMN session_token_hash text NULL;
+
+      -- Deterministically compute SHA-256 for all sessions that have a token
+      UPDATE public.table_sessions
+         SET session_token_hash = encode(extensions.digest(session_token, 'sha256'), 'hex')
+       WHERE session_token IS NOT NULL AND char_length(btrim(session_token)) > 0;
+
+      -- For closed/paid legacy sessions with null tokens (if any exist), assign a deterministic closed-tombstone hash
+      UPDATE public.table_sessions
+         SET session_token_hash = encode(extensions.digest('closed_legacy_session:' || id::text, 'sha256'), 'hex')
+       WHERE session_token_hash IS NULL AND status IN ('closed', 'paid');
+
+      -- If any rows still lack a hash (e.g. unknown status), raise exception rather than fabricating tokens
+      IF EXISTS (
+        SELECT 1 FROM public.table_sessions WHERE session_token_hash IS NULL
+      ) THEN
+        RAISE EXCEPTION 'MIGRATION_198_BLOCKED: Unmapped rows remain without session_token_hash. Manual inspection required.';
+      END IF;
+
+      -- Now enforce NOT NULL and format check
+      ALTER TABLE public.table_sessions
+        ALTER COLUMN session_token_hash SET NOT NULL;
+
+      ALTER TABLE public.table_sessions
+        ADD CONSTRAINT table_sessions_session_token_hash_check
+        CHECK (session_token_hash ~ '^[0-9a-f]{64}$');
+
+      ALTER TABLE public.table_sessions
+        ADD CONSTRAINT table_sessions_session_token_hash_key UNIQUE (session_token_hash);
+
+      -- Complete the security migration: drop plaintext token column and its index
+      DROP INDEX IF EXISTS public.idx_table_sessions_token;
+      ALTER TABLE public.table_sessions DROP CONSTRAINT IF EXISTS table_sessions_session_token_key;
+      ALTER TABLE public.table_sessions DROP COLUMN IF EXISTS session_token;
+    ELSE
+      -- table_sessions exists without session_token and without session_token_hash
+      ALTER TABLE public.table_sessions
+        ADD COLUMN session_token_hash text NOT NULL UNIQUE CHECK (session_token_hash ~ '^[0-9a-f]{64}$');
+    END IF;
+  END IF;
+END;
+$$;
+
+-- Guard duplicate active sessions: never guess or arbitrarily close/delete sessions
+DO $$
+DECLARE
+  v_dup_tables integer;
+BEGIN
+  SELECT count(*) INTO v_dup_tables
+    FROM (
+      SELECT table_id
+        FROM public.table_sessions
+       WHERE status IN ('active', 'bill_requested')
+       GROUP BY table_id
+      HAVING count(*) > 1
+    ) dups;
+
+  IF v_dup_tables > 0 THEN
+    RAISE EXCEPTION
+      'MIGRATION_198_BLOCKED: % table(s) have duplicate active/bill_requested sessions. Automatic index creation refused to prevent arbitrary data loss. Resolve duplicates manually before retrying.',
+      v_dup_tables;
+  END IF;
+END;
+$$;
+
+-- Clean up legacy non-unique active sessions index from bea9888 draft if present
+DROP INDEX IF EXISTS public.idx_table_sessions_table_active;
+
 -- Partial unique index ensures at most ONE active or bill_requested session per table
 CREATE UNIQUE INDEX IF NOT EXISTS idx_table_sessions_table_active_unique
   ON public.table_sessions(table_id)
@@ -101,7 +201,7 @@ RETURNS TABLE (
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, extensions
+SET search_path = pg_catalog, public, extensions
 AS $$
 DECLARE
   v_session public.table_sessions%ROWTYPE;
@@ -110,10 +210,21 @@ BEGIN
     RAISE EXCEPTION 'INVALID_SESSION_TOKEN_HASH: must be a 64-character lowercase hex string';
   END IF;
 
-  -- 1. Try to fetch existing active/bill_requested session for this table
+  -- 1. Strictly verify table exists, is active, and belongs to p_business_id
+  IF NOT EXISTS (
+    SELECT 1 FROM public.business_tables t
+     WHERE t.id = p_table_id
+       AND t.business_id = p_business_id
+       AND t.is_active = true
+  ) THEN
+    RAISE EXCEPTION 'TABLE_NOT_FOUND_OR_BUSINESS_MISMATCH: Table % does not exist, is inactive, or does not belong to business %', p_table_id, p_business_id;
+  END IF;
+
+  -- 2. Try to fetch existing active/bill_requested session for this table and business
   SELECT s.* INTO v_session
     FROM public.table_sessions s
    WHERE s.table_id = p_table_id
+     AND s.business_id = p_business_id
      AND s.status IN ('active', 'bill_requested')
    LIMIT 1;
 
@@ -122,7 +233,7 @@ BEGIN
     RETURN;
   END IF;
 
-  -- 2. Insert new session handling race condition
+  -- 3. Insert new session handling race condition
   INSERT INTO public.table_sessions (
     table_id,
     business_id,
@@ -145,6 +256,7 @@ BEGIN
     SELECT s.* INTO v_session
       FROM public.table_sessions s
      WHERE s.table_id = p_table_id
+       AND s.business_id = p_business_id
        AND s.status IN ('active', 'bill_requested')
      LIMIT 1;
     RETURN QUERY SELECT v_session.id, v_session.session_token_hash, v_session.status, false;
@@ -158,18 +270,21 @@ ALTER TABLE public.businesses
 
 DO $$
 BEGIN
-  IF NOT EXISTS (
+  -- If constraint exists, drop and replace to ensure all 5 modes are supported
+  IF EXISTS (
     SELECT 1 FROM pg_constraint
      WHERE conrelid = 'public.businesses'::regclass
        AND conname = 'businesses_table_ordering_mode_check'
   ) THEN
-    ALTER TABLE public.businesses
-      ADD CONSTRAINT businesses_table_ordering_mode_check
-      CHECK (table_ordering_mode IN ('menu_only', 'order_pay_later', 'pay_online_first'))
-      NOT VALID;
-    ALTER TABLE public.businesses
-      VALIDATE CONSTRAINT businesses_table_ordering_mode_check;
+    ALTER TABLE public.businesses DROP CONSTRAINT businesses_table_ordering_mode_check;
   END IF;
+
+  ALTER TABLE public.businesses
+    ADD CONSTRAINT businesses_table_ordering_mode_check
+    CHECK (table_ordering_mode IN ('disabled', 'menu_only', 'order_pay_later', 'order_pay_now', 'pay_online_first'))
+    NOT VALID;
+  ALTER TABLE public.businesses
+    VALIDATE CONSTRAINT businesses_table_ordering_mode_check;
 END;
 $$;
 
@@ -298,10 +413,11 @@ END;
 $$;
 
 -- ── 8. Atomic Dine-In Order Submission Function ──────────────────────────────
--- OUT parameter names prefixed with out_ to eliminate PL/pgSQL variable ambiguity.
 -- Idempotency check executes FIRST before cap validation.
 -- Checks table_ordering_mode != 'menu_only'.
+-- Device-level advisory lock serializes submissions across distinct table sessions.
 -- Enforces caps atomically: max 2 pending per device, max 4 pending per session.
+-- Bounded retry loop on orders_organizer_order_number_key collisions.
 -- Unconditionally forces dine_in_confirmation = 'pending'.
 CREATE OR REPLACE FUNCTION public.submit_dine_in_order(
   p_business_id uuid,
@@ -326,7 +442,7 @@ RETURNS TABLE (
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, extensions
+SET search_path = pg_catalog, public, extensions
 AS $$
 DECLARE
   v_session public.table_sessions%ROWTYPE;
@@ -338,6 +454,8 @@ DECLARE
   v_order_number text;
   v_order public.orders%ROWTYPE;
   v_tracking_token text;
+  v_attempt int;
+  v_constraint_name text;
 BEGIN
   IF p_guest_token_hash IS NULL OR p_guest_token_hash !~ '^[0-9a-f]{64}$' THEN
     RAISE EXCEPTION 'INVALID_GUEST_TOKEN_HASH: must be a 64-character lowercase hex string';
@@ -347,7 +465,7 @@ BEGIN
   SELECT b.* INTO v_biz
     FROM public.businesses b
    WHERE b.id = p_business_id
-     AND b.is_active = true;
+     AND b.status = 'active';
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'BUSINESS_NOT_FOUND_OR_INACTIVE';
@@ -355,7 +473,7 @@ BEGIN
 
   v_organizer_id := v_biz.organizer_id;
 
-  -- 2. Idempotency check FIRST (before caps or mode checks to ensure safe retries)
+  -- 2. Fast pre-lock idempotency check
   IF p_idempotency_key IS NOT NULL AND length(trim(p_idempotency_key)) > 0 THEN
     SELECT o.* INTO v_order
       FROM public.orders o
@@ -363,6 +481,13 @@ BEGIN
        AND o.idempotency_key = p_idempotency_key;
 
     IF FOUND THEN
+      -- Anti-tamper verification: reject material payload differences
+      IF v_order.business_id != p_business_id
+         OR v_order.total_amount != p_total_amount
+         OR v_order.currency != p_currency THEN
+        RAISE EXCEPTION 'IDEMPOTENCY_KEY_PAYLOAD_MISMATCH: Idempotency key % was already used for a different order payload', p_idempotency_key;
+      END IF;
+
       RETURN QUERY SELECT
         v_order.id,
         v_order.order_number,
@@ -374,12 +499,23 @@ BEGIN
     END IF;
   END IF;
 
-  -- 3. Verify ordering mode is NOT menu_only
-  IF v_biz.table_ordering_mode = 'menu_only' THEN
-    RAISE EXCEPTION 'TABLE_ORDERING_DISABLED: Business has configured table ordering to menu_only';
+  -- 3. Verify ordering mode allows order placement
+  IF v_biz.table_ordering_mode = 'disabled' THEN
+    RAISE EXCEPTION 'TABLE_ORDERING_DISABLED: Business has disabled table ordering';
+  ELSIF v_biz.table_ordering_mode = 'menu_only' THEN
+    RAISE EXCEPTION 'TABLE_ORDERING_MENU_ONLY: Business has configured table ordering to menu_only';
   END IF;
 
-  -- 4. Lock table session row to serialize submissions for this table
+  -- 4. Acquire transaction-level advisory lock on guest device hash.
+  -- Serializes all submissions from the same guest device across the entire database,
+  -- preventing concurrent submissions across distinct table sessions from bypassing the device pending cap.
+  -- Uses two 32-bit integer keys derived via hashtext() across the 64-hex token hash.
+  PERFORM pg_advisory_xact_lock(
+    hashtext(substr(p_guest_token_hash, 1, 32)),
+    hashtext(substr(p_guest_token_hash, 33, 32))
+  );
+
+  -- 5. Lock table session row to serialize submissions targeting this specific table
   SELECT s.* INTO v_session
     FROM public.table_sessions s
    WHERE s.id = p_table_session_id
@@ -402,7 +538,32 @@ BEGIN
     RAISE EXCEPTION 'TABLE_NOT_FOUND_OR_INACTIVE';
   END IF;
 
-  -- 5. Check pending caps atomically under row lock (fully qualified column names)
+  -- Recheck idempotency key under lock to handle concurrent requests with same key
+  IF p_idempotency_key IS NOT NULL AND length(trim(p_idempotency_key)) > 0 THEN
+    SELECT o.* INTO v_order
+      FROM public.orders o
+     WHERE o.organizer_id = v_organizer_id
+       AND o.idempotency_key = p_idempotency_key;
+
+    IF FOUND THEN
+      IF v_order.table_id != v_table.id
+         OR v_order.total_amount != p_total_amount
+         OR v_order.currency != p_currency THEN
+        RAISE EXCEPTION 'IDEMPOTENCY_KEY_PAYLOAD_MISMATCH: Idempotency key % was already used for a different order payload', p_idempotency_key;
+      END IF;
+
+      RETURN QUERY SELECT
+        v_order.id,
+        v_order.order_number,
+        v_order.tracking_token,
+        v_order.table_id,
+        v_order.table_label,
+        v_order.dine_in_confirmation;
+      RETURN;
+    END IF;
+  END IF;
+
+  -- 6. Check pending caps atomically under locks (fully qualified column names)
   -- Device cap: max 2 pending dine-in orders per device per business
   SELECT count(*) INTO v_device_pending_count
     FROM public.orders o
@@ -424,61 +585,97 @@ BEGIN
     RAISE EXCEPTION 'TABLE_SESSION_PENDING_ORDER_LIMIT_REACHED: Maximum 4 pending dine-in orders per table session allowed';
   END IF;
 
-  -- 6. Generate order number & tracking token
-  v_order_number := 'DIN-' || upper(substr(encode(extensions.gen_random_bytes(4), 'hex'), 1, 6));
+  -- 7. Insert order with bounded retry loop on order number collisions
+  -- Protects against random collision on orders_organizer_order_number_key
   v_tracking_token := encode(extensions.gen_random_bytes(24), 'hex');
 
-  -- 7. Insert order with dine_in_confirmation UNCONDITIONALLY forced to 'pending'
-  INSERT INTO public.orders (
-    organizer_id,
-    business_id,
-    order_number,
-    tracking_token,
-    customer_name,
-    customer_phone,
-    customer_email,
-    customer_note,
-    fulfilment_type,
-    table_id,
-    table_session_id,
-    table_label,
-    guest_token_hash,
-    currency,
-    subtotal,
-    delivery_fee,
-    total_amount,
-    status,
-    payment_method,
-    payment_status,
-    dine_in_confirmation,
-    items,
-    idempotency_key
-  ) VALUES (
-    v_organizer_id,
-    p_business_id,
-    v_order_number,
-    v_tracking_token,
-    p_customer_name,
-    NULL, -- phone is optional for dine-in
-    p_customer_email,
-    p_customer_note,
-    'dine_in',
-    v_table.id,
-    v_session.id,
-    v_table.label,
-    p_guest_token_hash,
-    p_currency,
-    p_subtotal,
-    0.00,
-    p_total_amount,
-    'pending',
-    'on_fulfilment',
-    'unpaid',
-    'pending',
-    p_items,
-    p_idempotency_key
-  )
-  RETURNING * INTO v_order;
+  FOR v_attempt IN 1..5 LOOP
+    BEGIN
+      v_order_number := 'DIN-' || upper(substr(encode(extensions.gen_random_bytes(4), 'hex'), 1, 6));
+
+      -- Unconditionally forces dine_in_confirmation = 'pending'
+      INSERT INTO public.orders (
+        organizer_id,
+        business_id,
+        order_number,
+        tracking_token,
+        customer_name,
+        customer_phone,
+        customer_email,
+        customer_note,
+        fulfilment_type,
+        table_id,
+        table_session_id,
+        table_label,
+        guest_token_hash,
+        currency,
+        subtotal,
+        delivery_fee,
+        total_amount,
+        status,
+        payment_method,
+        payment_status,
+        dine_in_confirmation,
+        items,
+        idempotency_key
+      ) VALUES (
+        v_organizer_id,
+        p_business_id,
+        v_order_number,
+        v_tracking_token,
+        p_customer_name,
+        NULL, -- phone is optional for dine-in
+        p_customer_email,
+        p_customer_note,
+        'dine_in',
+        v_table.id,
+        v_session.id,
+        v_table.label,
+        p_guest_token_hash,
+        p_currency,
+        p_subtotal,
+        0.00,
+        p_total_amount,
+        'pending',
+        'on_fulfilment',
+        'unpaid',
+        'pending',
+        p_items,
+        p_idempotency_key
+      )
+      RETURNING * INTO v_order;
+
+      EXIT; -- Successfully inserted, exit retry loop
+    EXCEPTION WHEN unique_violation THEN
+      GET STACKED DIAGNOSTICS v_constraint_name = CONSTRAINT_NAME;
+      IF v_constraint_name = 'orders_organizer_order_number_key' AND v_attempt < 5 THEN
+        -- Collision on random 6-hex order number; retry with freshly generated code
+        CONTINUE;
+      ELSIF v_constraint_name LIKE '%idempotency%' THEN
+        -- Race on idempotency key won by concurrent transaction: fetch winner's order and verify payload
+        SELECT o.* INTO v_order
+          FROM public.orders o
+         WHERE o.organizer_id = v_organizer_id
+           AND o.idempotency_key = p_idempotency_key;
+
+        IF FOUND THEN
+          IF v_order.total_amount != p_total_amount OR v_order.currency != p_currency THEN
+            RAISE EXCEPTION 'IDEMPOTENCY_KEY_PAYLOAD_MISMATCH: Idempotency key % was already used for a different order payload', p_idempotency_key;
+          END IF;
+          EXIT; -- successfully recovered winner's order
+        ELSE
+          RAISE;
+        END IF;
+      ELSE
+        -- Re-raise unexpected unique violations or exhausted retries
+        IF v_constraint_name = 'orders_organizer_order_number_key' THEN
+          RAISE EXCEPTION 'ORDER_NUMBER_COLLISION_MAX_RETRIES_EXCEEDED: Failed to allocate unique order number after % attempts', v_attempt;
+        ELSE
+          RAISE;
+        END IF;
+      END IF;
+    END;
+  END LOOP;
 
   RETURN QUERY SELECT
     v_order.id,
@@ -496,7 +693,7 @@ ALTER TABLE public.qr_redirect_codes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.table_sessions ENABLE ROW LEVEL SECURITY;
 
 -- Revoke blanket public and client privileges
-REVOKE ALL ON TABLE public.business_tables, public.qr_redirect_codes, public.table_sessions FROM anon, authenticated;
+REVOKE ALL ON TABLE public.business_tables, public.qr_redirect_codes, public.table_sessions FROM PUBLIC, anon, authenticated;
 GRANT ALL ON TABLE public.business_tables, public.qr_redirect_codes, public.table_sessions TO service_role;
 
 -- Authenticated staff permissions (scoped via business organizer membership)
@@ -505,11 +702,22 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.qr_redirect_codes TO authen
 GRANT SELECT, UPDATE ON TABLE public.table_sessions TO authenticated;
 
 -- Revoke direct execute on helper functions from client roles, grant to service_role
-REVOKE ALL ON FUNCTION public.get_or_create_active_table_session(uuid, uuid, text) FROM anon, authenticated;
+REVOKE ALL ON FUNCTION public.get_or_create_active_table_session(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_or_create_active_table_session(uuid, uuid, text) TO service_role;
 
-REVOKE ALL ON FUNCTION public.submit_dine_in_order(uuid, uuid, text, text, text, text, text, numeric, numeric, jsonb, text) FROM anon, authenticated;
+REVOKE ALL ON FUNCTION public.submit_dine_in_order(uuid, uuid, text, text, text, text, text, numeric, numeric, jsonb, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.submit_dine_in_order(uuid, uuid, text, text, text, text, text, numeric, numeric, jsonb, text) TO service_role;
+
+-- Ensure helper functions are owned by postgres/system role
+DO $$
+BEGIN
+  EXECUTE 'ALTER FUNCTION public.generate_qr_short_code() OWNER TO postgres';
+  EXECUTE 'ALTER FUNCTION public.get_or_create_active_table_session(uuid, uuid, text) OWNER TO postgres';
+  EXECUTE 'ALTER FUNCTION public.submit_dine_in_order(uuid, uuid, text, text, text, text, text, numeric, numeric, jsonb, text) OWNER TO postgres';
+EXCEPTION WHEN OTHERS THEN
+  NULL;
+END;
+$$;
 
 -- business_tables policies
 DROP POLICY IF EXISTS "Staff can view business tables" ON public.business_tables;

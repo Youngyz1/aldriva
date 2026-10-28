@@ -4,6 +4,7 @@ import { savannahArimoFont } from "@/lib/site-fonts";
 import { notFound } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { getTranslations } from "next-intl/server";
+import { cacheLife } from "next/cache";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { hasEntityAccess, ENTITY_ROLES_ALL } from "@/lib/entity-auth";
@@ -56,12 +57,14 @@ import { SiteFooter } from "@/components/site/SiteFooter";
 import { V2SiteHeader } from "@/components/site/v2/V2SiteHeader";
 import { V2SiteFooter } from "@/components/site/v2/V2SiteFooter";
 import { DraftPreviewBanner } from "@/components/site/DraftPreviewBanner";
+import { TABLE_CONTEXT_COOKIE, type TableContextPayload } from "@/lib/table-qr";
 
 interface Props {
   params: Promise<{
     slug: string;
     page?: string[];
   }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
 
 const tableFlameFont = Fraunces({
@@ -125,6 +128,16 @@ function applySavannahSectionBands(
   });
 }
 
+interface LinkedBusinessRecord {
+  id?: string | null;
+  country?: string | null;
+  industry?: string | null;
+  category?: string | null;
+  business_type?: string | null;
+  offerings?: unknown;
+  table_ordering_mode?: string | null;
+}
+
 // ---------------------------------------------------------------------------
 // Data resolution helper
 // ---------------------------------------------------------------------------
@@ -140,6 +153,7 @@ export async function resolveWebsiteAndPage(
   currency: string;
   currencyLocale: Locale;
   hasPublishedMenuPage: boolean;
+  linkedBusiness?: LinkedBusinessRecord | null;
 }> {
   const supabaseAdmin = createSupabaseAdmin();
 
@@ -151,7 +165,7 @@ export async function resolveWebsiteAndPage(
     .maybeSingle();
 
   if (!websiteRow) {
-    return { website: null, targetPage: null, navItems: [], isTeamMember: false, currency: "USD", currencyLocale: "en", hasPublishedMenuPage: false };
+    return { website: null, targetPage: null, navItems: [], isTeamMember: false, currency: "USD", currencyLocale: "en", hasPublishedMenuPage: false, linkedBusiness: null };
   }
 
   const website = websiteRow as TenantWebsite;
@@ -175,7 +189,7 @@ export async function resolveWebsiteAndPage(
   // business's country (CI → XOF), else USD so legacy sites never change.
   const { data: countryRow } = await supabaseAdmin
     .from("businesses")
-    .select("id, country, industry, category, business_type, offerings, created_at")
+    .select("id, country, industry, category, business_type, offerings, table_ordering_mode, created_at")
     .eq("organizer_id", website.tenant_id)
     .order("created_at", { ascending: true })
     .limit(1)
@@ -187,6 +201,7 @@ export async function resolveWebsiteAndPage(
     category?: string | null;
     business_type?: string | null;
     offerings?: unknown;
+    table_ordering_mode?: string | null;
   } | null;
   const currency = resolveStorefrontCurrency(
     (website as { metadata?: unknown }).metadata,
@@ -351,6 +366,7 @@ export async function resolveWebsiteAndPage(
         resolved: routeResolved,
         availablePageSlugs: routeSelection.availablePageSlugs,
       },
+      linkedBusiness,
     };
   }
 
@@ -434,22 +450,62 @@ export async function resolveWebsiteAndPage(
     currency,
     currencyLocale,
     hasPublishedMenuPage: publishedPages.some((page) => page.slug === "menu"),
+    linkedBusiness,
   };
 }
 
 // ---------------------------------------------------------------------------
 // Dynamic SEO Metadata Generation
 // ---------------------------------------------------------------------------
+async function getCachedPublicPageSeo(slug: string, requestedPageSlug: string | null) {
+  "use cache";
+  cacheLife({ revalidate: 60 });
+
+  const admin = createSupabaseAdmin();
+  const { data: website } = await admin
+    .from("tenant_websites")
+    .select("id, slug, status, site_title, seo_description, site_tagline, seo_og_image")
+    .eq("slug", slug)
+    .eq("status", "published")
+    .maybeSingle();
+
+  if (!website) return null;
+
+  let pagesQuery = admin
+    .from("website_pages")
+    .select("title, slug, seo_title, seo_description, seo_og_image, is_home, status")
+    .eq("website_id", website.id)
+    .eq("status", "published")
+    .order("sort_order", { ascending: true })
+    .order("created_at", { ascending: true })
+    .order("id", { ascending: true });
+
+  if (requestedPageSlug) pagesQuery = pagesQuery.eq("slug", requestedPageSlug);
+
+  const { data: pageRows } = await pagesQuery;
+  const pages = pageRows ?? [];
+  const targetPage = requestedPageSlug
+    ? pages[0]
+    : pages.find((page) => page.is_home) ??
+      pages.find((page) => page.slug === "home") ??
+      pages[0];
+
+  if (!targetPage) return null;
+  return { website, targetPage };
+}
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug, page: pageSlugArr } = await params;
-  const { website, targetPage } = await resolveWebsiteAndPage(slug, pageSlugArr);
+  const seo = await getCachedPublicPageSeo(slug, pageSlugArr?.[0] ?? null);
 
-  if (!website || !targetPage) {
+  if (!seo) {
     return {
       title: "Page Not Found",
       robots: { index: false, follow: false },
     };
   }
+
+  const { website, targetPage } = seo;
 
   const baseUrl = getTenantSiteBaseUrl(website.slug);
   const canonicalUrl = targetPage.is_home
@@ -496,9 +552,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 // ---------------------------------------------------------------------------
 // Public Tenant Website Page Component
 // ---------------------------------------------------------------------------
-export default async function TenantWebsitePublicPage({ params }: Props) {
+export default async function TenantWebsitePublicPage({ params, searchParams }: Props) {
   const { slug, page: pageSlugArr } = await params;
-  const { website, targetPage, navItems, isTeamMember, v2Content, currency, currencyLocale, hasPublishedMenuPage } =
+  const sp = searchParams ? await searchParams : {};
+  const { website, targetPage, navItems, isTeamMember, v2Content, currency, currencyLocale, hasPublishedMenuPage, linkedBusiness } =
     await resolveWebsiteAndPage(slug, pageSlugArr);
 
   if (!website || !targetPage) {
@@ -540,6 +597,71 @@ export default async function TenantWebsitePublicPage({ params }: Props) {
 
     const deliverySettings = extractDeliverySettings(website.metadata);
 
+    // Read Table / QR context from cookie or query params
+    const cookieStore = await cookies();
+    const tableCtxCookie = cookieStore.get(TABLE_CONTEXT_COOKIE)?.value;
+    let tableId: string | null = null;
+    let tableLabel: string | null = null;
+    let qrCode: string | null = null;
+    let tableOrderingMode: string | null = linkedBusiness?.table_ordering_mode || null;
+
+    if (tableCtxCookie) {
+      try {
+        const parsed = JSON.parse(tableCtxCookie) as TableContextPayload;
+        // Verify tenant or business isolation: match organizerId or businessId
+        if (
+          parsed &&
+          (parsed.organizerId === website.tenant_id ||
+            parsed.businessId === linkedBusiness?.id ||
+            parsed.businessId === website.tenant_id)
+        ) {
+          tableId = parsed.tableId;
+          tableLabel = parsed.tableLabel;
+          qrCode = parsed.qrCode;
+          if (parsed.tableOrderingMode) {
+            tableOrderingMode = parsed.tableOrderingMode;
+          }
+        }
+      } catch {
+        // ignore malformed cookie
+      }
+    }
+
+    if (sp.qr_code && typeof sp.qr_code === "string") {
+      qrCode = sp.qr_code;
+    } else if (sp.qr && typeof sp.qr === "string") {
+      qrCode = sp.qr;
+    }
+
+    if (sp.table && typeof sp.table === "string") {
+      tableId = sp.table;
+    }
+    if (sp.table_label && typeof sp.table_label === "string") {
+      tableLabel = sp.table_label;
+    }
+
+    if (tableId && linkedBusiness?.id) {
+      const supabaseAdmin = createSupabaseAdmin();
+      const { data: tableRow } = await supabaseAdmin
+        .from("business_tables")
+        .select("id, label, is_active")
+        .eq("id", tableId)
+        .eq("business_id", linkedBusiness.id)
+        .maybeSingle();
+
+      if (tableRow && tableRow.is_active) {
+        tableLabel = tableRow.label;
+        tableOrderingMode = linkedBusiness.table_ordering_mode || "order_pay_later";
+        if (!offerings.includes("dine_in")) {
+          offerings.push("dine_in");
+        }
+      } else {
+        tableId = null;
+        tableLabel = null;
+        tableOrderingMode = null;
+      }
+    }
+
     orderConfig = {
       enabled: true,
       slug: website.slug,
@@ -552,6 +674,11 @@ export default async function TenantWebsitePublicPage({ params }: Props) {
       blockReason: schedule.message,
       deliveryFee: deliverySettings.fee,
       freeDeliveryAbove: deliverySettings.free_above,
+      tableId,
+      tableLabel,
+      tableOrderingMode,
+      qrCode,
+      businessId: linkedBusiness?.id || null,
     };
   }
 

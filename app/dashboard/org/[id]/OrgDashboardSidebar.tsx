@@ -26,6 +26,7 @@ import {
   IconToolsKitchen2 as Utensils,
   IconBuildingStore as Store,
   IconShoppingBag as ShoppingBag,
+  IconQrcode as Qrcode,
 } from "@tabler/icons-react";
 import { getOrgNavItems } from "./org-nav-items";
 import type { Capability } from "@/lib/business-taxonomy";
@@ -41,7 +42,7 @@ type Org = {
 };
 
 const ORG_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
-  LayoutDashboard, Globe, Calendar, Heart, Package, Briefcase, Users, BookOpen, Star, ImageIcon, BarChart2, Settings, Utensils, Store, ShoppingBag, Tag, ChefHat,
+  LayoutDashboard, Globe, Calendar, Heart, Package, Briefcase, Users, BookOpen, Star, ImageIcon, BarChart2, Settings, Utensils, Store, ShoppingBag, Tag, ChefHat, Qrcode,
 };
 
 const ORG_TYPE_LABELS: Record<string, string> = {
@@ -56,6 +57,9 @@ export default function OrgDashboardSidebar({ org, organizerTypes, hasProducts, 
   const t = useTranslations('Organizer');
   const base = `/dashboard/org/${org.id}`;
   const rawNavItems = getOrgNavItems(base, { organizerTypes, hasProducts, hasMenuRows, hasServiceRows, hasReservationRows, capabilities, offerings });
+  if (hasMenuRows || capabilities.includes("MENU")) {
+    rawNavItems.push({ label: "Tables & QR", href: `${base}/tables`, icon: "Qrcode" });
+  }
   const navItems = rawNavItems.map(item => {
     const key = item.label.toLowerCase() as any;
     try { return { ...item, label: t(key) }; } catch { return item; }

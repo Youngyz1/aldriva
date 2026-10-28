@@ -79,7 +79,7 @@ export default async function CustomerOrderTrackingPage({
   const { data: timingOrder, error: timingError } = await admin
     .from("orders")
     .select(
-      "id, order_number, customer_name, customer_phone, customer_email, fulfilment_type, delivery_address, customer_note, currency, subtotal, delivery_fee, total_amount, status, payment_method, payment_status, scheduled_for, estimated_ready_at, status_history, cancellation_reason, rider_name, rider_phone, courier_worker_id, items, created_at, organizer_id, delivery_rating"
+      "id, order_number, customer_name, customer_phone, customer_email, fulfilment_type, table_id, table_label, dine_in_confirmation, delivery_address, customer_note, currency, subtotal, delivery_fee, total_amount, status, payment_method, payment_status, scheduled_for, estimated_ready_at, status_history, cancellation_reason, rider_name, rider_phone, courier_worker_id, items, created_at, organizer_id, delivery_rating"
     )
     .eq("tracking_token", trackingToken)
     .eq("organizer_id", website.tenant_id)
@@ -88,7 +88,7 @@ export default async function CustomerOrderTrackingPage({
   if (!timingError && timingOrder) {
     orderRow = timingOrder as Record<string, unknown>;
   } else {
-    // Resilient fallback if migration 175/174 columns are not yet applied
+    // Resilient fallback for installations missing newer order columns.
     const { data: baselineOrder, error: baselineError } = await admin
       .from("orders")
       .select(
@@ -104,6 +104,9 @@ export default async function CustomerOrderTrackingPage({
 
     orderRow = {
       ...baselineOrder,
+      table_id: null,
+      table_label: null,
+      dine_in_confirmation: null,
       estimated_ready_at: null,
       status_history: [],
       cancellation_reason: null,
@@ -145,6 +148,8 @@ export default async function CustomerOrderTrackingPage({
     siteSlug: slug,
     status: String(orderRow.status),
     fulfilmentType: String(orderRow.fulfilment_type),
+    tableLabel: orderRow.table_label ? String(orderRow.table_label) : null,
+    waiterConfirmationState: orderRow.dine_in_confirmation ? String(orderRow.dine_in_confirmation) : null,
     deliveryAddress: orderRow.delivery_address ? String(orderRow.delivery_address) : null,
     customerNote: orderRow.customer_note ? String(orderRow.customer_note) : null,
     currency: String(orderRow.currency),

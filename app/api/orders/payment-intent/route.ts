@@ -54,6 +54,10 @@ export async function POST(req: NextRequest) {
       idempotencyKey,
       hp,
       scheduledFor,
+      tableId,
+      tableSessionId,
+      tableLabel,
+      guestTokenHash,
     } = body ?? {};
 
     const admin = createSupabaseAdmin();
@@ -75,6 +79,10 @@ export async function POST(req: NextRequest) {
         idempotencyKey: idempotencyKey ?? null,
         hp: hp ?? null,
         scheduledFor: scheduledFor ?? null,
+        tableId: tableId ?? null,
+        tableSessionId: tableSessionId ?? null,
+        tableLabel: tableLabel ?? null,
+        guestTokenHash: guestTokenHash ?? null,
       },
       { admin, stripe }
     );

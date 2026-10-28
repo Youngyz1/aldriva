@@ -1,21 +1,11 @@
 -- db/tests/migration_198_checks.sql
--- Verification checks for Migration 198 (Table & Menu QR Codes)
--- Read-only / verification script to be run by the owner after applying migration 198.
+-- Post-Deployment Structural Verification Checks for Migration 198 (Table & Menu QR Codes)
+-- STRICTLY READ-ONLY: Safe to run against staging or production after deploying Migration 198.
+-- Note: Behavioral simulations (concurrency limits, menu_only mode guard, idempotency replay)
+-- are executed in an isolated test environment via lib/orders/__tests__/table-qr-concurrency.test.cjs
+-- to avoid un-isolated data mutations on shared databases.
 
 DO $$
-DECLARE
-  v_test_biz_id uuid;
-  v_test_org_id uuid;
-  v_test_table_id uuid;
-  v_test_session_id uuid;
-  v_test_guest_hash text := 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
-  v_test_session_hash text := 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
-  v_test_session_hash2 text := 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc';
-  v_order_rec record;
-  v_cap_error_raised boolean := false;
-  v_unique_error_raised boolean := false;
-  v_menu_only_error_raised boolean := false;
-  v_orig_ordering_mode text;
 BEGIN
   -- ── 1. Check tables exist ───────────────────────────────────────────────────
   ASSERT (SELECT EXISTS (
@@ -35,6 +25,30 @@ BEGIN
      WHERE table_schema = 'public'
        AND table_name = 'table_sessions'
   )), 'Assertion Failed: table_sessions table missing';
+
+  -- ── 1b. Check session_token_hash on table_sessions ─────────────────────────
+  ASSERT (SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public'
+       AND table_name = 'table_sessions'
+       AND column_name = 'session_token_hash'
+       AND is_nullable = 'NO'
+  )), 'Assertion Failed: table_sessions.session_token_hash missing or nullable';
+
+  -- Assert plaintext session_token is dropped (tokens hashed at rest security contract)
+  ASSERT (SELECT NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public'
+       AND table_name = 'table_sessions'
+       AND column_name = 'session_token'
+  )), 'Assertion Failed: plaintext session_token column must not exist; tokens must be stored as SHA-256 hashes at rest';
+
+  ASSERT (SELECT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.table_sessions'::regclass
+       AND conname = 'table_sessions_session_token_hash_check'
+       AND pg_get_constraintdef(oid) LIKE '%^[0-9a-f]{64}$%'
+  )), 'Assertion Failed: table_sessions_session_token_hash_check missing or invalid format';
 
   -- ── 2. Check columns on orders ──────────────────────────────────────────────
   ASSERT (SELECT EXISTS (
@@ -87,13 +101,24 @@ BEGIN
              AND column_name = 'customer_phone'),
     'Assertion Failed: orders.customer_phone must be nullable for dine-in';
 
-  -- ── 4. Check businesses.table_ordering_mode exists ──────────────────────────
+  -- ── 4. Check businesses.table_ordering_mode exists and allows all 5 modes ─
   ASSERT (SELECT EXISTS (
     SELECT 1 FROM information_schema.columns
      WHERE table_schema = 'public'
        AND table_name = 'businesses'
        AND column_name = 'table_ordering_mode'
   )), 'Assertion Failed: businesses.table_ordering_mode missing';
+
+  ASSERT (SELECT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.businesses'::regclass
+       AND conname = 'businesses_table_ordering_mode_check'
+       AND pg_get_constraintdef(oid) LIKE '%disabled%'
+       AND pg_get_constraintdef(oid) LIKE '%menu_only%'
+       AND pg_get_constraintdef(oid) LIKE '%order_pay_later%'
+       AND pg_get_constraintdef(oid) LIKE '%order_pay_now%'
+       AND pg_get_constraintdef(oid) LIKE '%pay_online_first%'
+  )), 'Assertion Failed: businesses_table_ordering_mode_check does not support all 5 ordering modes';
 
   -- ── 5. Check RLS is enabled on all 3 new tables ─────────────────────────────
   ASSERT (SELECT rowsecurity FROM pg_tables WHERE schemaname = 'public' AND tablename = 'business_tables'),
@@ -123,144 +148,60 @@ BEGIN
        AND indexname = 'idx_table_sessions_table_active_unique'
   )), 'Assertion Failed: idx_table_sessions_table_active_unique partial index missing';
 
-  -- ── 9. Check functions exist ────────────────────────────────────────────────
+  -- ── 9. Check functions exist and have secure privileges ─────────────────────
   ASSERT (SELECT EXISTS (
     SELECT 1 FROM pg_proc
      WHERE proname = 'get_or_create_active_table_session'
-  )), 'Assertion Failed: function get_or_create_active_table_session missing';
+       AND prosecdef = true
+       AND array_to_string(proconfig, ',') LIKE '%search_path=pg_catalog, public, extensions%'
+  )), 'Assertion Failed: function get_or_create_active_table_session missing, not SECURITY DEFINER, or search_path unhardened';
 
   ASSERT (SELECT EXISTS (
     SELECT 1 FROM pg_proc
      WHERE proname = 'submit_dine_in_order'
-  )), 'Assertion Failed: function submit_dine_in_order missing';
+       AND prosecdef = true
+       AND array_to_string(proconfig, ',') LIKE '%search_path=pg_catalog, public, extensions%'
+  )), 'Assertion Failed: function submit_dine_in_order missing, not SECURITY DEFINER, or search_path unhardened';
 
-  -- ── 10. Behavioral Simulation Test (Atomic Caps, Modes & Constraints) ───────
-  SELECT b.id, b.organizer_id, b.table_ordering_mode
-    INTO v_test_biz_id, v_test_org_id, v_orig_ordering_mode
-    FROM public.businesses b
-   WHERE b.is_active = true
-   LIMIT 1;
+  -- Privilege checks: service_role granted, anon/authenticated revoked
+  ASSERT (SELECT has_function_privilege('service_role', 'public.get_or_create_active_table_session(uuid,uuid,text)', 'EXECUTE')),
+    'Assertion Failed: service_role missing EXECUTE on get_or_create_active_table_session';
+  ASSERT (SELECT has_function_privilege('service_role', 'public.submit_dine_in_order(uuid,uuid,text,text,text,text,text,numeric,numeric,jsonb,text)', 'EXECUTE')),
+    'Assertion Failed: service_role missing EXECUTE on submit_dine_in_order';
 
-  IF v_test_biz_id IS NOT NULL THEN
-    -- A. Test table creation
-    INSERT INTO public.business_tables (business_id, label, position)
-    VALUES (v_test_biz_id, '__test_table_198__', 999)
-    RETURNING id INTO v_test_table_id;
+  ASSERT (SELECT NOT has_function_privilege('anon', 'public.get_or_create_active_table_session(uuid,uuid,text)', 'EXECUTE')),
+    'Assertion Failed: anon must NOT have EXECUTE on get_or_create_active_table_session';
+  ASSERT (SELECT NOT has_function_privilege('anon', 'public.submit_dine_in_order(uuid,uuid,text,text,text,text,text,numeric,numeric,jsonb,text)', 'EXECUTE')),
+    'Assertion Failed: anon must NOT have EXECUTE on submit_dine_in_order';
 
-    -- B. Test active session creation via get_or_create_active_table_session
-    SELECT out_session_id INTO v_test_session_id
-      FROM public.get_or_create_active_table_session(v_test_table_id, v_test_biz_id, v_test_session_hash);
+  -- ── 10. Check constraints exist on orders ───────────────────────────────────
+  ASSERT (SELECT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.orders'::regclass
+       AND conname = 'orders_fulfilment_type_check'
+       AND pg_get_constraintdef(oid) LIKE '%dine_in%'
+  )), 'Assertion Failed: orders_fulfilment_type_check missing or does not include dine_in';
 
-    ASSERT v_test_session_id IS NOT NULL,
-      'Assertion Failed: get_or_create_active_table_session did not return session_id';
+  ASSERT (SELECT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.orders'::regclass
+       AND conname = 'orders_delivery_address_required'
+       AND pg_get_constraintdef(oid) LIKE '%dine_in%'
+  )), 'Assertion Failed: orders_delivery_address_required missing or does not allow dine_in';
 
-    -- C. Test unique active session constraint: inserting a second active session must fail
-    BEGIN
-      INSERT INTO public.table_sessions (table_id, business_id, session_token_hash, status)
-      VALUES (v_test_table_id, v_test_biz_id, v_test_session_hash2, 'active');
-    EXCEPTION WHEN unique_violation THEN
-      v_unique_error_raised := true;
-    END;
+  ASSERT (SELECT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.orders'::regclass
+       AND conname = 'orders_dine_in_confirmation_check'
+  )), 'Assertion Failed: orders_dine_in_confirmation_check missing';
 
-    ASSERT v_unique_error_raised = true,
-      'Assertion Failed: partial unique index did not prevent duplicate active session for table';
+  ASSERT (SELECT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.orders'::regclass
+       AND conname = 'orders_guest_token_hash_check'
+       AND pg_get_constraintdef(oid) LIKE '%^[0-9a-f]{64}$%'
+  )), 'Assertion Failed: orders_guest_token_hash_check missing or invalid format check';
 
-    -- D. Test table_ordering_mode = 'menu_only' REJECTS order submission
-    UPDATE public.businesses
-       SET table_ordering_mode = 'menu_only'
-     WHERE id = v_test_biz_id;
-
-    BEGIN
-      SELECT * INTO v_order_rec
-        FROM public.submit_dine_in_order(
-          v_test_biz_id,
-          v_test_session_id,
-          v_test_guest_hash,
-          'Guest Reject Test',
-          NULL,
-          NULL,
-          'USD',
-          10.00,
-          10.00,
-          '[]'::jsonb
-        );
-    EXCEPTION WHEN OTHERS THEN
-      IF SQLERRM LIKE '%TABLE_ORDERING_DISABLED%' THEN
-        v_menu_only_error_raised := true;
-      END IF;
-    END;
-
-    ASSERT v_menu_only_error_raised = true,
-      'Assertion Failed: submit_dine_in_order did not reject order when table_ordering_mode = menu_only';
-
-    -- Restore original table_ordering_mode
-    UPDATE public.businesses
-       SET table_ordering_mode = COALESCE(v_orig_ordering_mode, 'order_pay_later')
-     WHERE id = v_test_biz_id;
-
-    -- E. Test atomic dine-in order submission (order 1 succeeds)
-    SELECT * INTO v_order_rec
-      FROM public.submit_dine_in_order(
-        v_test_biz_id,
-        v_test_session_id,
-        v_test_guest_hash,
-        'Guest 1',
-        NULL,
-        NULL,
-        'USD',
-        10.00,
-        10.00,
-        '[]'::jsonb
-      );
-
-    ASSERT v_order_rec.out_dine_in_confirmation = 'pending',
-      'Assertion Failed: submit_dine_in_order did not force dine_in_confirmation = pending';
-
-    -- F. Test atomic dine-in order submission (order 2 succeeds)
-    SELECT * INTO v_order_rec
-      FROM public.submit_dine_in_order(
-        v_test_biz_id,
-        v_test_session_id,
-        v_test_guest_hash,
-        'Guest 1 - Order 2',
-        NULL,
-        NULL,
-        'USD',
-        15.00,
-        15.00,
-        '[]'::jsonb
-      );
-
-    -- G. Test per-device cap limit (order 3 for same device must raise DEVICE_PENDING_ORDER_LIMIT_REACHED)
-    BEGIN
-      SELECT * INTO v_order_rec
-        FROM public.submit_dine_in_order(
-          v_test_biz_id,
-          v_test_session_id,
-          v_test_guest_hash,
-          'Guest 1 - Order 3',
-          NULL,
-          NULL,
-          'USD',
-          20.00,
-          20.00,
-          '[]'::jsonb
-        );
-    EXCEPTION WHEN OTHERS THEN
-      IF SQLERRM LIKE '%DEVICE_PENDING_ORDER_LIMIT_REACHED%' THEN
-        v_cap_error_raised := true;
-      END IF;
-    END;
-
-    ASSERT v_cap_error_raised = true,
-      'Assertion Failed: per-device pending order cap (2) was not enforced by submit_dine_in_order';
-
-    -- Clean up test records
-    DELETE FROM public.orders WHERE table_session_id = v_test_session_id;
-    DELETE FROM public.table_sessions WHERE id = v_test_session_id;
-    DELETE FROM public.business_tables WHERE id = v_test_table_id;
-  END IF;
-
-  RAISE NOTICE 'Migration 198 all pre/post-checks, menu_only mode guard, and cap simulation passed successfully!';
+  RAISE NOTICE 'Migration 198 structural verification checks passed successfully (100%% read-only).';
 END;
 $$;

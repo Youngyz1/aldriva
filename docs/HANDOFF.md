@@ -52,7 +52,7 @@
 | 12 | Custom domains & SSL | **NOT STARTED** | `proxy.ts` has no host routing (VERIFIED — grep empty) | `docs/phases/phase-12-advanced-web.md` |
 | 13 | Aldriva AI | **PARTIAL** | AI OS built (agents/sentinel/QA/exec/memory/studio, migrations 139–168, admin-only); WhatsApp/IG auto-responder and tenant AI assistant NOT built | `docs/phases/phase-13-aldriva-ai.md` |
 | 14 | External AI ecosystem | **NOT STARTED** | Nothing found (NOT FOUND) | `docs/phases/phase-14-external-ai.md` |
-| — | **Table & Menu QR Codes** *(planned, under Phases 5–6)* | **PLANNED (not started)** | Owner-decided feature: menu QR per business + per-table QR with secret tokens, dine-in/pickup/delivery order types, table sessions + mandatory staff confirmation, running table bill; split bills deferred. Nothing exists today (VERIFIED — see doc) | `docs/phases/phase-table-menu-qr-codes.md` |
+| — | **Table & Menu QR Codes** *(under Phases 5–6)* | **DONE (Phases 1, 2, 3 & 4)** | Migration 198 foundation byte-identical, /q/[code] redirect, TableManagerClient UI, StorefrontBrowse dine-in & running bill, waiter confirmation, table session closure & table release, 100% test pass rate | `docs/phases/phase-table-menu-qr-codes.md` |
 | ∥ | Events / Fundraising / Products / Articles / Organizations | **DONE** | Pre-phase domains, complete with tests (VERIFIED — routes + registered suites) | `docs/technical/events/*`, `docs/events/*` … |
 | ∥ | R2 media storage | **PARTIAL** | Driver + quota built; rollout incomplete | `docs/phases/phase-r2-media-storage.md` |
 | ∥ | Server-only boundaries | **DONE** | Server-only markers + bundle scan tests | `docs/phases/phase-server-only-boundaries.md` |
@@ -100,8 +100,16 @@ Do these in order; details in `docs/ROADMAP.md` (Execution Order table).
 | 190 | Kitchen & delivery — live GPS and transit tracking | **Applied on staging per owner report**; rollback + mirror exist | `feat/phase-2-couriers` |
 | 191 | Kitchen & delivery — courier performance & customer rating | Authored forward + rollback; mirror exists; owner will apply to staging | `feat/phase-2-couriers` |
 | 192 | Kitchen & delivery — early dispatch and location sharing reliability | Owner reports applied on staging and postchecks passed; not independently queried here; guarded rollback + Supabase mirror exist | `staging` |
-| 193+ | unassigned | free as of 2026-10-24 | — |
-| **next** | **Table & Menu QR Codes** (planned) | **Number assigned at build time from this register**; before writing, read migration 185 (kitchen/delivery) to learn whether a dine-in type, table fields or confirmation states already exist | unassigned — see `docs/phases/phase-table-menu-qr-codes.md` |
+| 193 | Event team members — active user index | Authored; staging status unknown | current register |
+| 194 | Staging drift sync | Authored; staging status unknown | current register |
+| 195 | Event team invitation phone | Authored; staging status unknown | current register |
+| 196 | Event staff sessions | Authored; staging status unknown | current register |
+| 197 | Event ticket scan attempts | Authored; staging status unknown | current register |
+| 198 | **Table & Menu QR Codes** | Reconciled and schema checked read-only; application status is not tracked by a migration table | `db/migration_198_table_and_menu_qr_codes.sql` |
+| 199 | Table settlement and order ledger | Authored in the working tree; staging status unknown | current register |
+| 200 | Courier offer insert repair | **Applied on staging**; live dispatcher contains the corrected `expires_at` insert; MCP migration history does not record manual SQL Editor applications | current register |
+| 201 | Courier auto-dispatch timing redesign | Applied on staging per owner report; live unique index and offer feed verified read-only; no data backfill, ASAP offers have no expiry; guarded rollback and Supabase mirror exist | current register |
+| 202 | Dispatch READY orders after courier completion | Local draft only; adds `ready` to completion fanout; guarded rollback and timestamped Supabase mirror exist; not applied | current register |
 
 ---
 

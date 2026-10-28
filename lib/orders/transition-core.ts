@@ -23,6 +23,8 @@ export interface UpdateOrderStatusInput {
   expectedCurrentStatus: OrderStatus;
   nextStatus: OrderStatus;
   estimatedReadyAt?: string | null;
+  estimatedReadyDate?: string | null;
+  estimatedReadyTime?: string | null;
   cancellationReason?: CancellationReasonCode | null;
   cancellationNote?: string | null;
   markPaymentCollected?: boolean;
@@ -53,6 +55,7 @@ export type UpdateOrderStatusResult =
         | "missing_rider_name"
         | "invalid_rider_phone"
         | "payment_collection_required"
+        | "invalid_ready_time"
         | "online_payment_cannot_be_manually_marked_paid"
         | "courier_already_on_delivery"
         | "db_error"
@@ -74,7 +77,9 @@ export interface OrderRowRecord {
   currency: string;
   total_amount: number;
   tracking_token: string;
+  business_id?: string | null;
   website_id?: string | null;
+  scheduled_for?: string | null;
   status_history?: unknown;
   estimated_ready_at?: string | null;
   rider_name?: string | null;
@@ -155,6 +160,15 @@ export async function executeOrderStatusTransitionCore(
     if (input.courierWorkerId) updatePayload.courier_worker_id = input.courierWorkerId;
   }
 
+  if (order.fulfilment_type === "dine_in") {
+    if (input.nextStatus === "accepted") {
+      updatePayload.dine_in_confirmation = "confirmed";
+    } else if (input.nextStatus === "cancelled") {
+      updatePayload.dine_in_confirmation = "declined";
+      updatePayload.dine_in_declined_reason = input.cancellationNote || input.cancellationReason || "Declined by staff";
+    }
+  }
+
   if (supports174Columns) {
     const existingHistory = Array.isArray(order.status_history) ? (order.status_history as unknown[]) : [];
     const newHistoryEvent: Record<string, unknown> = {
@@ -176,12 +190,16 @@ export async function executeOrderStatusTransitionCore(
     }
     updatePayload.status_history = [...existingHistory, newHistoryEvent];
 
-    if (input.nextStatus === "accepted" && input.estimatedReadyAt) {
-      updatePayload.estimated_ready_at = input.estimatedReadyAt;
-    }
     if (input.nextStatus === "cancelled") {
       updatePayload.cancellation_reason = input.cancellationReason;
     }
+  }
+
+  // Dispatch depends on the accepted order and its preparation estimate being
+  // persisted together. Keep the estimate even when the older history columns
+  // are unavailable in the PostgREST schema cache.
+  if (input.nextStatus === "accepted" && input.estimatedReadyAt) {
+    updatePayload.estimated_ready_at = input.estimatedReadyAt;
   }
 
   let updateQuery = admin
@@ -233,6 +251,9 @@ export async function executeOrderStatusTransitionCore(
           updated_at: nowIso,
         };
         if (nextPaymentStatus) fallbackPayload.payment_status = nextPaymentStatus;
+        if (input.nextStatus === "accepted" && input.estimatedReadyAt) {
+          fallbackPayload.estimated_ready_at = input.estimatedReadyAt;
+        }
         let fallbackQuery = admin
           .from("orders")
           .update(fallbackPayload)
@@ -317,6 +338,7 @@ export async function runOrderStatusPostPersistEffects(
             trackingToken: order.tracking_token,
             websiteSlug: slug,
             estimatedReadyAt: input.estimatedReadyAt,
+            scheduledFor: order.scheduled_for,
             cancellationReason: input.cancellationReason,
             cancellationNote: input.cancellationNote,
             riderName: input.riderName ?? order.rider_name,

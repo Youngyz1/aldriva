@@ -546,7 +546,7 @@ Scaling note: each Cook Performance panel fetches on mount (N calls for N kitche
   - Permit geolocation only for the app's own origin through `Permissions-Policy`; do not weaken the Content Security Policy or request browser notification access as a GPS workaround.
   - Request GPS after an explicit rider action, retain separate acquisition and upload states, and stop/resume watchers with the page lifecycle.
   - Publish only authenticated, assigned-rider coordinates; reject stale/non-monotonic timestamps and scope customer/business reads to the exact tracked order.
-  - Start durable courier offers on accepted delivery plus a saved preparation estimate. Assignment preserves the kitchen status. Do not imply road-route ETA or arrival/prep mismatch detection without real routing and restaurant coordinates.
+  - Superseded by DEC-0060 for dispatch timing: offers now start when an eligible delivery is accepted even without a preparation estimate. Assignment preserves the kitchen status. Do not imply road-route ETA or arrival/prep mismatch detection without real routing and restaurant coordinates.
   - Use the existing polled courier offer feed as the in-app delivery surface. No push provider or dependable scheduled worker exists; timeout fanout is feed-driven until a durable background dispatcher is configured.
 
 ### DEC-0058: Delivery maps use scoped OpenStreetMap tiles and verified stop coordinates
@@ -568,3 +568,14 @@ Scaling note: each Cook Performance panel fetches on mount (N calls for N kitche
   - Add only `https://api.tomtom.com` to CSP `img-src`, preserve unrelated CSP sources, and display TomTom/OpenStreetMap attribution.
   - Keep visible missing-key and tile-failure diagnostics. Do not change GPS, assignments, routing, geocoding, ETA, or stop-coordinate behavior as part of the provider integration.
   - [TomTom pricing](https://docs.tomtom.com/pricing) currently lists 200,000 monthly raster tile requests free; usage beyond the account's included amount is subject to usage-based pricing. Verify the account's actual allowance before broad production use.
+
+### DEC-0060: Courier offers start on acceptance and ASAP timing never expires
+
+- **Decision Date**: 2026-10-28
+- **Status**: Migration 201 is applied on staging per owner report and supported by live index/feed inspection. Migration 202 is a local, unapplied follow-up for READY orders after courier completion; authenticated QA remains pending.
+- **Key Tenets**:
+  - Create platform courier offers when a delivery is accepted, regardless of whether `estimated_ready_at` exists. Fan out to every eligible, active, available, invited courier. Keep the unique order/courier key as the duplicate guard.
+  - Store prep estimates as optional offer context. ASAP offers have `expires_at = NULL` until claim/decline/order ineligibility, so a slow kitchen cannot silently lose its courier cohort. Scheduled offers expire at the later of `scheduled_for + 2 hours` and the configured response timeout from now.
+  - When an order becomes READY, refresh existing offers and reopen expired/withdrawn offers without duplicating rows; preserve each courier's decline and never re-offer an already claimed order. The assigned courier sees READY in the active-order feed.
+  - Use the existing authenticated `/courier` polling feed as the in-app notification channel; do not describe this as push, SMS, or WhatsApp delivery.
+  - Use explicit `tenant_websites.metadata.timezone` first and `Africa/Abidjan` as the platform fallback. Business country is not used to infer timezone.

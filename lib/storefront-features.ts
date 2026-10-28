@@ -47,7 +47,11 @@ export interface ResolvedStorefrontFeatures extends StorefrontFeatureState {
   reasons: Partial<Record<StorefrontFeature, string>>;
 }
 
-/** Payment-gateway supported currencies for online card payment (Phase 3: USD only). */
+/**
+ * Card charge currencies enabled for the central Aldriva Stripe merchant.
+ * Only USD is enabled until the platform account's charge/settlement
+ * capabilities are confirmed from its Stripe configuration.
+ */
 export const ONLINE_PAYMENT_CURRENCIES: readonly string[] = ["USD"];
 
 export function isOnlinePaymentCurrencySupported(currency: unknown): boolean {

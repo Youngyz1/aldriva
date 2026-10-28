@@ -17,7 +17,7 @@ import { getTranslations } from "next-intl/server";
 import { ReservationsClient } from "@/components/dashboard/reservations/ReservationsClient";
 import type { DashboardReservationRow } from "@/components/dashboard/reservations/ReservationCard";
 import { extractReservationSettings } from "@/lib/reservation-settings";
-import { defaultTimezoneForCountry, resolveSiteTimezone } from "@/lib/date-timezone";
+import { DEFAULT_SITE_TIMEZONE, resolveSiteTimezone } from "@/lib/date-timezone";
 
 const ALLOWED_ROLES = ["owner", "admin", "manager", "editor", "finance"] as const;
 const MANAGE_ROLES: EntityRole[] = ["owner", "admin", "manager"];
@@ -103,9 +103,7 @@ export default async function ReservationsPage({
       : {};
   const siteTimezone = resolveSiteTimezone(
     metadata.timezone,
-    defaultTimezoneForCountry(
-      typeof businessRow?.country === "string" ? businessRow.country : null
-    )
+    DEFAULT_SITE_TIMEZONE
   );
 
   return (

@@ -20,7 +20,7 @@ import { getFlagshipTemplate } from "@/lib/website-template-v2";
 import { getApprovalState } from "@/lib/business-approval";
 import { resolveOrderSchedule, resolveTodayHours, hoursBadgeState } from "@/lib/website-hours";
 import { normalizeContent } from "@/lib/website-content";
-import { getStartOfTodayInTimezone, isTodayInTimezone, DEFAULT_SITE_TIMEZONE, defaultTimezoneForCountry, resolveSiteTimezone } from "@/lib/date-timezone";
+import { getStartOfTodayInTimezone, isTodayInTimezone, DEFAULT_SITE_TIMEZONE, resolveSiteTimezone } from "@/lib/date-timezone";
 import { computeOrderOverdue } from "@/lib/order-overdue";
 import { resolveOverviewModules, shouldShowInvitationAction } from "@/lib/overview-resolver";
 import {
@@ -111,20 +111,11 @@ export default async function OrgOverviewPage({
     }
   }
 
-  // 2. Resolve Site Timezone, Business Country & Website Metadata
-  // Precedence: owner's explicit metadata.timezone choice, else the default
-  // derived from the primary business country, else Africa/Abidjan.
-  const businessCountry =
-    typeof primaryBusiness?.country === "string" && primaryBusiness.country.trim()
-      ? primaryBusiness.country.trim()
-      : null;
-  const countryDefault = defaultTimezoneForCountry(businessCountry);
+  // 2. Resolve the site timezone. Country is not a reliable timezone source.
   let siteTimezone = DEFAULT_SITE_TIMEZONE;
   if (primaryWebsite?.metadata && typeof primaryWebsite.metadata === "object") {
     const meta = primaryWebsite.metadata as Record<string, unknown>;
-    siteTimezone = resolveSiteTimezone(meta.timezone, countryDefault);
-  } else {
-    siteTimezone = countryDefault;
+    siteTimezone = resolveSiteTimezone(meta.timezone, DEFAULT_SITE_TIMEZONE);
   }
 
   // 3. Approval State

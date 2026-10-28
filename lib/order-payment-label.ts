@@ -27,6 +27,7 @@ export type DetailedPaymentBadgeKey =
   | "paidOnline"
   | "payOnPickup"
   | "payOnDelivery"
+  | "payAtTable"
   | "awaitingPayment"
   | "expired"
   | "paid";
@@ -45,6 +46,9 @@ export function resolveDetailedPaymentBadge(order: {
       return "expired";
     }
     return "awaitingPayment";
+  }
+  if (order.fulfilment_type === "dine_in") {
+    return "payAtTable";
   }
   if (order.fulfilment_type === "delivery") {
     return "payOnDelivery";

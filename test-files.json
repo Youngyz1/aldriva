@@ -218,6 +218,7 @@
   "lib/courier/__tests__/courier-location.test.cjs",
   "lib/courier/__tests__/delivery-map.test.cjs",
   "lib/courier/__tests__/phase3-geolocation-dispatch.test.cjs",
+  "lib/courier/__tests__/phase4-courier-accept-dispatch.test.cjs",
   "lib/courier/__tests__/courier-performance.test.cjs",
   "lib/__tests__/seating-adapter.test.cjs",
   "lib/__tests__/seating-fixture-scrub.test.cjs",
@@ -231,5 +232,9 @@
   "lib/__tests__/website-preview-channel-and-save-queue.test.cjs",
   "lib/__tests__/website-v2-create-flow.test.cjs",
   "lib/__tests__/website-v2-editor-schema.test.cjs",
-  "lib/security/__tests__/website-v2-menu-choices.test.cjs"
+  "lib/security/__tests__/website-v2-menu-choices.test.cjs",
+  "lib/__tests__/table-qr.test.cjs",
+  "lib/__tests__/table-bill.test.cjs",
+  "lib/__tests__/table-settlement-atomic.test.cjs",
+  "lib/__tests__/business-order-ledger.test.cjs"
 ]
