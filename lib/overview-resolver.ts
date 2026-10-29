@@ -20,6 +20,7 @@ import type {
   TodayMetrics,
 } from "./overview-types";
 import { toOverviewCapabilitySet } from "./business-taxonomy";
+import { resolveSiteTimezone } from "./date-timezone";
 
 const MANAGE_ROLES = ["owner", "admin", "manager"];
 
@@ -309,7 +310,7 @@ export function resolveOverviewModules(
       ...(counts.reservationsToday !== undefined ? { reservationsToday: counts.reservationsToday } : {}),
       isOpen: counts.isOpen ?? true,
       hoursBadgeText: counts.hoursBadgeText || "Hours TBA",
-      timeZone: counts.siteTimezone || "Africa/Abidjan",
+      timeZone: resolveSiteTimezone(counts.siteTimezone),
     };
 
     widgets.push({

@@ -59,6 +59,23 @@ export function isOnlinePaymentCurrencySupported(currency: unknown): boolean {
   return ONLINE_PAYMENT_CURRENCIES.includes(currency.trim().toUpperCase());
 }
 
+export function resolveStorefrontCheckoutPaymentState(input: {
+  currency: string | null | undefined;
+  onlinePayment: boolean;
+  tableId?: string | null;
+  tableOrderingMode?: string | null;
+}) {
+  const canPayOnline = input.onlinePayment && isOnlinePaymentCurrencySupported(input.currency);
+  const isPayOnlineFirst = Boolean(input.tableId && input.tableOrderingMode === "pay_online_first");
+
+  return {
+    canPayOnline,
+    isPayOnlineFirst,
+    canSubmitOrder: !isPayOnlineFirst || canPayOnline,
+    initialPaymentMethod: isPayOnlineFirst && canPayOnline ? "online" as const : "fulfilment" as const,
+  };
+}
+
 export function isFulfilmentMissing(offerings: readonly string[] | null | undefined): boolean {
   if (!offerings) return false;
   const set = new Set(offerings);

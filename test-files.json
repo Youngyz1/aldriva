@@ -172,6 +172,8 @@
   "lib/__tests__/org-dashboard-modules.test.cjs",
   "lib/__tests__/storefront-browse.test.cjs",
   "lib/__tests__/business-offerings.test.cjs",
+  "lib/__tests__/storefront-settings.test.cjs",
+  "lib/__tests__/storefront-closed-notice-formatting.test.cjs",
   "lib/__tests__/phase2a2-diagnostics-and-sections.test.cjs",
   "lib/__tests__/phase2a3-builder-menu.test.cjs",
   "lib/__tests__/phase2b1-menu-ordering.test.cjs",

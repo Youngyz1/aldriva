@@ -27,6 +27,7 @@ import { formatMoney } from "@/lib/money";
 import type { Locale } from "@/i18n/routing";
 import type { DashboardOrderItem } from "@/components/dashboard/orders/OrderCard";
 import { formatChosenMenuOption } from "@/lib/order-option-display";
+import { resolveTrackingPaymentLabel } from "@/lib/order-payment-label";
 
 export interface OrderTrackingData {
   orderNumber: string;
@@ -45,6 +46,7 @@ export interface OrderTrackingData {
   totalAmount: number;
   paymentMethod: string;
   paymentStatus: string;
+  paymentExpiresAt: string | null;
   scheduledFor: string | null;
   estimatedReadyAt: string | null;
   cancellationReason: string | null;
@@ -65,6 +67,11 @@ export interface OrderTrackingData {
   createdAt: string;
   maskedCustomerName: string;
   maskedCustomerPhone: string;
+  /**
+   * Set when the order was placed while the business was closed and will be
+   * prepared from the next opening time (same clock time the server stored).
+   */
+  closedPreparedFrom?: string | null;
 }
 
 function formatTrackingDateTime(
@@ -80,6 +87,12 @@ function formatTrackingDateTime(
 
 interface OrderTrackingViewProps {
   order: OrderTrackingData;
+}
+
+function formatClosedPreparedFrom(value: string, locale: string): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return value;
+  return new Intl.DateTimeFormat(locale, { weekday: "short", hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
 const PICKUP_STEPS = [
@@ -181,7 +194,7 @@ function getStepTime(
 }
 
 export function OrderTrackingView({ order }: OrderTrackingViewProps) {
-  const t = useTranslations("Orders") as unknown as (key: string) => string;
+  const t = useTranslations("Orders") as unknown as (key: string, values?: Record<string, string>) => string;
   const locale = useLocale() as Locale;
   const router = useRouter();
   const [isRefreshing, startTransition] = useTransition();
@@ -210,6 +223,12 @@ export function OrderTrackingView({ order }: OrderTrackingViewProps) {
   const isOutForDelivery = order.status === "out_for_delivery";
   const isDelivered = order.status === "delivered" || order.status === "completed";
   const isDelivery = order.fulfilmentType === "delivery";
+  const paymentLabel = resolveTrackingPaymentLabel({
+    payment_method: order.paymentMethod,
+    payment_status: order.paymentStatus,
+    payment_expires_at: order.paymentExpiresAt,
+    fulfilment_type: order.fulfilmentType,
+  });
   const readyTimeDisplay = formatTrackingDateTime(order.estimatedReadyAt, locale === "fr" ? "fr-FR" : "en-US", {
     hour: "2-digit",
     minute: "2-digit",
@@ -420,6 +439,10 @@ export function OrderTrackingView({ order }: OrderTrackingViewProps) {
                   ? "Delivery"
                   : "Pickup"}
               </span>
+              <span className="text-zinc-400">·</span>
+              <span className="text-zinc-600 dark:text-zinc-300">
+                {t("payment")}: <strong className="font-semibold text-zinc-900 dark:text-zinc-100">{t(paymentLabel)}</strong>
+              </span>
             </div>
           </div>
 
@@ -454,6 +477,19 @@ export function OrderTrackingView({ order }: OrderTrackingViewProps) {
               </div>
             </div>
           )}
+
+          {order.closedPreparedFrom ? (
+            <div className="mx-4 mt-4 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 dark:border-amber-900 dark:bg-amber-950/30">
+              <div className="flex items-center gap-3">
+                <Clock className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0" />
+                <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+                  {t("orderWhileClosed", {
+                    time: formatClosedPreparedFrom(order.closedPreparedFrom, locale === "fr" ? "fr-FR" : "en-US"),
+                  })}
+                </p>
+              </div>
+            </div>
+          ) : null}
 
           {showScheduledBanner && (
             <div className="mx-4 mt-4 rounded-xl border border-blue-200 bg-blue-50/80 p-3.5 dark:border-blue-900 dark:bg-blue-950/30">

@@ -68,6 +68,8 @@ import StripeProvider from "@/components/payments/StripeProvider";
 import PaymentForm from "@/components/payments/PaymentForm";
 import { getTableRunningBill, requestTableBill } from "@/lib/actions/table-management";
 import type { TableRunningBill } from "@/lib/table-bill";
+import { ONLINE_PAYMENT_CURRENCIES, resolveStorefrontCheckoutPaymentState } from "@/lib/storefront-features";
+import { fillClosedNoticeTime } from "@/lib/storefront-closed-notice";
 
 export interface StorefrontOrderConfig {
   enabled: boolean;
@@ -76,9 +78,14 @@ export interface StorefrontOrderConfig {
   offerings?: string[];
   /** Online card payment available (USD site + owner ticked + built). */
   onlinePayment?: boolean;
+  onlinePaymentUnavailableReason?: "unsupported_currency" | "stripe_not_configured";
   isClosed?: boolean;
   closedNotice?: string;
   scheduledFor?: string | null;
+  /** Owner setting (metadata.storefront.acceptOrdersWhenClosed). Default ON. */
+  acceptOrdersWhenClosed?: boolean;
+  /** Next opening time label for the closed notices ("18:00"). */
+  nextOpenTime?: string | null;
   blocked?: boolean;
   blockReason?: string;
   /** Flat delivery fee in the site currency (0 = free). Computed server-side; displayed in cart. */
@@ -136,12 +143,19 @@ export interface StorefrontBrowseLabels {
   payOnline?: string;
   payingOnline?: string;
   onlinePaymentNotice?: string;
+  onlinePaymentUnsupportedCurrency?: string;
+  onlinePaymentUnavailable?: string;
+  tableOnlinePaymentUnavailable?: string;
   placeOrder?: string;
   placingOrder?: string;
   orderSuccessTitle?: string;
   orderSuccessSubtext?: string;
   orderNumber?: string;
   scheduledNotice?: string;
+  /** "We're closed right now, your order will be prepared from {time}" */
+  orderWhileClosed?: string;
+  /** "We're closed, opens at {time}" */
+  closedOpensAt?: string;
   noUpcomingHours?: string;
   backToMenu?: string;
   asap?: string;
@@ -750,6 +764,7 @@ export function StorefrontBrowse({
             labels={labels}
             accentColor={accentColor}
             savannah={true}
+            locale={locale}
             onClose={() => setIsCartOpen(false)}
             onUpdateQuantity={(index, qty) => {
               if (qty <= 0) {
@@ -1310,6 +1325,7 @@ export function StorefrontBrowse({
           labels={labels}
           accentColor={accentColor}
           savannah={isEditorial}
+          locale={locale}
           onClose={() => setIsCartOpen(false)}
           onUpdateQuantity={(index, qty) => {
             if (qty <= 0) {
@@ -1990,6 +2006,7 @@ function OrderDrawer({
   labels,
   accentColor,
   savannah,
+  locale = "en",
   onClose,
   onUpdateQuantity,
   onRemoveItem,
@@ -2002,6 +2019,7 @@ function OrderDrawer({
   labels: StorefrontBrowseLabels;
   accentColor?: string;
   savannah: boolean;
+  locale?: Locale;
   onClose: () => void;
   onUpdateQuantity: (index: number, quantity: number) => void;
   onRemoveItem: (index: number) => void;
@@ -2014,13 +2032,15 @@ function OrderDrawer({
   const offerings = orderConfig.offerings || ["pickup"];
   const allowsDelivery = offerings.includes("delivery");
   const allowsPickup = offerings.includes("pickup");
-  const canPayOnline = orderConfig.onlinePayment === true;
-
-  // Payment method: fulfilment always available; online only when gated.
-  // Single available method renders without a choice.
-  const isPayOnlineFirst = Boolean(orderConfig.tableId && orderConfig.tableOrderingMode === "pay_online_first");
+  const checkoutPaymentState = resolveStorefrontCheckoutPaymentState({
+    currency: orderConfig.currency,
+    onlinePayment: orderConfig.onlinePayment === true,
+    tableId: orderConfig.tableId,
+    tableOrderingMode: orderConfig.tableOrderingMode,
+  });
+  const { canPayOnline, isPayOnlineFirst } = checkoutPaymentState;
   const [payMethod, setPayMethod] = useState<"fulfilment" | "online">(
-    isPayOnlineFirst ? "online" : "fulfilment"
+    checkoutPaymentState.initialPaymentMethod
   );
   const [onlineSecret, setOnlineSecret] = useState<string | null>(null);
   const [onlineOrderNumber, setOnlineOrderNumber] = useState<string | null>(null);
@@ -2032,6 +2052,28 @@ function OrderDrawer({
     orderConfig.isClosed ? "scheduled" : "asap"
   );
   const [customScheduleTime, setCustomScheduleTime] = useState<string>("");
+
+  // Closed-business copy. The time comes from the resolved next opening (or
+  // the next-opening scheduled_for) so the customer sees the same value the
+  // server will store. Messages live in the Storefront translations.
+  const nextOpenLabel = orderConfig.nextOpenTime
+    ? orderConfig.nextOpenTime
+    : orderConfig.scheduledFor
+      ? new Date(orderConfig.scheduledFor).toLocaleString(locale === "fr" ? "fr-FR" : "en-US", {
+          weekday: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : "";
+  const closedAcceptsOrders = orderConfig.acceptOrdersWhenClosed !== false;
+  const orderWhileClosedNotice = fillClosedNoticeTime(
+    labels.orderWhileClosed || "We're closed right now, your order will be prepared from {time}",
+    nextOpenLabel
+  );
+  const closedOpensAtNotice = fillClosedNoticeTime(
+    labels.closedOpensAt || "We're closed, opens at {time}",
+    nextOpenLabel
+  );
 
   const [fulfilment, setFulfilment] = useState<"pickup" | "delivery" | "dine_in">(
     orderConfig.tableId ? "dine_in" : (allowsPickup ? "pickup" : "delivery")
@@ -2152,6 +2194,16 @@ function OrderDrawer({
     event.preventDefault();
     setErrorMessage(null);
 
+    if (!checkoutPaymentState.canSubmitOrder) {
+      setErrorMessage(labels.tableOnlinePaymentUnavailable || "Online payment is unavailable for this table. Please ask staff to take your order and settle at the table.");
+      return;
+    }
+
+    if (orderConfig.isClosed && !closedAcceptsOrders) {
+      setErrorMessage(closedOpensAtNotice);
+      return;
+    }
+
     if (!customerName.trim()) {
       setErrorMessage(labels.fullName ? `Please enter your ${labels.fullName.toLowerCase()}` : "Please enter your name.");
       return;
@@ -2240,7 +2292,22 @@ function OrderDrawer({
         });
         const intentData = await intentRes.json().catch(() => ({}));
         if (!intentRes.ok || !intentData.clientSecret) {
-          setErrorMessage(intentData.error || "Could not start the card payment. Please try again.");
+          const tableUnavailable = isPayOnlineFirst && (
+            intentData.code === "online_payment_unsupported_currency" ||
+            intentData.code === "online_payment_unavailable" ||
+            intentData.code === "stripe_not_configured"
+          );
+          const mappedUnavailable = intentData.code === "online_payment_unsupported_currency"
+            ? (labels.onlinePaymentUnsupportedCurrency || `Online card payments are currently available only for ${ONLINE_PAYMENT_CURRENCIES.join(", ")} orders.`)
+            : (labels.onlinePaymentUnavailable || "Online card payment is currently unavailable. Choose payment upon pickup or delivery.");
+          const knownUnavailable = intentData.code === "online_payment_unsupported_currency" ||
+            intentData.code === "online_payment_unavailable" ||
+            intentData.code === "stripe_not_configured";
+          setErrorMessage(tableUnavailable
+            ? (labels.tableOnlinePaymentUnavailable || "Online payment is unavailable for this table. Please ask staff to take your order and settle at the table.")
+            : knownUnavailable
+              ? mappedUnavailable
+              : intentData.error || "Could not start the card payment. Please try again.");
           setIsStartingPayment(false);
           return;
         }
@@ -2414,9 +2481,11 @@ function OrderDrawer({
                 <span>Notice: Restaurant Closed</span>
               </div>
               <p className={`mt-[var(--ps-space-1)] ${savannah ? "text-[var(--tf-ink)]" : "text-amber-800"}`}>
-                {orderConfig.scheduledFor
-                  ? `Your order will be accepted and prepared for reopening on ${new Date(orderConfig.scheduledFor).toLocaleString("en-US", { weekday: "short", hour: "2-digit", minute: "2-digit" })}.`
-                  : labels.scheduledNotice || "The restaurant is currently closed. Your order will be prepared for reopening."}
+                {!closedAcceptsOrders
+                  ? closedOpensAtNotice
+                  : nextOpenLabel
+                    ? orderWhileClosedNotice
+                    : labels.scheduledNotice || "The restaurant is currently closed. Your order will be prepared for reopening."}
               </p>
             </div>
           ) : null}
@@ -2625,10 +2694,16 @@ function OrderDrawer({
               <label className="text-xs font-bold text-[var(--ps-muted)]">Timing</label>
               {orderConfig.isClosed ? (
                 <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-[var(--ps-space-3)] text-xs text-amber-900">
-                  <p className="font-semibold">{labels.scheduledNotice || "The restaurant is closed. Your order will be prepared for reopening."}</p>
-                  {orderConfig.scheduledFor ? (
+                  <p className="font-semibold">
+                    {!closedAcceptsOrders
+                      ? closedOpensAtNotice
+                      : nextOpenLabel
+                        ? orderWhileClosedNotice
+                        : labels.scheduledNotice || "The restaurant is closed. Your order will be prepared for reopening."}
+                  </p>
+                  {closedAcceptsOrders && orderConfig.scheduledFor ? (
                     <p className="mt-[var(--ps-space-1)] text-amber-800">
-                      Reopening slot: {new Date(orderConfig.scheduledFor).toLocaleString("en-US", { weekday: "short", hour: "2-digit", minute: "2-digit" })}
+                      Reopening slot: {new Date(orderConfig.scheduledFor).toLocaleString(locale === "fr" ? "fr-FR" : "en-US", { weekday: "short", hour: "2-digit", minute: "2-digit" })}
                     </p>
                   ) : null}
                 </div>
@@ -2727,10 +2802,15 @@ function OrderDrawer({
                 <label className="text-xs font-bold text-[var(--ps-muted)]">Payment & Dining</label>
                 <div className="rounded-xl border border-[var(--ps-border)] bg-[var(--ps-surface)] p-[var(--ps-space-3)] text-xs">
                   {orderConfig.tableOrderingMode === "pay_online_first" ? (
-                    <>
+                    canPayOnline ? <>
                       <span className="font-bold text-[var(--ps-text)]">Card Payment Required</span>
                       <p className="text-[11px] text-[var(--ps-muted)] mt-0.5">
                         You will pay online by card. Your order will be sent to the kitchen once payment succeeds.
+                      </p>
+                    </> : <>
+                      <span className="font-bold text-[var(--ps-text)]">Online payment unavailable</span>
+                      <p className="text-[11px] text-[var(--ps-muted)] mt-0.5">
+                        {labels.tableOnlinePaymentUnavailable || "Please ask staff to take your order and settle at the table."}
                       </p>
                     </>
                   ) : orderConfig.tableOrderingMode === "order_pay_now" ? (
@@ -2790,6 +2870,12 @@ function OrderDrawer({
                   </p>
                 ) : null}
               </div>
+            ) : orderConfig.onlinePaymentUnavailableReason ? (
+              <p role="status" className="text-xs text-[var(--ps-muted)]">
+                {orderConfig.onlinePaymentUnavailableReason === "unsupported_currency"
+                  ? (labels.onlinePaymentUnsupportedCurrency || `Online card payments are currently available only for ${ONLINE_PAYMENT_CURRENCIES.join(", ")} orders.`)
+                  : (labels.onlinePaymentUnavailable || "Online card payment is currently unavailable. Choose payment upon pickup or delivery.")}
+              </p>
             ) : null}
 
             {/* Honeypot field (hidden) */}
@@ -2847,7 +2933,9 @@ function OrderDrawer({
               <p className="text-xs text-[var(--ps-muted)]">
                 {orderConfig.tableId
                   ? orderConfig.tableOrderingMode === "pay_online_first"
-                    ? "Dine-in order • Card payment required before food is prepared"
+                    ? canPayOnline
+                      ? "Dine-in order • Card payment required before food is prepared"
+                      : (labels.tableOnlinePaymentUnavailable || "Online payment is unavailable for this table. Please ask staff to take your order and settle at the table.")
                     : orderConfig.tableOrderingMode === "order_pay_now"
                     ? "Dine-in order • Staff confirmation required • Payment collected upon service"
                     : orderConfig.tableOrderingMode === "menu_only"
@@ -2876,10 +2964,18 @@ function OrderDrawer({
                 >
                   Dine-In Ordering Disabled
                 </button>
+              ) : isPayOnlineFirst && !checkoutPaymentState.canSubmitOrder ? (
+                <button
+                  type="button"
+                  disabled
+                  className="ps-button ps-button-secondary w-full text-center text-sm font-bold opacity-60 cursor-not-allowed"
+                >
+                  Online payment unavailable — ask staff to settle at the table
+                </button>
               ) : (
                 <button
                   type="submit"
-                  disabled={isSubmitting || isStartingPayment || cart.length === 0}
+                  disabled={isSubmitting || isStartingPayment || cart.length === 0 || !checkoutPaymentState.canSubmitOrder}
                   className="ps-button ps-button-primary w-full text-center text-sm font-bold shadow-xs disabled:opacity-40 transition"
                 >
                   {isSubmitting || isStartingPayment

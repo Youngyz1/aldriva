@@ -1,8 +1,9 @@
 /**
  * lib/storefront-order-payments.ts
  *
- * Phase 3: online card payment for storefront orders (Stripe PaymentIntent,
- * USD only). No "use server" directive: the API route supplies real clients,
+ * Phase 3: online card payment for storefront orders (Stripe PaymentIntent).
+ * Only currencies in ONLINE_PAYMENT_CURRENCIES are chargeable.
+ * No "use server" directive: the API route supplies real clients,
  * tests inject mocks.
  *
  * Creation reuses submitOrderRequestWithClient (same repricing + validation,
@@ -43,7 +44,8 @@ export interface CreateOnlineOrderPaymentResult {
     | "invalid_options"
     | "unknown_option"
     | "invalid_schedule"
-    | "online_unavailable"
+    | "online_payment_unavailable"
+    | "online_payment_unsupported_currency"
     | "online_payment_required"
     | "no_open_hours"
     | "db_error"
@@ -51,6 +53,24 @@ export interface CreateOnlineOrderPaymentResult {
     | "unexpected";
   message?: string;
   itemId?: string;
+}
+
+export function toPaymentIntentFailureResponse(result: Pick<CreateOnlineOrderPaymentResult, "error" | "message" | "itemId">) {
+  const status =
+    result.error === "rate_limited" ? 429
+    : result.error === "website_not_found" ? 404
+    : result.error === "ordering_disabled" || result.error === "online_payment_unavailable" || result.error === "online_payment_unsupported_currency" ? 403
+    : result.error === "no_open_hours" ? 409
+    : 400;
+
+  return {
+    status,
+    body: {
+      error: result.message ?? "Could not start the payment.",
+      code: result.error,
+      itemId: result.itemId,
+    },
+  };
 }
 
 /**
@@ -86,7 +106,7 @@ export async function createOnlineOrderPayment(
   }
 
   if (order.payment_method !== "online" || order.payment_status !== "unpaid") {
-    return { success: false, error: "online_unavailable", message: "Online payment is not available for this order." };
+    return { success: false, error: "online_payment_unavailable", message: "Online card payment is not available for this order." };
   }
 
   let intent: { id: string; client_secret: string | null };
@@ -118,7 +138,18 @@ export async function createOnlineOrderPayment(
     return { success: false, error: "payment_unavailable", message: "Could not start the card payment. Your order is saved as unpaid." };
   }
 
-  const expiresAt = new Date(nowDate.getTime() + ONLINE_ORDER_PAYMENT_EXPIRY_MINUTES * 60_000).toISOString();
+  // Orders created while the business is closed carry a next-opening
+  // `scheduled_for` that can be many hours out. Their payment window must not
+  // read as expired before the business can act, so it never ends before the
+  // scheduled time plus the normal window. Open-business orders keep the
+  // plain 30-minute window.
+  const baseExpiryMs = nowDate.getTime() + ONLINE_ORDER_PAYMENT_EXPIRY_MINUTES * 60_000;
+  const scheduledMs = created.scheduledFor ? Date.parse(created.scheduledFor) : Number.NaN;
+  const expiresAtMs =
+    Number.isFinite(scheduledMs) && scheduledMs > baseExpiryMs
+      ? scheduledMs + ONLINE_ORDER_PAYMENT_EXPIRY_MINUTES * 60_000
+      : baseExpiryMs;
+  const expiresAt = new Date(expiresAtMs).toISOString();
   const { data: stampedOrder, error: stampError } = await admin
     .from("orders")
     .update({ provider: "stripe", provider_reference: intent.id, payment_expires_at: expiresAt })

@@ -2,6 +2,14 @@
 
 > **STATUS (2026-10-28):** Migration 201 is applied on staging per owner report; the live order/courier offer index and feed have been verified read-only. Migration 202 is drafted locally to include READY deliveries in post-completion dispatch and has not been applied. Authenticated staging behavior tests remain pending because local browser use is disabled.
 
+## Payment-gated courier dispatch — 2026-10-29 (local draft)
+
+- Migration 203 keeps online delivery orders out of dispatch, READY refresh, courier feed, and atomic claim until `payment_status = 'paid'`. Other payment methods keep their existing eligibility.
+- A change to `payment_status` invokes the existing idempotent dispatcher. When an accepted, preparing, or ready delivery becomes paid, it can receive courier offers without another order-status transition.
+- The claim RPC repeats the payment predicate so an open offer created before migration 203 cannot be claimed while unpaid. No order backfill is included. The rollback intentionally raises `MIGRATION_203_ROLLBACK_BLOCKED`.
+- Migration 203 retains migration 201's no-ETA dispatch, uncapped fanout, READY refresh, conflict dedupe, and `NULL` expiry for ASAP. Apply migration 202 before 203 to include READY orders in courier-completion fanout. Both drafts are unapplied; no SQL was run for this work.
+- Focused local regression suites passed 126/126; changed-file ESLint and `npx tsc --noEmit` passed. Full `npm test` ran 2,893 tests across 238 files: 2,889 passed and four known failures remain (two `event-scan-activity`, two `phase6-owner-managed-delivery`). USD-only online payment means `pay_online_first` cannot complete for FCFA businesses; this is a storefront currency limitation, not a courier-dispatch rule.
+
 ## Staging recheck after migration 201 — 2026-10-28
 
 - The live unique index is `uq_business_courier_offers_order_worker` on `(order_id, courier_worker_id)`. It supports the dispatcher's and READY refresh's `ON CONFLICT` paths.

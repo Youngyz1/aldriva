@@ -29,6 +29,7 @@ import {
 } from "@/lib/actions/table-management";
 import type { TableOrderingMode, QrRedirectCode } from "@/lib/table-qr";
 import type { TableRunningBill } from "@/lib/table-bill";
+import { ONLINE_PAYMENT_CURRENCIES } from "@/lib/storefront-features";
 
 interface TableManagerClientProps {
   businessId: string;
@@ -37,6 +38,7 @@ interface TableManagerClientProps {
   initialTables: TableWithQr[];
   initialMenuQr?: QrRedirectCode | null;
   initialOrderingMode: TableOrderingMode;
+  onlinePaymentsAvailable: boolean;
   canManage: boolean;
   canDelete: boolean;
 }
@@ -80,6 +82,7 @@ export function TableManagerClient({
   initialTables,
   initialMenuQr,
   initialOrderingMode,
+  onlinePaymentsAvailable,
   canManage,
   canDelete,
 }: TableManagerClientProps) {
@@ -389,6 +392,11 @@ export function TableManagerClient({
             );
           })}
         </div>
+        {orderingMode === "pay_online_first" && !onlinePaymentsAvailable ? (
+          <p role="status" className="text-sm text-amber-800">
+            Pay Online First requires online card payment. Card payments currently support {ONLINE_PAYMENT_CURRENCIES.join(", ")} only and require the Stripe platform connection. Choose Order Now &amp; Pay Later or Order &amp; Pay Now so guests can settle at the table.
+          </p>
+        ) : null}
       </section>
 
       {/* Section 2: Business Menu Point-of-Entry QR */}

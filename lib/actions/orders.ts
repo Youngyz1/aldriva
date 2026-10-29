@@ -487,7 +487,7 @@ export async function updateOrderStatusWithClient(
 
 export type AssignRegisteredCourierResult =
   | { success: true; offlineWarning: boolean }
-  | { success: false; error: "unauthorized" | "forbidden" | "not_found" | "invalid_status" | "courier_on_delivery" | "courier_already_on_delivery" | "db_error"; message: string };
+  | { success: false; error: "unauthorized" | "forbidden" | "not_found" | "invalid_status" | "courier_on_delivery" | "courier_already_on_delivery" | "online_payment_required" | "db_error"; message: string };
 
 /** Assign a registered courier from the owner picker using the shared transition core. */
 export async function assignRegisteredCourier(input: {
@@ -558,6 +558,13 @@ export async function assignRegisteredCourier(input: {
     order.business_id
   );
   if (!result.success) {
+    if (result.error === "online_payment_required") {
+      return {
+        success: false,
+        error: "online_payment_required",
+        message: "Complete online payment before assigning a courier.",
+      };
+    }
     if (result.error === "courier_already_on_delivery") {
       return { success: false, error: "courier_already_on_delivery", message: result.message ?? "This courier has just been assigned another delivery. Choose someone else." };
     }

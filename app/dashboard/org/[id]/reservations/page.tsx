@@ -17,7 +17,7 @@ import { getTranslations } from "next-intl/server";
 import { ReservationsClient } from "@/components/dashboard/reservations/ReservationsClient";
 import type { DashboardReservationRow } from "@/components/dashboard/reservations/ReservationCard";
 import { extractReservationSettings } from "@/lib/reservation-settings";
-import { DEFAULT_SITE_TIMEZONE, resolveSiteTimezone } from "@/lib/date-timezone";
+import { resolveWebsiteTimezone } from "@/lib/date-timezone";
 
 const ALLOWED_ROLES = ["owner", "admin", "manager", "editor", "finance"] as const;
 const MANAGE_ROLES: EntityRole[] = ["owner", "admin", "manager"];
@@ -97,14 +97,7 @@ export default async function ReservationsPage({
   const offerings = Array.isArray(businessRow?.offerings) ? (businessRow.offerings as string[]) : [];
   const hasReservationOffering = offerings.includes("table_reservations");
 
-  const metadata =
-    websiteRow?.metadata && typeof websiteRow.metadata === "object"
-      ? (websiteRow.metadata as Record<string, unknown>)
-      : {};
-  const siteTimezone = resolveSiteTimezone(
-    metadata.timezone,
-    DEFAULT_SITE_TIMEZONE
-  );
+  const siteTimezone = resolveWebsiteTimezone(websiteRow?.metadata);
 
   return (
     <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">

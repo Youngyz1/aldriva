@@ -546,11 +546,28 @@ export async function getTableRunningBill(
   let ordersQuery = admin
     .from("orders")
     .select(
-      "id, order_number, created_at, status, payment_status, payment_method, waiter_confirmation_state, total_amount, currency, items"
+      "id, order_number, created_at, status, payment_status, payment_method, dine_in_confirmation, total_amount, currency, items"
     )
     .eq("table_session_id", session.id);
   if (!staffAuth.ok) ordersQuery = ordersQuery.eq("guest_token_hash", guestTokenHash);
-  const { data: orders, error: ordersErr } = await ordersQuery.order("created_at", { ascending: true });
+  let orders: RawBillOrder[] | null = null;
+  let ordersErr: unknown = null;
+  const primaryOrders = await ordersQuery.order("created_at", { ascending: true });
+  orders = primaryOrders.data as RawBillOrder[] | null;
+  ordersErr = primaryOrders.error;
+
+  if (ordersErr) {
+    // Older installations may not have the table-order confirmation column.
+    // Retry the base bill query so running totals remain available there too.
+    let fallbackQuery = admin
+      .from("orders")
+      .select("id, order_number, created_at, status, payment_status, payment_method, total_amount, currency, items")
+      .eq("table_session_id", session.id);
+    if (!staffAuth.ok) fallbackQuery = fallbackQuery.eq("guest_token_hash", guestTokenHash);
+    const fallback = await fallbackQuery.order("created_at", { ascending: true });
+    orders = fallback.data as RawBillOrder[] | null;
+    ordersErr = fallback.error;
+  }
 
   if (ordersErr) {
     return { success: false, error: "Failed to load session orders." };

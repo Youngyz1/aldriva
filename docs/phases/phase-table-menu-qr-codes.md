@@ -15,6 +15,15 @@
 - The active QR code exercised in staging was a table QR and redirected to the published menu with the expected table context. The project had four active table codes and zero active menu-only codes, so a separate menu-QR order could not be submitted. The table-QR business requires online payment before preparation; no payment was initiated.
 - No database migration or settings change was made. See `docs/CURRENT-STATE.md` for checks and remaining verification limits.
 
+## Payment-state follow-up — 2026-10-29
+
+- When online payment is unavailable, table checkout hides the card action and directs guests to ask staff to take the order and settle at the table. Payment-intent failures identify unsupported currency with `online_payment_unsupported_currency`; the settings UI warns when Pay Online First is unavailable.
+- The customer tracking page derives its label from server-loaded `payment_method`, `payment_status`, and `payment_expires_at`. It reports Paid only for the authoritative `paid` status; online unpaid orders show awaiting payment or retry after expiry, and refunded orders remain distinct. English and French labels are present.
+- Table running bills aggregate paid and outstanding totals from the same order payment status. Staff table settlement refuses to close while an online order remains unpaid; online orders already paid, or cancelled orders, do not block closure.
+- Staff settlement requires the atomic `mark_table_paid_and_close_session(uuid, uuid, text, uuid)` RPC from migration 199. The migration register has its staging application status as unknown; verify the function exists before relying on the settlement action.
+- Online card payment is USD-only. FCFA businesses can display XOF/XAF amounts, but cannot complete a table order in `pay_online_first`; choose a mode that permits payment at the table until a supported online currency is available.
+- Focused local regression tests passed. No migration or staging data was changed.
+
 ## 0. Original plan-time codebase audit (2026-10-20)
 
 All claims here are about **existing code** and are labelled.

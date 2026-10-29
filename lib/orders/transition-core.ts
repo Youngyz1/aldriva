@@ -3,6 +3,7 @@ import "server-only";
 import { revalidatePath } from "next/cache";
 import type { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { dispatchCustomerOrderStatusEmail } from "@/lib/order-notifications";
+import { DEFAULT_SITE_TIMEZONE, resolveWebsiteTimezone } from "@/lib/date-timezone";
 
 export type OrderStatus =
   | "pending"
@@ -56,6 +57,7 @@ export type UpdateOrderStatusResult =
         | "invalid_rider_phone"
         | "payment_collection_required"
         | "invalid_ready_time"
+        | "online_payment_required"
         | "online_payment_cannot_be_manually_marked_paid"
         | "courier_already_on_delivery"
         | "db_error"
@@ -119,6 +121,39 @@ export async function executeOrderStatusTransitionCore(
       error: "order_already_updated",
       message: "Order was already updated by another team member.",
     };
+  }
+
+  const paymentGatedStatuses: OrderStatus[] = ["accepted", "preparing", "ready", "picked_up", "out_for_delivery"];
+  if (paymentGatedStatuses.includes(input.nextStatus) && order.payment_status !== "paid") {
+    if (order.payment_method === "online") {
+      return {
+        success: false,
+        error: "online_payment_required",
+        message: "Complete online payment before this order can be accepted, prepared, handed to a courier, or sent for delivery.",
+      };
+    }
+
+    if (order.fulfilment_type === "dine_in" && order.business_id) {
+      const { data: business, error: businessError } = await admin
+        .from("businesses")
+        .select("table_ordering_mode")
+        .eq("id", order.business_id)
+        .maybeSingle();
+      if (businessError || !business) {
+        return {
+          success: false,
+          error: "db_error",
+          message: "The table payment requirement could not be verified. Please retry.",
+        };
+      }
+      if (business?.table_ordering_mode === "pay_online_first") {
+        return {
+          success: false,
+          error: "online_payment_required",
+          message: "This restaurant requires online payment before a table order can be accepted or prepared.",
+        };
+      }
+    }
   }
 
   let nextPaymentStatus: string | undefined;
@@ -313,7 +348,7 @@ export async function runOrderStatusPostPersistEffects(
     void (async () => {
       try {
         let slug = "";
-        let timeZone = "Africa/Abidjan";
+        let timeZone = DEFAULT_SITE_TIMEZONE;
         if (order.website_id) {
           const { data: ws } = await admin
             .from("tenant_websites")
@@ -321,8 +356,7 @@ export async function runOrderStatusPostPersistEffects(
             .eq("id", order.website_id)
             .maybeSingle();
           if (ws?.slug) slug = ws.slug;
-          const meta = ws?.metadata && typeof ws.metadata === "object" ? (ws.metadata as Record<string, unknown>) : {};
-          if (typeof meta.timezone === "string") timeZone = meta.timezone;
+          timeZone = resolveWebsiteTimezone(ws?.metadata);
         }
 
         if (slug) {

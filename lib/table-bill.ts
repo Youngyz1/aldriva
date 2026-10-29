@@ -62,7 +62,7 @@ export interface RawBillOrder {
   status: string;
   payment_status: string;
   payment_method: string;
-  waiter_confirmation_state?: string | null;
+  dine_in_confirmation?: string | null;
   total_amount: number | string;
   currency?: string | null;
   items?: unknown;
@@ -105,7 +105,7 @@ export function calculateTableRunningBill(
       currency = o.currency.toUpperCase();
     }
 
-    const waiterState = o.waiter_confirmation_state || "not_applicable";
+    const waiterState = o.dine_in_confirmation || "not_applicable";
     const isExcluded = o.status === "cancelled" || waiterState === "declined";
 
     const rawItems = Array.isArray(o.items) ? o.items : [];

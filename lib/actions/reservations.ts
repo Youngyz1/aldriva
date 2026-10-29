@@ -10,6 +10,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { getCapabilitiesForBusiness } from "@/lib/business-taxonomy";
 import { getBuiltStorefrontFeatures, resolveStorefrontFeatures } from "@/lib/storefront-features";
 import { getV2TemplateForWebsite } from "@/lib/website-v2-theme";
+import { DEFAULT_SITE_TIMEZONE, resolveWebsiteTimezone } from "@/lib/date-timezone";
 import { normalizeContent } from "@/lib/website-content";
 import { isValidPhoneNumber, normalizePhone } from "@/lib/order-phone";
 import { getOrgApproval } from "@/lib/server-approval";
@@ -232,13 +233,7 @@ export async function submitReservationRequestWithClient(
       };
     }
 
-    const metadata =
-      website.metadata && typeof website.metadata === "object"
-        ? (website.metadata as Record<string, unknown>)
-        : {};
-    const timeZone = typeof metadata.timezone === "string" && metadata.timezone.trim()
-      ? (metadata.timezone as string).trim()
-      : "Africa/Abidjan";
+    const timeZone = resolveWebsiteTimezone(website.metadata);
 
     // 8. Hours + starts_at validation in the SITE timezone
     const { data: contentRow } = await admin
@@ -601,7 +596,7 @@ export async function updateReservationStatusWithClient(
       (async () => {
         try {
           let slug = "";
-          let timeZone = "Africa/Abidjan";
+          let timeZone = DEFAULT_SITE_TIMEZONE;
           if (row.website_id) {
             const { data: ws } = await admin
               .from("tenant_websites")
@@ -609,12 +604,7 @@ export async function updateReservationStatusWithClient(
               .eq("id", row.website_id)
               .maybeSingle();
             if ((ws as { slug?: string } | null)?.slug) slug = (ws as { slug: string }).slug;
-            const meta =
-              (ws as { metadata?: unknown } | null)?.metadata &&
-              typeof (ws as { metadata: unknown }).metadata === "object"
-                ? ((ws as { metadata: Record<string, unknown> }).metadata as Record<string, unknown>)
-                : {};
-            if (typeof meta.timezone === "string") timeZone = meta.timezone;
+            timeZone = resolveWebsiteTimezone((ws as { metadata?: unknown } | null)?.metadata);
           }
           if (slug) {
             await dispatchCustomerReservationStatusEmail({

@@ -3,6 +3,15 @@
 > **Status**: Verified Historical Record  
 > **Format**: Chronological reverse order (Newest first)
 
+## [2026-10-29] — Table payment state and courier online-payment gate (local, unapplied)
+
+- Table checkout now hides online payment when the storefront currency is unsupported or the platform Stripe key is missing. `pay_online_first` cannot submit when online payment is unavailable and directs guests to ask staff to take the order and settle at the table; pay-at-table modes remain available. Unsupported-currency payment-intent failures return `online_payment_unsupported_currency`, and the settings UI warns when Pay Online First cannot work.
+- Table bills retain one itemized calculation path for totals, paid amounts, outstanding balance, and staff settlement. Customer tracking now derives paid/awaiting/expired/refunded/pay-at-table labels from server-loaded payment fields in English and French.
+- Courier transition APIs and the shared order transition path reject progress for unpaid online orders. Migration 203 gates dispatch, READY refresh, the feed, and the atomic claim RPC; its payment-status trigger dispatches an already accepted delivery when payment becomes paid. The claim check protects against a stale open offer from before migration 203.
+- Migration 203 and its timestamped mirror are byte-identical (SHA-256 `28FAEB60BCF63BECBC33FF2C926832D4653204B79E193B1C8077C3BC1556E142`). Its rollback intentionally fails closed. Migration 202 remains a local draft and should be applied before 203 so completion fanout includes READY orders.
+- Focused local tests passed 126/126. Changed-file ESLint and `npx tsc --noEmit` passed. Full `npm test` ran 2,893 tests across 238 files: 2,889 passed; the only failures are two `event-scan-activity` assertions and two `phase6-owner-managed-delivery` payment mocks, all known pre-existing failures. No migrations were applied and no staging data was touched. Storefront online payment remains USD-only; therefore `pay_online_first` cannot complete for FCFA businesses.
+- The staff table-settlement action depends on migration 199's atomic RPC; the staging application status is unknown, so confirm its presence before relying on Part A.
+
 ## [2026-10-28] — Courier dispatch staging recheck (migration 201 applied; migration 202 local only)
 
 - The owner reports migration 201 applied to staging. Read-only database inspection verified `uq_business_courier_offers_order_worker` as `CREATE UNIQUE INDEX uq_business_courier_offers_order_worker ON public.business_courier_offers USING btree (order_id, courier_worker_id)`.

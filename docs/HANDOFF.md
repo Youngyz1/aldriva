@@ -110,6 +110,7 @@ Do these in order; details in `docs/ROADMAP.md` (Execution Order table).
 | 200 | Courier offer insert repair | **Applied on staging**; live dispatcher contains the corrected `expires_at` insert; MCP migration history does not record manual SQL Editor applications | current register |
 | 201 | Courier auto-dispatch timing redesign | Applied on staging per owner report; live unique index and offer feed verified read-only; no data backfill, ASAP offers have no expiry; guarded rollback and Supabase mirror exist | current register |
 | 202 | Dispatch READY orders after courier completion | Local draft only; adds `ready` to completion fanout; guarded rollback and timestamped Supabase mirror exist; not applied | current register |
+| 203 | Courier online-payment gate | Local draft only; gates dispatcher, READY refresh, feed, and claim until online payment is paid; payment-status change wakes dispatch; guarded rollback and byte-identical timestamped mirror exist; not applied | current register |
 
 ---
 

@@ -1,9 +1,9 @@
 # Aldriva — Database Architecture, Schema Reference & Migrations
 
 > **Status**: Verified Technical Reference  
-> **Canonical Migration Source**: `db/` (Migrations 1 to **201**)
+> **Canonical Migration Source**: `db/` (Migrations 1 to **203**)
 > **Database Engine**: PostgreSQL 15+ (Supabase Managed)  
-> **Last Updated**: 2026-10-28. Latest authored forward migration: **201** (courier dispatch redesign; owner review changes implemented locally, not applied). The migration has no order-data backfill; ASAP offers use `expires_at IS NULL` and scheduled offers expire at the later of scheduled time + 2 hours or the configured response timeout. Read-only staging queries confirmed migration 200's corrected dispatcher is live; the project does not record manual SQL Editor applications in MCP migration history. **There is no `schema_migrations` table**, so application status is established from live definitions/logs or owner report. Migration-number reservations live in §5 below and `docs/HANDOFF.md` §6.
+> **Last Updated**: 2026-10-29. Latest authored forward migration: **203** (online-payment gate for courier dispatch). Migrations 202 and 203 are local drafts and were not applied. Migration 203 preserves migration 201's no-ETA, uncapped dispatch and nullable ASAP expiry, and gates dispatch, feed, refresh, and claim on paid online orders. Read-only staging checks and owner reports recorded migration 200 as applied and migration 201 as applied; the project does not record manual SQL Editor applications in MCP migration history. **There is no `schema_migrations` table**, so application status is established from live definitions/logs or owner report. Migration-number reservations live in §5 below and `docs/HANDOFF.md` §6.
 
 ---
 
@@ -207,9 +207,11 @@ The following tables are planned for future phases (DO NOT create before respect
 | 198 | `migration_198_table_and_menu_qr_codes.sql` | yes | `20261027180000_migration_198_table_and_menu_qr_codes.sql` | Schema verified read-only; application status not recorded in a migration table |
 | 199 | `migration_199_atomic_table_settlement_and_order_ledger.sql` | yes | `20261028120000_migration_199_atomic_table_settlement_and_order_ledger.sql` | Staging status unknown |
 | 200 | `migration_200_courier_offer_insert_fix.sql` | yes | `20261028200000_migration_200_courier_offer_insert_fix.sql` | **Applied on staging**; corrected five-column insert confirmed in the live dispatcher |
-| 201 | `migration_201_courier_dispatch_recovery.sql` | yes, guarded | `20261028210000_migration_201_courier_dispatch_recovery.sql` | Owner review changes implemented; **not applied**; no order-data backfill |
+| 201 | `migration_201_courier_dispatch_recovery.sql` | yes, guarded | `20261028210000_migration_201_courier_dispatch_recovery.sql` | Applied on staging per owner report; live index/feed checked read-only; no order-data backfill |
+| 202 | `migration_202_dispatch_ready_deliveries_after_courier_completion.sql` | yes, guarded | `20261028220000_migration_202_dispatch_ready_deliveries_after_courier_completion.sql` | Local draft; **not applied**; includes READY in completion fanout |
+| 203 | `migration_203_gate_courier_dispatch_on_online_payment.sql` | yes, blocked rollback | `20261029001705_migration_203_gate_courier_dispatch_on_online_payment.sql` | Local draft; **not applied**; gates dispatch/feed/refresh/claim and redispatches when paid |
 
-**Number reservations by owner/workstream:** 182–184 = menu options & promotions; 185–187 = kitchen & delivery; 188 = Evergreen Envelope RSVP; 189 = courier pickup workflow; 190 = live GPS and transit tracking; 191 = courier performance and rating; 192 = early courier dispatch; 193–197 = event staff and scan tracking; 198–199 = table/menu QR and settlement; 200 = courier dispatch insert repair; 201 = courier dispatch timing redesign. Next free = **202**.
+**Number reservations by owner/workstream:** 182–184 = menu options & promotions; 185–187 = kitchen & delivery; 188 = Evergreen Envelope RSVP; 189 = courier pickup workflow; 190 = live GPS and transit tracking; 191 = courier performance and rating; 192 = early courier dispatch; 193–197 = event staff and scan tracking; 198–199 = table/menu QR and settlement; 200 = courier dispatch insert repair; 201 = courier dispatch timing redesign; 202 = READY dispatch after completion; 203 = online-payment gate. Next free = **204**.
 
 ### Read-only verification queries (no `schema_migrations` table)
 

@@ -19,6 +19,14 @@ import OrgDashboardSidebar from "./OrgDashboardSidebar";
 import OrgMobileHeader from "./OrgMobileHeader";
 import OrgApprovalBanner from "./OrgApprovalBanner";
 
+// Opted out of instant-navigation validation: this segment has no shell worth
+// streaming. The layout must resolve the session, the tenant row and its access
+// before it can redirect/404, and the sidebar, capability nav and approval
+// banner all render from the same eight-query batch. A Suspense fallback here
+// could only be an empty chrome that flashes before the real nav arrives, and
+// a redirect cannot be deferred. Pages below keep their own boundaries.
+export const instant = false;
+
 export default async function OrgDashboardLayout({
   children,
   params,

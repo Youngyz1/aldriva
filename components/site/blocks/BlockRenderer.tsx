@@ -57,6 +57,8 @@ import { formatMoney as formatCurrency } from "@/lib/money";
 import type { Locale } from "@/i18n/routing";
 import { normalizeCurrencyCode } from "@/lib/website-blocks";
 import { isOvernightWebsiteInterval } from "@/lib/website-hours";
+import { ONLINE_PAYMENT_CURRENCIES } from "@/lib/storefront-features";
+import { buildClosedNoticeLabels } from "@/lib/storefront-closed-notice";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { readableOn } from "@/lib/readable-on";
@@ -2316,12 +2318,22 @@ async function MenuEmbedBlockRenderer({
     payOnline: t("payOnline"),
     payingOnline: t("payingOnline"),
     onlinePaymentNotice: t("onlinePaymentNotice"),
+    // Built from the single online-payment currency gate, never a literal.
+    onlinePaymentUnsupportedCurrency: t("onlinePaymentUnsupportedCurrency", {
+      currencies: ONLINE_PAYMENT_CURRENCIES.join(", "),
+    }),
+    onlinePaymentUnavailable: t("onlinePaymentUnavailable"),
+    tableOnlinePaymentUnavailable: t("tableOnlinePaymentUnavailable"),
     placeOrder: t("placeOrder"),
     placingOrder: t("placingOrder"),
     orderSuccessTitle: t("orderSuccessTitle"),
     orderSuccessSubtext: t("orderSuccessSubtext"),
     orderNumber: t("orderNumber"),
     scheduledNotice: t("scheduledNotice"),
+    // {time} stays a placeholder until StorefrontBrowse knows the next
+    // opening; the helper passes it so ICU formatting never sees a missing
+    // value (FORMATTING_ERROR in the builder).
+    ...buildClosedNoticeLabels(t),
     noUpcomingHours: t("noUpcomingHours"),
     backToMenu: t("backToMenu"),
     asap: t("asap"),

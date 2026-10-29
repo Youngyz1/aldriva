@@ -44,9 +44,12 @@ import {
 import { FLAGSHIP_SAMPLES } from "@/lib/website-template-samples";
 import type { WebsiteTemplateV2 } from "@/lib/website-template-v2";
 import { resolveOrderSchedule } from "@/lib/website-hours";
+import { resolveWebsiteTimezone } from "@/lib/date-timezone";
+import { resolveAcceptOrdersWhenClosed } from "@/lib/storefront-settings";
 import type { StorefrontOrderConfig } from "@/components/site/blocks/StorefrontBrowse";
 import type { StorefrontReservationConfig } from "@/components/site/blocks/ReservationForm";
 import { extractDeliverySettings } from "@/lib/delivery-settings";
+import { isOnlinePaymentCurrencySupported } from "@/lib/storefront-features";
 import { extractReservationSettings } from "@/lib/reservation-settings";
 import { getOrgApproval } from "@/lib/server-approval";
 import { canTakeOrders } from "@/lib/business-approval";
@@ -588,9 +591,11 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
 
   let orderConfig: StorefrontOrderConfig | undefined;
   if (v2Content?.resolved.storefrontFeatures.ordering) {
-    const websiteMeta = (website.metadata && typeof website.metadata === "object" ? website.metadata : {}) as Record<string, unknown>;
-    const timeZone = typeof websiteMeta.timezone === "string" ? websiteMeta.timezone : undefined;
-    const schedule = resolveOrderSchedule(v2Content.content.hours, timeZone);
+    const timeZone = resolveWebsiteTimezone(website.metadata);
+    const acceptOrdersWhenClosed = resolveAcceptOrdersWhenClosed(website.metadata);
+    const schedule = resolveOrderSchedule(v2Content.content.hours, timeZone, new Date(), {
+      acceptOrdersWhenClosed,
+    });
     const offerings: string[] = [];
     if (v2Content.resolved.storefrontFeatures.pickup) offerings.push("pickup");
     if (v2Content.resolved.storefrontFeatures.delivery) offerings.push("delivery");
@@ -667,9 +672,16 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
       slug: website.slug,
       currency: currency || "USD",
       offerings,
-      onlinePayment: v2Content.resolved.storefrontFeatures.onlinePayment === true,
+      onlinePayment: v2Content.resolved.storefrontFeatures.onlinePayment === true && Boolean(process.env.STRIPE_SECRET_KEY),
+      onlinePaymentUnavailableReason: !isOnlinePaymentCurrencySupported(currency)
+        ? "unsupported_currency"
+        : v2Content.resolved.storefrontFeatures.onlinePayment && !process.env.STRIPE_SECRET_KEY
+          ? "stripe_not_configured"
+          : undefined,
       isClosed: !schedule.isOpen,
       scheduledFor: schedule.scheduledFor,
+      acceptOrdersWhenClosed,
+      nextOpenTime: schedule.nextOpenTime ?? null,
       blocked: schedule.blocked,
       blockReason: schedule.message,
       deliveryFee: deliverySettings.fee,
@@ -684,10 +696,7 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
 
   let reservationConfig: StorefrontReservationConfig | undefined;
   if (v2Content?.resolved.storefrontFeatures.reservations) {
-    const websiteMeta = (website.metadata && typeof website.metadata === "object" ? website.metadata : {}) as Record<string, unknown>;
-    const timeZone = typeof websiteMeta.timezone === "string" && websiteMeta.timezone.trim()
-      ? websiteMeta.timezone.trim()
-      : "Africa/Abidjan";
+    const timeZone = resolveWebsiteTimezone(website.metadata);
     const reservationSettings = extractReservationSettings(website.metadata);
     // Render follows the feature gate (like ordering); the submit action
     // re-checks approval, settings, and slots authoritatively.

@@ -8,6 +8,7 @@ import {
   type ReservationTrackingData,
 } from "@/components/site/ReservationTrackingView";
 import { maskCustomerName, maskCustomerPhone } from "@/lib/order-masking";
+import { resolveWebsiteTimezone } from "@/lib/date-timezone";
 
 export const metadata: Metadata = {
   robots: {
@@ -65,15 +66,8 @@ export default async function ReservationTrackingPage({
     return notFound();
   }
 
-  const metadata =
-    (website as { metadata?: unknown }).metadata &&
-    typeof (website as { metadata: unknown }).metadata === "object"
-      ? ((website as { metadata: Record<string, unknown> }).metadata as Record<string, unknown>)
-      : {};
-  const siteTimezone =
-    typeof metadata.timezone === "string" && (metadata.timezone as string).trim()
-      ? (metadata.timezone as string).trim()
-      : "Africa/Abidjan";
+  // One shared rule: explicit metadata.timezone wins, else Africa/Abidjan.
+  const siteTimezone = resolveWebsiteTimezone((website as { metadata?: unknown }).metadata);
 
   // 3. Business contact for the "call us" path.
   const { data: business } = await admin

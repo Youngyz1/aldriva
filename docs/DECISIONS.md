@@ -579,3 +579,14 @@ Scaling note: each Cook Performance panel fetches on mount (N calls for N kitche
   - When an order becomes READY, refresh existing offers and reopen expired/withdrawn offers without duplicating rows; preserve each courier's decline and never re-offer an already claimed order. The assigned courier sees READY in the active-order feed.
   - Use the existing authenticated `/courier` polling feed as the in-app notification channel; do not describe this as push, SMS, or WhatsApp delivery.
   - Use explicit `tenant_websites.metadata.timezone` first and `Africa/Abidjan` as the platform fallback. Business country is not used to infer timezone.
+
+### DEC-0061: Online courier deliveries dispatch only after payment
+
+- **Decision Date**: 2026-10-29
+- **Status**: Implemented locally in migration 203; owner application pending.
+- **Key Tenets**:
+  - Keep delivery offers unavailable for `payment_method = 'online'` until the authoritative order row has `payment_status = 'paid'`. Preserve existing dispatch for other payment methods.
+  - Enforce the same condition in offer creation, READY refresh, courier feed visibility, and the atomic claim RPC; feed filtering alone cannot prevent direct claims against an older open offer.
+  - Treat a payment-status change as a dispatch event so an already accepted/preparing/ready delivery can become eligible without another status transition.
+  - Apply migration 202 before 203 when staging still has the older completion fanout. Do not backfill order/courier data.
+  - Keep online currency support explicit. Stripe storefront order payment is USD-only; FCFA `pay_online_first` orders remain unavailable until that path supports XOF/XAF.

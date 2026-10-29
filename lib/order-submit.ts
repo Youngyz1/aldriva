@@ -13,7 +13,13 @@ import crypto from "crypto";
 import type { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getCapabilitiesForBusiness } from "@/lib/business-taxonomy";
-import { getBuiltStorefrontFeatures, resolveStorefrontFeatures } from "@/lib/storefront-features";
+import {
+  ONLINE_PAYMENT_CURRENCIES,
+  getBuiltStorefrontFeatures,
+  resolveStorefrontFeatures,
+} from "@/lib/storefront-features";
+import { resolveWebsiteTimezone } from "@/lib/date-timezone";
+import { resolveAcceptOrdersWhenClosed } from "@/lib/storefront-settings";
 import { getV2TemplateForWebsite, resolveStorefrontCurrency } from "@/lib/website-v2-theme";
 import { normalizeContent } from "@/lib/website-content";
 import { resolveOrderSchedule, validateScheduledOrderTime } from "@/lib/website-hours";
@@ -86,7 +92,8 @@ export type SubmitOrderResult =
         | "item_sold_out"
         | "invalid_options"
         | "unknown_option"
-        | "online_unavailable"
+        | "online_payment_unavailable"
+        | "online_payment_unsupported_currency"
         | "online_payment_required"
         | "no_open_hours"
         | "invalid_schedule"
@@ -266,7 +273,20 @@ export async function submitOrderRequestWithClient(
 
     const paymentMethod = options?.paymentMethod ?? "on_fulfilment";
     if (paymentMethod === "online" && !storefrontFeatures.onlinePayment) {
-      return { success: false, error: "online_unavailable", message: "Online payment is not available for this site." };
+      if (storefrontFeatures.status.onlinePayment.reason === "currency_not_supported") {
+        return {
+          success: false,
+          error: "online_payment_unsupported_currency",
+          // Built from the single currency gate so adding a currency later
+          // updates every message without touching this file.
+          message: `Online card payments are currently available only for ${ONLINE_PAYMENT_CURRENCIES.join(", ")} orders.`,
+        };
+      }
+      return {
+        success: false,
+        error: "online_payment_unavailable",
+        message: "Online card payment is not available for this order.",
+      };
     }
 
     if (input.fulfilmentType === "delivery" && !storefrontFeatures.delivery) {
@@ -443,10 +463,13 @@ export async function submitOrderRequestWithClient(
       .maybeSingle();
 
     const contentDoc = normalizeContent(contentRow?.content ?? {});
-    const metadata = (website.metadata && typeof website.metadata === "object" ? website.metadata : {}) as Record<string, unknown>;
-    const timeZone = typeof metadata.timezone === "string" ? metadata.timezone : undefined;
+    // One shared timezone rule (metadata.timezone, else Africa/Abidjan).
+    const timeZone = resolveWebsiteTimezone(website.metadata);
+    const acceptOrdersWhenClosed = resolveAcceptOrdersWhenClosed(website.metadata);
 
-    const schedule = resolveOrderSchedule(contentDoc.hours, timeZone);
+    const schedule = resolveOrderSchedule(contentDoc.hours, timeZone, new Date(), {
+      acceptOrdersWhenClosed,
+    });
     if (schedule.blocked) {
       return {
         success: false,

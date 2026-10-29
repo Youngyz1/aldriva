@@ -166,3 +166,33 @@ export function resolveSiteTimezone(
   }
   return DEFAULT_SITE_TIMEZONE;
 }
+
+/**
+ * ONE reader for a `tenant_websites.metadata` row: explicit
+ * `metadata.timezone` wins, otherwise the platform fallback (Africa/Abidjan).
+ * Every order/reservation/Today/email consumer must call this instead of
+ * re-deriving the fallback inline.
+ */
+export function resolveWebsiteTimezone(metadata: unknown): string {
+  const meta =
+    metadata && typeof metadata === "object" && !Array.isArray(metadata)
+      ? (metadata as Record<string, unknown>)
+      : {};
+  return resolveSiteTimezone(meta.timezone, DEFAULT_SITE_TIMEZONE);
+}
+
+/** Human "HH:MM" (or locale-formatted) label for a notification timezone. */
+export function formatTimeInTimezone(
+  value: Date | string,
+  timeZone: string,
+  locale = "en-US"
+): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  const tz = resolveSiteTimezone(timeZone);
+  try {
+    return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone: DEFAULT_SITE_TIMEZONE }).format(date);
+  }
+}

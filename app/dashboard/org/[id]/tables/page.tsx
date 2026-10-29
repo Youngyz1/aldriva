@@ -5,6 +5,8 @@ import { checkTenantAccess } from "@/lib/entity-auth";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { listBusinessTables } from "@/lib/actions/table-management";
 import { TableManagerClient } from "@/components/dashboard/tables/TableManagerClient";
+import { resolveStorefrontCurrency } from "@/lib/website-v2-theme";
+import { isOnlinePaymentCurrencySupported } from "@/lib/storefront-features";
 
 export default async function TablesPage({
   params,
@@ -43,7 +45,7 @@ export default async function TablesPage({
   const admin = createSupabaseAdmin();
   const { data: business } = await admin
     .from("businesses")
-    .select("id, name, slug, table_ordering_mode")
+    .select("id, name, slug, country, table_ordering_mode")
     .eq("organizer_id", organizerId)
     .order("created_at", { ascending: true })
     .limit(1)
@@ -59,6 +61,15 @@ export default async function TablesPage({
       </div>
     );
   }
+
+  const { data: website } = await admin
+    .from("tenant_websites")
+    .select("metadata")
+    .eq("tenant_id", organizerId)
+    .eq("slug", business.slug)
+    .maybeSingle();
+  const storefrontCurrency = resolveStorefrontCurrency(website?.metadata, business.country ?? null);
+  const onlinePaymentsAvailable = isOnlinePaymentCurrencySupported(storefrontCurrency) && Boolean(process.env.STRIPE_SECRET_KEY);
 
   const result = await listBusinessTables(business.id);
 
@@ -80,6 +91,7 @@ export default async function TablesPage({
         initialTables={result.tables || []}
         initialMenuQr={result.menuQr}
         initialOrderingMode={result.orderingMode || "order_pay_later"}
+        onlinePaymentsAvailable={onlinePaymentsAvailable}
         canManage={canManage}
         canDelete={canDelete}
       />
