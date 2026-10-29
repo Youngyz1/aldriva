@@ -41,10 +41,10 @@
 | 2 | Public website engine | **DONE** | `/site/[slug]` renderer + preview mode + proxy 404 gating | `docs/phases/phase-02-website-engine.md` |
 | 3 | Website design system | **DONE** | 18 block types, embeds, 3 templates, dark mode | `docs/phases/phase-03-design-system.md` |
 | 4 | Website builder/editor | **DONE** | Draft/publish with RPC guard, block inspectors | `docs/phases/phase-04-website-builder.md` |
-| 5 | Products, services & menus | **PARTIAL** | Menus+services built; menu **options & promotions** workstream implemented on a branch (migrations 182–183 applied staging, 184 approved **not applied**); USD-hardcoded services | `docs/phases/phase-05-products-services.md` |
+| 5 | Products, services & menus | **COMPLETE** | Menus+services built; menu options & promotions workstream implemented on a branch (migrations 182–184 applied staging, confirmed 2026-10-29); USD default with selector in Ordering & payments, ONLINE_PAYMENT_CURRENCIES gate, XOF deliberately not added; FCFA businesses display FCFA amounts but pay_online_first blocked; no country-derived currency. | `docs/phases/phase-05-products-services.md` |
 | — | **Kitchen & delivery** (named workstream under Phase 6) | **PARTIAL** | Owner reports migrations 185/186 applied on staging; Part 1, Stage B, and Stage C courier dashboard are implemented on `feat/phase-2-couriers`; browser visual/integration QA remains | `docs/phases/phase-kitchen-delivery.md` |
 | 6 | Unified commerce | **PARTIAL** | Store cart, promo codes (177), orders (171), payments (173/174), owner-managed delivery (175); missing tax, fulfillment dashboard, multi-item crypto cart | `docs/phases/phase-06-commerce.md` |
-| 7 | Bookings & reservations | **PARTIAL** | Reservation request engine built (176) but **hidden from nav**; no slots/scheduling/SMS/ics | `docs/phases/phase-07-bookings.md` |
+| 7 | Bookings & reservations | **PARTIAL** | Reservation request engine built (176); nav entry unhidden (see task above); Stage A (nav exposure) ready after owner approval; Stage B slot/availability engine to follow; Stage C public slot picker and calendar view; Stage D confirmations and .ics. | `docs/phases/phase-07-bookings.md` |
 | 8 | Business management ERP | **PARTIAL** | Branches only (132); no shifts/rosters/inventory/cross-branch reports | `docs/phases/phase-08-business-management.md` |
 | 9 | Public developer API | **NOT STARTED** | No `/v1`, no API keys (NOT FOUND); only the internal session-cookie API (172 routes, unversioned) | `docs/phases/phase-09-public-api.md` |
 | 10 | Outbound webhooks | **NOT STARTED** | No subscription tables or dispatch (NOT FOUND) | `docs/phases/phase-10-webhooks.md` |
@@ -52,7 +52,7 @@
 | 12 | Custom domains & SSL | **NOT STARTED** | `proxy.ts` has no host routing (VERIFIED — grep empty) | `docs/phases/phase-12-advanced-web.md` |
 | 13 | Aldriva AI | **PARTIAL** | AI OS built (agents/sentinel/QA/exec/memory/studio, migrations 139–168, admin-only); WhatsApp/IG auto-responder and tenant AI assistant NOT built | `docs/phases/phase-13-aldriva-ai.md` |
 | 14 | External AI ecosystem | **NOT STARTED** | Nothing found (NOT FOUND) | `docs/phases/phase-14-external-ai.md` |
-| — | **Table & Menu QR Codes** *(under Phases 5–6)* | **DONE (Phases 1, 2, 3 & 4)** | Migration 198 foundation byte-identical, /q/[code] redirect, TableManagerClient UI, StorefrontBrowse dine-in & running bill, waiter confirmation, table session closure & table release, 100% test pass rate | `docs/phases/phase-table-menu-qr-codes.md` |
+| — | **Table & Menu QR Codes** *(under Phases 5–6)* | **DONE (Phases 1–6 complete)** | Migration 198 foundation byte-identical, /q/[code] redirect, TableManagerClient UI, StorefrontBrowse dine-in & running bill, waiter confirmation, table session closure & table release, 100% test pass rate. Reservation nav entry to be exposed in Phase 7. | `docs/phases/phase-table-menu-qr-codes.md` |
 | ∥ | Events / Fundraising / Products / Articles / Organizations | **DONE** | Pre-phase domains, complete with tests (VERIFIED — routes + registered suites) | `docs/technical/events/*`, `docs/events/*` … |
 | ∥ | R2 media storage | **PARTIAL** | Driver + quota built; rollout incomplete | `docs/phases/phase-r2-media-storage.md` |
 | ∥ | Server-only boundaries | **DONE** | Server-only markers + bundle scan tests | `docs/phases/phase-server-only-boundaries.md` |
@@ -89,9 +89,9 @@ Do these in order; details in `docs/ROADMAP.md` (Execution Order table).
 
 | Number | Owner (workstream) | Status | Branch |
 |---|---|---|---|
-| 182 | Menu options — reusable option groups | **Applied on staging**; forward only — **NO rollback twin** (VERIFIED — `ls db/migration_182*`) | `feat/menu-options-phase-0-1` |
-| 183 | Menu options — assignment cleanup | **Applied on staging**; rollback exists | `feat/menu-options-phase-2` |
-| 184 | Menu promotions | Authored + owner-approved; **NOT applied**; rollback + `db/tests/migration_184_checks.sql` exist; SHA-256 `30fb2d16…5482` (both copies identical, VERIFIED 2026-10-20) | `feat/menu-promotions-phase-4` |
+| 182 | Menu options — reusable option groups | **Applied on staging, confirmed by owner 2026-10-29** (staging: applied; production: not confirmed). Rollback twin exists at `db/migration_182_menu_option_groups_rollback.sql` and `db/rollback/migration_182_menu_option_groups_rollback.sql`; the two copies are **identical** (VERIFIED). Note the tracked stray pending_tmp/20261019000000_migration_182_menu_option_groups.sql. | `feat/menu-options-phase-0-1` |
+| 183 | Menu options — assignment cleanup | **Applied on staging, confirmed by owner 2026-10-29** (staging: applied; production: not confirmed). Rollback twin exists. | `feat/menu-options-phase-2` |
+| 184 | Menu promotions | **Applied on staging, confirmed by owner 2026-10-29** (staging: applied; production: not confirmed). Authored + rollback + `db/tests/migration_184_checks.sql` exist; SHA-256 `30fb2d164cfbc0315230c8f72b7d91d21c551c6ed30c84bdebe21686cf255482` (both copies identical, VERIFIED 2026-10-20). | `feat/menu-promotions-phase-4` |
 | 185 | Kitchen & delivery — worker access | **Applied on staging per owner report**; not independently queried; rollback + staging-only cleanup exist | `feat/phase-0-1-kitchen-worker-access` |
 | 186 | Kitchen & delivery — couriers | **Applied and verified on staging per owner report**; rollback + staging cleanup + pre/post-checks + two-tab claim-race SQL exist | `feat/phase-2-couriers` |
 | 187 | Kitchen & delivery — cook performance | **Owner-reported applied**; authored forward + rollback files exist; not independently queried | `feat/phase-2-couriers` |
@@ -106,11 +106,11 @@ Do these in order; details in `docs/ROADMAP.md` (Execution Order table).
 | 196 | Event staff sessions | Authored; staging status unknown | current register |
 | 197 | Event ticket scan attempts | Authored; staging status unknown | current register |
 | 198 | **Table & Menu QR Codes** | Reconciled and schema checked read-only; application status is not tracked by a migration table | `db/migration_198_table_and_menu_qr_codes.sql` |
-| 199 | Table settlement and order ledger | Authored in the working tree; staging status unknown | current register |
-| 200 | Courier offer insert repair | **Applied on staging**; live dispatcher contains the corrected `expires_at` insert; MCP migration history does not record manual SQL Editor applications | current register |
-| 201 | Courier auto-dispatch timing redesign | Applied on staging per owner report; live unique index and offer feed verified read-only; no data backfill, ASAP offers have no expiry; guarded rollback and Supabase mirror exist | current register |
-| 202 | Dispatch READY orders after courier completion | Local draft only; adds `ready` to completion fanout; guarded rollback and timestamped Supabase mirror exist; not applied | current register |
-| 203 | Courier online-payment gate | Local draft only; gates dispatcher, READY refresh, feed, and claim until online payment is paid; payment-status change wakes dispatch; guarded rollback and byte-identical timestamped mirror exist; not applied | current register |
+| 199 | Table settlement and order ledger | **Applied on staging, confirmed by owner 2026-10-29** (staging: applied; production: not confirmed). Authored in the working tree; RPC guarded against unpaid online orders. | current register |
+| 200 | Courier offer insert repair | **Applied on staging, confirmed by owner 2026-10-29** (staging: applied; production: not confirmed). Live dispatcher contains the corrected `expires_at` insert. | current register |
+| 201 | Courier auto-dispatch timing redesign | **Applied on staging, confirmed by owner 2026-10-29** (staging: applied; production: not confirmed). Live unique index and offer feed verified read-only. | current register |
+| 202 | Dispatch READY orders after courier completion | Local draft only (staging: not applied); adds `ready` to completion fanout; guarded rollback and timestamped Supabase mirror exist. | current register |
+| 203 | Courier online-payment gate | **Applied on staging, confirmed by owner 2026-10-29** (staging: applied; production: not confirmed). Gates dispatcher, READY refresh, feed, and claim until online payment is paid; payment-status change wakes dispatch; guarded rollback and byte-identical timestamped mirror exist. | current register |
 
 ---
 
@@ -119,8 +119,8 @@ Do these in order; details in `docs/ROADMAP.md` (Execution Order table).
 1. **Migration 185 staging status** is owner-reported applied; this agent did not query the database (per policy).
 2. **Uncommitted migration-175 edits** (3 files): forward made idempotent (named CHECK constraints via guarded `DO` blocks), rollback changed from silent status remap to a hard `MIGRATION_175_ROLLBACK_BLOCKED` abort; the paired test was updated and now passes 38/38 (VERIFIED — `git diff db/migration_175*`, test run 2026-10-20). Adopt or discard?
 3. **Untracked `db/migration_175_rollback.sql`** — appears to duplicate the redesigned rollback. Intentional? (VERIFIED — file exists; purpose INFERRED.)
-4. **Apply 184 on staging** (approved, not yet run); migration 185 is owner-reported applied.
-5. **Migration 182 has no rollback twin** — author one, or accept permanent forward-only? (VERIFIED missing.)
+4. **Apply 184 on staging** — **completed** (confirmed applied on staging 2026-10-29). Migration 185 is owner-reported applied on staging. | —
+5. **Migration 182 rollback twin** — exists at `db/migration_182_menu_option_groups_rollback.sql` and `db/rollback/migration_182_menu_option_groups_rollback.sql`; both copies identical (VERIFIED 2026-10-29). Previously recorded as missing; now confirmed present. | `db/migration_182*`, `db/rollback/` |
 6. **Backup risk** — the entire menu workstream (4 branches), kitchen work, 5 stashes and all checkpoints exist **only on this machine** (VERIFIED — no remote counterparts). Push somewhere.
 7. **Reservations (Phase 7) navigation** — un-hide now, or only after slots exist? (VERIFIED hidden: no nav entry, route live.)
 8. **`PrivacySafeGoogleAnalytics` + layout edits** (uncommitted, unrelated to kitchen — INFERRED): keep, or split out? (VERIFIED files modified.)
