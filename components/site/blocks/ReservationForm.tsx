@@ -87,6 +87,35 @@ export function ReservationRequestForm({ config, labels, siteSlug, children }: R
   const todayYmd = useMemo(() => ymdInTimeZone(new Date(), timeZone), [timeZone]);
   const [dateYmd, setDateYmd] = useState<string>(todayYmd);
   const [slot, setSlot] = useState<string | null>(null);
+
+  const defaultStay = settings.default_stay_minutes ?? 90;
+  const maxStay = settings.max_stay_minutes ?? 120;
+  const [duration, setDuration] = useState<number>(defaultStay);
+
+  const durationOptions = useMemo(() => {
+    if (maxStay <= defaultStay) return [defaultStay];
+    const opts: number[] = [];
+    const minDur = Math.min(60, defaultStay);
+    for (let d = minDur; d <= maxStay; d += 30) {
+      opts.push(d);
+    }
+    if (!opts.includes(defaultStay)) opts.push(defaultStay);
+    return Array.from(new Set(opts)).sort((a, b) => a - b);
+  }, [defaultStay, maxStay]);
+
+  const endTimeLabel = useMemo(() => {
+    if (!slot) return null;
+    const [h, m] = slot.split(":").map(Number);
+    const total = h * 60 + m + duration;
+    const endH = Math.floor((total % 1440) / 60);
+    const endM = total % 60;
+    const endStr = `${String(endH).padStart(2, "0")}:${String(endM).padStart(2, "0")}`;
+    const hours = Math.floor(duration / 60);
+    const mins = duration % 60;
+    const durStr = hours > 0 ? (mins > 0 ? `${hours}h ${mins}m` : `${hours}h`) : `${mins}m`;
+    return `${slot} – ${endStr} (${durStr})`;
+  }, [slot, duration]);
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [success, setSuccess] = useState<{
@@ -137,6 +166,8 @@ export function ReservationRequestForm({ config, labels, siteSlug, children }: R
         return labels.invalidPartySize;
       case "invalid_time":
         return fallback || labels.checkDetails;
+      case "fully_booked":
+        return fallback || "We are fully booked for that party size at this time. Please choose another slot.";
       case "too_many_open_requests":
         return labels.tooManyOpenRequests;
       default:
@@ -170,6 +201,7 @@ export function ReservationRequestForm({ config, labels, siteSlug, children }: R
         customerEmail: email.trim() || null,
         partySize,
         startsAt: new Date(slotUtc).toISOString(),
+        durationMinutes: duration,
         customerNote: note.trim() || null,
         idempotencyKey,
         hp: honeypot || null,
@@ -359,6 +391,36 @@ export function ReservationRequestForm({ config, labels, siteSlug, children }: R
             </div>
           )}
         </div>
+
+        {durationOptions.length > 1 && (
+          <div className="space-y-[var(--ps-space-2)]">
+            <label className="text-xs font-bold text-[var(--ps-muted)]">Duration</label>
+            <div className="flex flex-wrap gap-[var(--ps-space-2)]">
+              {durationOptions.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setDuration(d)}
+                  aria-pressed={duration === d}
+                  className={`rounded-xl border px-[var(--ps-space-3)] py-[var(--ps-space-2)] text-xs font-bold transition min-h-[44px] ${
+                    duration === d
+                      ? "border-[var(--ps-accent-hover)] bg-[var(--ps-accent-light)] text-[var(--ps-accent-hover)]"
+                      : "border-[var(--ps-border)] bg-[var(--ps-surface)] text-[var(--ps-muted)] hover:bg-[var(--ps-neutral)]"
+                  }`}
+                >
+                  {Math.floor(d / 60) > 0 ? `${Math.floor(d / 60)}h ${d % 60 ? `${d % 60}m` : ""}` : `${d}m`}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {endTimeLabel && (
+          <div className="rounded-xl bg-[var(--ps-neutral)] p-[var(--ps-space-3)] border border-[var(--ps-border)] text-xs font-semibold text-[var(--ps-text)] flex items-center justify-between">
+            <span className="text-[var(--ps-muted)]">Reservation Time</span>
+            <span className="tabular-nums font-bold text-[var(--ps-accent-hover)]">{endTimeLabel}</span>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-[var(--ps-space-3)]">
           <div className="space-y-[var(--ps-space-1)]">

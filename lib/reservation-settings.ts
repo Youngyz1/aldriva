@@ -17,6 +17,9 @@ export interface ReservationSettings {
   max_days_ahead: number;
   slot_minutes: 15 | 30 | 60;
   note: string | null;
+  seat_capacity?: number | null;
+  default_stay_minutes?: number;
+  max_stay_minutes?: number;
 }
 
 export const DEFAULT_RESERVATION_SETTINGS: ReservationSettings = {
@@ -26,6 +29,9 @@ export const DEFAULT_RESERVATION_SETTINGS: ReservationSettings = {
   max_days_ahead: 30,
   slot_minutes: 30,
   note: null,
+  seat_capacity: null,
+  default_stay_minutes: 90,
+  max_stay_minutes: 120,
 };
 
 const MAX_PARTY_SIZE = 50;
@@ -89,7 +95,35 @@ export function extractReservationSettings(metadata: unknown): ReservationSettin
     note = r.note.trim().slice(0, MAX_NOTE_LENGTH);
   }
 
-  return { enabled, max_party_size, min_lead_minutes, max_days_ahead, slot_minutes, note };
+  let seat_capacity: number | null = null;
+  const rawCapacity = toInt(r.seat_capacity);
+  if (rawCapacity !== null && rawCapacity >= 1 && rawCapacity <= 5000) {
+    seat_capacity = rawCapacity;
+  }
+
+  let default_stay_minutes = DEFAULT_RESERVATION_SETTINGS.default_stay_minutes ?? 90;
+  const rawDefaultStay = toInt(r.default_stay_minutes);
+  if (rawDefaultStay !== null && rawDefaultStay >= 15 && rawDefaultStay <= 480) {
+    default_stay_minutes = rawDefaultStay;
+  }
+
+  let max_stay_minutes = Math.max(default_stay_minutes, DEFAULT_RESERVATION_SETTINGS.max_stay_minutes ?? 120);
+  const rawMaxStay = toInt(r.max_stay_minutes);
+  if (rawMaxStay !== null && rawMaxStay >= default_stay_minutes && rawMaxStay <= 720) {
+    max_stay_minutes = rawMaxStay;
+  }
+
+  return {
+    enabled,
+    max_party_size,
+    min_lead_minutes,
+    max_days_ahead,
+    slot_minutes,
+    note,
+    seat_capacity,
+    default_stay_minutes,
+    max_stay_minutes,
+  };
 }
 
 export interface ValidateReservationSettingsInput {
@@ -99,6 +133,9 @@ export interface ValidateReservationSettingsInput {
   max_days_ahead?: unknown;
   slot_minutes?: unknown;
   note?: unknown;
+  seat_capacity?: unknown;
+  default_stay_minutes?: unknown;
+  max_stay_minutes?: unknown;
 }
 
 export type ValidateReservationSettingsResult =
@@ -150,6 +187,33 @@ export function validateReservationSettings(
     note = input.note.trim() || null;
   }
 
+  let seat_capacity: number | null = null;
+  if (input.seat_capacity !== undefined && input.seat_capacity !== null && input.seat_capacity !== "") {
+    const rawCap = toInt(input.seat_capacity);
+    if (rawCap === null || rawCap < 1 || rawCap > 5000) {
+      return { valid: false, error: "Seat capacity must be between 1 and 5000." };
+    }
+    seat_capacity = rawCap;
+  }
+
+  let default_stay_minutes = DEFAULT_RESERVATION_SETTINGS.default_stay_minutes ?? 90;
+  if (input.default_stay_minutes !== undefined && input.default_stay_minutes !== null && input.default_stay_minutes !== "") {
+    const rawDefault = toInt(input.default_stay_minutes);
+    if (rawDefault === null || rawDefault < 15 || rawDefault > 480) {
+      return { valid: false, error: "Default stay must be between 15 and 480 minutes." };
+    }
+    default_stay_minutes = rawDefault;
+  }
+
+  let max_stay_minutes = Math.max(default_stay_minutes, DEFAULT_RESERVATION_SETTINGS.max_stay_minutes ?? 120);
+  if (input.max_stay_minutes !== undefined && input.max_stay_minutes !== null && input.max_stay_minutes !== "") {
+    const rawMax = toInt(input.max_stay_minutes);
+    if (rawMax === null || rawMax < default_stay_minutes || rawMax > 720) {
+      return { valid: false, error: `Max stay must be between default stay (${default_stay_minutes}m) and 720 minutes.` };
+    }
+    max_stay_minutes = rawMax;
+  }
+
   return {
     valid: true,
     settings: {
@@ -159,6 +223,9 @@ export function validateReservationSettings(
       max_days_ahead: days,
       slot_minutes: input.slot_minutes as ReservationSettings["slot_minutes"],
       note,
+      seat_capacity,
+      default_stay_minutes,
+      max_stay_minutes,
     },
   };
 }

@@ -33,6 +33,15 @@ export function ReservationSettingsDialog({
   const [leadMinutes, setLeadMinutes] = useState(String(initialSettings.min_lead_minutes));
   const [daysAhead, setDaysAhead] = useState(String(initialSettings.max_days_ahead));
   const [slotMinutes, setSlotMinutes] = useState<string>(String(initialSettings.slot_minutes));
+  const [seatCapacity, setSeatCapacity] = useState<string>(
+    initialSettings.seat_capacity ? String(initialSettings.seat_capacity) : ""
+  );
+  const [defaultStay, setDefaultStay] = useState<string>(
+    String(initialSettings.default_stay_minutes ?? 90)
+  );
+  const [maxStay, setMaxStay] = useState<string>(
+    String(initialSettings.max_stay_minutes ?? 120)
+  );
   const [note, setNote] = useState(initialSettings.note ?? "");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,6 +55,9 @@ export function ReservationSettingsDialog({
     setLeadMinutes(String(initialSettings.min_lead_minutes));
     setDaysAhead(String(initialSettings.max_days_ahead));
     setSlotMinutes(String(initialSettings.slot_minutes));
+    setSeatCapacity(initialSettings.seat_capacity ? String(initialSettings.seat_capacity) : "");
+    setDefaultStay(String(initialSettings.default_stay_minutes ?? 90));
+    setMaxStay(String(initialSettings.max_stay_minutes ?? 120));
     setNote(initialSettings.note ?? "");
     setIsOpen(true);
   };
@@ -65,17 +77,39 @@ export function ReservationSettingsDialog({
       return;
     }
 
+    const numCapacity = seatCapacity.trim() ? Math.round(Number(seatCapacity)) : null;
+    if (numCapacity !== null && (!Number.isFinite(numCapacity) || numCapacity < 1 || numCapacity > 5000)) {
+      setError(locale === "fr" ? "Capacité en sièges invalide (1 à 5000)." : "Invalid seat capacity (1 to 5000).");
+      return;
+    }
+
+    const numDefaultStay = Math.round(Number(defaultStay));
+    if (!Number.isFinite(numDefaultStay) || numDefaultStay < 15 || numDefaultStay > 480) {
+      setError(locale === "fr" ? "Durée par défaut invalide (15 à 480 min)." : "Invalid default stay (15 to 480 mins).");
+      return;
+    }
+
+    const numMaxStay = Math.round(Number(maxStay));
+    if (!Number.isFinite(numMaxStay) || numMaxStay < numDefaultStay || numMaxStay > 720) {
+      setError(locale === "fr" ? "Durée maximale invalide (doit être >= durée par défaut et <= 720 min)." : "Invalid max stay (must be >= default stay and <= 720 mins).");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const res = await saveReservationSettings({
         organizerId,
         websiteId,
+        businessId,
         enabled,
         max_party_size: numParty,
         min_lead_minutes: Number.isFinite(numLead) ? numLead : 60,
         max_days_ahead: Number.isFinite(numDays) ? numDays : 30,
         slot_minutes: numSlot,
         note: note.trim() || null,
+        seat_capacity: numCapacity,
+        default_stay_minutes: numDefaultStay,
+        max_stay_minutes: numMaxStay,
       });
       if (!res.success) {
         setError(res.message || "Failed to save reservation settings.");
@@ -87,6 +121,9 @@ export function ReservationSettingsDialog({
           max_days_ahead: Number.isFinite(numDays) ? numDays : 30,
           slot_minutes: (numSlot === 15 || numSlot === 60 ? numSlot : 30) as 15 | 30 | 60,
           note: note.trim() || null,
+          seat_capacity: numCapacity,
+          default_stay_minutes: numDefaultStay,
+          max_stay_minutes: numMaxStay,
         };
         setSuccess(true);
         onSaved?.(saved);
@@ -208,6 +245,62 @@ export function ReservationSettingsDialog({
                       <option value="30">{t("slot30")}</option>
                       <option value="60">{t("slot60")}</option>
                     </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-zinc-700">
+                      {locale === "fr" ? "Capacité totale" : "Seat Capacity"}
+                      <span className="block text-[10px] font-normal text-zinc-500">
+                        {locale === "fr" ? "(Optionnel)" : "(Optional)"}
+                      </span>
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="5000"
+                      step="1"
+                      placeholder="e.g. 50"
+                      disabled={!canManage || isSubmitting}
+                      value={seatCapacity}
+                      onChange={(e) => setSeatCapacity(e.target.value)}
+                      className="w-full min-h-[44px] rounded-xl border border-zinc-200 px-3 text-sm focus:border-orange-500 focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-zinc-700">
+                      {locale === "fr" ? "Durée par défaut" : "Default Stay"}
+                      <span className="block text-[10px] font-normal text-zinc-500">minutes</span>
+                    </label>
+                    <input
+                      type="number"
+                      min="15"
+                      max="480"
+                      step="15"
+                      required
+                      disabled={!canManage || isSubmitting}
+                      value={defaultStay}
+                      onChange={(e) => setDefaultStay(e.target.value)}
+                      className="w-full min-h-[44px] rounded-xl border border-zinc-200 px-3 text-sm focus:border-orange-500 focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-zinc-700">
+                      {locale === "fr" ? "Durée maximale" : "Max Stay"}
+                      <span className="block text-[10px] font-normal text-zinc-500">minutes</span>
+                    </label>
+                    <input
+                      type="number"
+                      min="15"
+                      max="720"
+                      step="15"
+                      required
+                      disabled={!canManage || isSubmitting}
+                      value={maxStay}
+                      onChange={(e) => setMaxStay(e.target.value)}
+                      className="w-full min-h-[44px] rounded-xl border border-zinc-200 px-3 text-sm focus:border-orange-500 focus:outline-none"
+                    />
                   </div>
                 </div>
 

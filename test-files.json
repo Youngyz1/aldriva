@@ -238,5 +238,6 @@
   "lib/__tests__/table-qr.test.cjs",
   "lib/__tests__/table-bill.test.cjs",
   "lib/__tests__/table-settlement-atomic.test.cjs",
-  "lib/__tests__/business-order-ledger.test.cjs"
+  "lib/__tests__/business-order-ledger.test.cjs",
+  "lib/__tests__/stage-b-reservations-capacity.test.cjs"
 ]

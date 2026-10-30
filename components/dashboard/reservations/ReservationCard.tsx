@@ -17,6 +17,11 @@ export interface DashboardReservationRow {
   customer_email: string | null;
   party_size: number;
   starts_at: string;
+  duration_minutes?: number;
+  ends_at?: string;
+  payment_status?: string;
+  deposit_amount?: number | null;
+  deposit_currency?: string | null;
   status: ReservationStatus | string;
   customer_note: string | null;
   owner_note: string | null;

@@ -345,3 +345,62 @@ export function validateReservationStartsAt(
 
   return { valid: true, startsAt: target.toISOString() };
 }
+
+/**
+ * Validates that starts_at is valid and that starts_at + duration_minutes
+ * does not extend beyond opening hours (including overnight closing spillover).
+ */
+export function validateReservationInterval(
+  requestedIso: unknown,
+  durationMinutes: number,
+  hoursValue: unknown,
+  settings: ReservationSettings,
+  timeZone: string,
+  now: Date = new Date()
+): ValidateStartsAtResult {
+  const startsCheck = validateReservationStartsAt(requestedIso, hoursValue, settings, timeZone, now);
+  if (!startsCheck.valid) return startsCheck;
+
+  if (!Number.isInteger(durationMinutes) || durationMinutes < 15) {
+    return { valid: false, error: "invalid_format", message: "Duration must be at least 15 minutes." };
+  }
+
+  if (hasConfiguredHours(hoursValue)) {
+    const tz = safeTimeZone(timeZone);
+    const target = new Date(requestedIso as string);
+    const ymd = ymdInTimeZone(target, tz);
+    const dayKey = weekdayKeyOfDate(ymd, tz);
+    const hours = record(hoursValue);
+    if (dayKey && hours) {
+      const dayRow = record(hours[dayKey]);
+      if (dayRow && dayRow.closed !== true && isValidWebsiteTime(dayRow.open) && isValidWebsiteTime(dayRow.close)) {
+        const wallClockRaw = new Intl.DateTimeFormat("en-GB", {
+          timeZone: tz,
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }).format(target);
+        const wallClock = wallClockRaw.replace(/^24:/, "00:");
+        const startMins = toMinutes(wallClock);
+        const isOvernight = isOvernightWebsiteInterval(dayRow.open, dayRow.close);
+        const openMins = toMinutes(dayRow.open as string);
+        const closeMins = toMinutes(dayRow.close as string) + (isOvernight ? 1440 : 0);
+
+        let effectiveStart = startMins;
+        if (isOvernight && startMins < openMins) {
+          effectiveStart = startMins + 1440;
+        }
+
+        if (effectiveStart + durationMinutes > closeMins) {
+          return {
+            valid: false,
+            error: "outside_opening_hours",
+            message: "Reservation duration extends past closing time. Please choose an earlier time or shorter stay.",
+          };
+        }
+      }
+    }
+  }
+
+  return startsCheck;
+}

@@ -111,6 +111,7 @@ Do these in order; details in `docs/ROADMAP.md` (Execution Order table).
 | 201 | Courier auto-dispatch timing redesign | **Applied on staging, confirmed by owner 2026-10-29** (staging: applied; production: not confirmed). Live unique index and offer feed verified read-only. | current register |
 | 202 | Dispatch READY orders after courier completion | Local draft only (staging: not applied); adds `ready` to completion fanout; guarded rollback and timestamped Supabase mirror exist. | current register |
 | 203 | Courier online-payment gate | **Applied on staging, confirmed by owner 2026-10-29** (staging: applied; production: not confirmed). Gates dispatcher, READY refresh, feed, and claim until online payment is paid; payment-status change wakes dispatch; guarded rollback and byte-identical timestamped mirror exist. | current register |
+| 204 | Stage B: Reservation capacity and booking models | **Local draft only — NOT applied.** Adds `booking_model`, `seat_capacity`, `default_stay_minutes`, `max_stay_minutes` to `businesses`; adds `duration_minutes`, `ends_at`, `deposit_amount`, `deposit_currency`, `payment_status` to `reservations`; creates `confirm_reservation_with_capacity` RPC with advisory lock; BEFORE INSERT OR UPDATE trigger `trg_sync_reservation_ends_at`; fail-closed rollback twin; byte-identical Supabase mirror at `supabase/migrations/20261029120000_migration_204_reservation_capacity_and_models.sql`. | current register |
 
 ---
 

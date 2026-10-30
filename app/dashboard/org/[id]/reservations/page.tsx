@@ -58,7 +58,7 @@ export default async function ReservationsPage({
   const { data: rows, error: rowsError } = await admin
     .from("reservations")
     .select(
-      "id, reservation_number, customer_name, customer_phone, customer_email, party_size, starts_at, status, customer_note, owner_note, decline_reason, status_history, created_at"
+      "id, reservation_number, customer_name, customer_phone, customer_email, party_size, starts_at, duration_minutes, ends_at, status, payment_status, deposit_amount, deposit_currency, customer_note, owner_note, decline_reason, status_history, created_at"
     )
     .eq("organizer_id", organizerId)
     .order("created_at", { ascending: false })
@@ -83,7 +83,7 @@ export default async function ReservationsPage({
       .maybeSingle(),
     admin
       .from("businesses")
-      .select("id, offerings, country")
+      .select("id, offerings, country, seat_capacity, default_stay_minutes, max_stay_minutes, booking_model")
       .eq("organizer_id", organizerId)
       .order("created_at", { ascending: true })
       .limit(1)
@@ -91,9 +91,23 @@ export default async function ReservationsPage({
   ]);
 
   const websiteRow = websiteRes.data as { id?: string; metadata?: unknown } | null;
-  const businessRow = businessRes.data as { id?: string; offerings?: unknown; country?: unknown } | null;
+  const businessRow = businessRes.data as {
+    id?: string;
+    offerings?: unknown;
+    country?: unknown;
+    seat_capacity?: number | null;
+    default_stay_minutes?: number;
+    max_stay_minutes?: number;
+    booking_model?: string;
+  } | null;
   const websiteId = websiteRow?.id ?? null;
-  const settings = extractReservationSettings(websiteRow?.metadata);
+  const baseSettings = extractReservationSettings(websiteRow?.metadata);
+  const settings = {
+    ...baseSettings,
+    seat_capacity: businessRow?.seat_capacity !== undefined ? businessRow.seat_capacity : baseSettings.seat_capacity,
+    default_stay_minutes: businessRow?.default_stay_minutes !== undefined ? businessRow.default_stay_minutes : (baseSettings.default_stay_minutes ?? 90),
+    max_stay_minutes: businessRow?.max_stay_minutes !== undefined ? businessRow.max_stay_minutes : (baseSettings.max_stay_minutes ?? 120),
+  };
   const offerings = Array.isArray(businessRow?.offerings) ? (businessRow.offerings as string[]) : [];
   const hasReservationOffering = offerings.includes("table_reservations");
 
