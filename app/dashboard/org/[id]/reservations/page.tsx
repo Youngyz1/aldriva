@@ -102,11 +102,22 @@ export default async function ReservationsPage({
   } | null;
   const websiteId = websiteRow?.id ?? null;
   const baseSettings = extractReservationSettings(websiteRow?.metadata);
+  const defaultStay = businessRow?.default_stay_minutes !== undefined ? businessRow.default_stay_minutes : (baseSettings.default_stay_minutes ?? 90);
+  const maxStay = businessRow?.max_stay_minutes !== undefined ? businessRow.max_stay_minutes : (baseSettings.max_stay_minutes ?? 120);
+  const allowedStays = Array.isArray(baseSettings.allowed_stay_minutes) && baseSettings.allowed_stay_minutes.length > 0
+    ? [...baseSettings.allowed_stay_minutes]
+    : (defaultStay === maxStay ? [defaultStay] : [defaultStay, maxStay].sort((a, b) => a - b));
+  if (!allowedStays.includes(defaultStay)) {
+    allowedStays.push(defaultStay);
+    allowedStays.sort((a, b) => a - b);
+  }
+
   const settings = {
     ...baseSettings,
     seat_capacity: businessRow?.seat_capacity !== undefined ? businessRow.seat_capacity : baseSettings.seat_capacity,
-    default_stay_minutes: businessRow?.default_stay_minutes !== undefined ? businessRow.default_stay_minutes : (baseSettings.default_stay_minutes ?? 90),
-    max_stay_minutes: businessRow?.max_stay_minutes !== undefined ? businessRow.max_stay_minutes : (baseSettings.max_stay_minutes ?? 120),
+    default_stay_minutes: defaultStay,
+    max_stay_minutes: allowedStays[allowedStays.length - 1],
+    allowed_stay_minutes: allowedStays,
   };
   const offerings = Array.isArray(businessRow?.offerings) ? (businessRow.offerings as string[]) : [];
   const hasReservationOffering = offerings.includes("table_reservations");

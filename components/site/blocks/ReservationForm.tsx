@@ -72,6 +72,14 @@ function addDaysYmd(ymd: string, days: number): string {
   return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
 }
 
+function formatDurationOptionLabel(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h > 0 && m > 0) return `${h} h ${m}`;
+  if (h > 0) return `${h} h`;
+  return `${m} m`;
+}
+
 export function ReservationRequestForm({ config, labels, siteSlug, children }: ReservationFormProps) {
   const { settings, timeZone, hours } = config;
   const [name, setName] = useState("");
@@ -90,18 +98,19 @@ export function ReservationRequestForm({ config, labels, siteSlug, children }: R
 
   const defaultStay = settings.default_stay_minutes ?? 90;
   const maxStay = settings.max_stay_minutes ?? 120;
-  const [duration, setDuration] = useState<number>(defaultStay);
 
   const durationOptions = useMemo(() => {
-    if (maxStay <= defaultStay) return [defaultStay];
-    const opts: number[] = [];
-    const minDur = Math.min(60, defaultStay);
-    for (let d = minDur; d <= maxStay; d += 30) {
-      opts.push(d);
+    if (Array.isArray(settings.allowed_stay_minutes) && settings.allowed_stay_minutes.length > 0) {
+      return [...settings.allowed_stay_minutes].sort((a, b) => a - b);
     }
-    if (!opts.includes(defaultStay)) opts.push(defaultStay);
-    return Array.from(new Set(opts)).sort((a, b) => a - b);
-  }, [defaultStay, maxStay]);
+    if (maxStay <= defaultStay) return [defaultStay];
+    return [defaultStay, maxStay].sort((a, b) => a - b);
+  }, [settings.allowed_stay_minutes, defaultStay, maxStay]);
+
+  const [duration, setDuration] = useState<number>(() => {
+    if (durationOptions.includes(defaultStay)) return defaultStay;
+    return durationOptions[0] ?? 90;
+  });
 
   const endTimeLabel = useMemo(() => {
     if (!slot) return null;
@@ -110,9 +119,7 @@ export function ReservationRequestForm({ config, labels, siteSlug, children }: R
     const endH = Math.floor((total % 1440) / 60);
     const endM = total % 60;
     const endStr = `${String(endH).padStart(2, "0")}:${String(endM).padStart(2, "0")}`;
-    const hours = Math.floor(duration / 60);
-    const mins = duration % 60;
-    const durStr = hours > 0 ? (mins > 0 ? `${hours}h ${mins}m` : `${hours}h`) : `${mins}m`;
+    const durStr = formatDurationOptionLabel(duration);
     return `${slot} – ${endStr} (${durStr})`;
   }, [slot, duration]);
 
@@ -166,6 +173,8 @@ export function ReservationRequestForm({ config, labels, siteSlug, children }: R
         return labels.invalidPartySize;
       case "invalid_time":
         return fallback || labels.checkDetails;
+      case "invalid_duration":
+        return fallback || "The selected duration is not available. Please choose another duration.";
       case "fully_booked":
         return fallback || "We are fully booked for that party size at this time. Please choose another slot.";
       case "too_many_open_requests":
@@ -408,7 +417,7 @@ export function ReservationRequestForm({ config, labels, siteSlug, children }: R
                       : "border-[var(--ps-border)] bg-[var(--ps-surface)] text-[var(--ps-muted)] hover:bg-[var(--ps-neutral)]"
                   }`}
                 >
-                  {Math.floor(d / 60) > 0 ? `${Math.floor(d / 60)}h ${d % 60 ? `${d % 60}m` : ""}` : `${d}m`}
+                  {formatDurationOptionLabel(d)}
                 </button>
               ))}
             </div>

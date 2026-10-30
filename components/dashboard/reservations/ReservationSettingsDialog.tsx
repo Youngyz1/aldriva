@@ -4,7 +4,17 @@ import { useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { saveReservationSettings } from "@/lib/actions/reservations";
 import type { ReservationSettings } from "@/lib/reservation-settings";
-import { IconSettings as Settings, IconX as X } from "@tabler/icons-react";
+import { IconSettings as Settings, IconX as X, IconPlus as Plus } from "@tabler/icons-react";
+
+const DURATION_PRESETS = [60, 90, 120, 180, 240];
+
+function formatDurationOption(mins: number): string {
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h > 0 && m > 0) return `${h} h ${m}`;
+  if (h > 0) return `${h} h`;
+  return `${m} m`;
+}
 
 interface ReservationSettingsDialogProps {
   organizerId: string;
@@ -36,12 +46,20 @@ export function ReservationSettingsDialog({
   const [seatCapacity, setSeatCapacity] = useState<string>(
     initialSettings.seat_capacity ? String(initialSettings.seat_capacity) : ""
   );
-  const [defaultStay, setDefaultStay] = useState<string>(
-    String(initialSettings.default_stay_minutes ?? 90)
+  const initialDurations =
+    Array.isArray(initialSettings.allowed_stay_minutes) && initialSettings.allowed_stay_minutes.length > 0
+      ? [...initialSettings.allowed_stay_minutes].sort((a, b) => a - b)
+      : initialSettings.default_stay_minutes === initialSettings.max_stay_minutes
+        ? [initialSettings.default_stay_minutes ?? 90]
+        : [initialSettings.default_stay_minutes ?? 90, initialSettings.max_stay_minutes ?? 120].sort((a, b) => a - b);
+
+  const [allowedDurations, setAllowedDurations] = useState<number[]>(initialDurations);
+  const [defaultStay, setDefaultStay] = useState<number>(
+    initialSettings.default_stay_minutes && initialDurations.includes(initialSettings.default_stay_minutes)
+      ? initialSettings.default_stay_minutes
+      : initialDurations[0] ?? 90
   );
-  const [maxStay, setMaxStay] = useState<string>(
-    String(initialSettings.max_stay_minutes ?? 120)
-  );
+  const [customMinutes, setCustomMinutes] = useState("");
   const [note, setNote] = useState(initialSettings.note ?? "");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,10 +74,38 @@ export function ReservationSettingsDialog({
     setDaysAhead(String(initialSettings.max_days_ahead));
     setSlotMinutes(String(initialSettings.slot_minutes));
     setSeatCapacity(initialSettings.seat_capacity ? String(initialSettings.seat_capacity) : "");
-    setDefaultStay(String(initialSettings.default_stay_minutes ?? 90));
-    setMaxStay(String(initialSettings.max_stay_minutes ?? 120));
+    const resetDurations =
+      Array.isArray(initialSettings.allowed_stay_minutes) && initialSettings.allowed_stay_minutes.length > 0
+        ? [...initialSettings.allowed_stay_minutes].sort((a, b) => a - b)
+        : initialSettings.default_stay_minutes === initialSettings.max_stay_minutes
+          ? [initialSettings.default_stay_minutes ?? 90]
+          : [initialSettings.default_stay_minutes ?? 90, initialSettings.max_stay_minutes ?? 120].sort((a, b) => a - b);
+    setAllowedDurations(resetDurations);
+    setDefaultStay(
+      initialSettings.default_stay_minutes && resetDurations.includes(initialSettings.default_stay_minutes)
+        ? initialSettings.default_stay_minutes
+        : resetDurations[0] ?? 90
+    );
+    setCustomMinutes("");
     setNote(initialSettings.note ?? "");
     setIsOpen(true);
+  };
+
+  const handleAddDuration = (mins: number) => {
+    if (mins < 15 || mins > 720) return;
+    if (allowedDurations.includes(mins)) return;
+    if (allowedDurations.length >= 8) return;
+    const next = [...allowedDurations, mins].sort((a, b) => a - b);
+    setAllowedDurations(next);
+  };
+
+  const handleRemoveDuration = (mins: number) => {
+    if (allowedDurations.length <= 1) return;
+    const next = allowedDurations.filter((d) => d !== mins);
+    setAllowedDurations(next);
+    if (defaultStay === mins) {
+      setDefaultStay(next[0]);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -83,17 +129,22 @@ export function ReservationSettingsDialog({
       return;
     }
 
-    const numDefaultStay = Math.round(Number(defaultStay));
-    if (!Number.isFinite(numDefaultStay) || numDefaultStay < 15 || numDefaultStay > 480) {
-      setError(locale === "fr" ? "Durée par défaut invalide (15 à 480 min)." : "Invalid default stay (15 to 480 mins).");
+    if (allowedDurations.length < 1 || allowedDurations.length > 8) {
+      setError(locale === "fr" ? "Veuillez définir entre 1 et 8 durées autorisées." : "Please define between 1 and 8 allowed durations.");
       return;
     }
 
-    const numMaxStay = Math.round(Number(maxStay));
-    if (!Number.isFinite(numMaxStay) || numMaxStay < numDefaultStay || numMaxStay > 720) {
-      setError(locale === "fr" ? "Durée maximale invalide (doit être >= durée par défaut et <= 720 min)." : "Invalid max stay (must be >= default stay and <= 720 mins).");
+    if (!allowedDurations.includes(defaultStay)) {
+      setError(locale === "fr" ? "La durée par défaut doit faire partie des durées autorisées." : "Default stay must be one of the allowed durations.");
       return;
     }
+
+    if (defaultStay > 480) {
+      setError(locale === "fr" ? "La durée par défaut ne peut pas dépasser 480 minutes." : "Default stay cannot exceed 480 minutes.");
+      return;
+    }
+
+    const maxStayVal = allowedDurations[allowedDurations.length - 1];
 
     setIsSubmitting(true);
     try {
@@ -108,8 +159,9 @@ export function ReservationSettingsDialog({
         slot_minutes: numSlot,
         note: note.trim() || null,
         seat_capacity: numCapacity,
-        default_stay_minutes: numDefaultStay,
-        max_stay_minutes: numMaxStay,
+        default_stay_minutes: defaultStay,
+        max_stay_minutes: maxStayVal,
+        allowed_stay_minutes: allowedDurations,
       });
       if (!res.success) {
         setError(res.message || "Failed to save reservation settings.");
@@ -122,8 +174,9 @@ export function ReservationSettingsDialog({
           slot_minutes: (numSlot === 15 || numSlot === 60 ? numSlot : 30) as 15 | 30 | 60,
           note: note.trim() || null,
           seat_capacity: numCapacity,
-          default_stay_minutes: numDefaultStay,
-          max_stay_minutes: numMaxStay,
+          default_stay_minutes: defaultStay,
+          max_stay_minutes: maxStayVal,
+          allowed_stay_minutes: allowedDurations,
         };
         setSuccess(true);
         onSaved?.(saved);
@@ -248,59 +301,141 @@ export function ReservationSettingsDialog({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-semibold text-zinc-700">
-                      {locale === "fr" ? "Capacité totale" : "Seat Capacity"}
-                      <span className="block text-[10px] font-normal text-zinc-500">
-                        {locale === "fr" ? "(Optionnel)" : "(Optional)"}
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-zinc-700">
+                    {locale === "fr" ? "Capacité en sièges" : "Seat Capacity"}
+                    <span className="ml-1 text-[11px] font-normal text-zinc-500">
+                      {locale === "fr" ? "(Optionnel, contrôle de surréservation)" : "(Optional, overbooking guard)"}
+                    </span>
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="5000"
+                    step="1"
+                    placeholder="e.g. 50"
+                    disabled={!canManage || isSubmitting}
+                    value={seatCapacity}
+                    onChange={(e) => setSeatCapacity(e.target.value)}
+                    className="w-full min-h-[44px] rounded-xl border border-zinc-200 px-3 text-sm focus:border-orange-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-3 rounded-xl border border-zinc-200 p-3 bg-zinc-50/50">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-xs font-bold text-zinc-800">
+                        {locale === "fr" ? "Durées de séjour autorisées" : "Allowed Stay Durations"}
                       </span>
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="5000"
-                      step="1"
-                      placeholder="e.g. 50"
-                      disabled={!canManage || isSubmitting}
-                      value={seatCapacity}
-                      onChange={(e) => setSeatCapacity(e.target.value)}
-                      className="w-full min-h-[44px] rounded-xl border border-zinc-200 px-3 text-sm focus:border-orange-500 focus:outline-none"
-                    />
+                      <p className="text-[11px] text-zinc-500">
+                        {locale === "fr" ? "Options proposées aux convives (1 à 8 durées)" : "Options offered to guests (1 to 8 durations)"}
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-semibold text-zinc-500">
+                      {allowedDurations.length}/8
+                    </span>
                   </div>
-                  <div className="space-y-1">
+
+                  {/* Active chips */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {allowedDurations.map((d) => {
+                      const isDefault = d === defaultStay;
+                      return (
+                        <span
+                          key={d}
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium border ${
+                            isDefault
+                              ? "bg-orange-50 border-orange-200 text-orange-900 font-semibold"
+                              : "bg-white border-zinc-200 text-zinc-700"
+                          }`}
+                        >
+                          <span>{formatDurationOption(d)} ({d}m)</span>
+                          {isDefault && (
+                            <span className="text-[10px] px-1 py-0.5 rounded bg-orange-200/60 text-orange-800 font-bold">
+                              {locale === "fr" ? "Défaut" : "Default"}
+                            </span>
+                          )}
+                          {allowedDurations.length > 1 && canManage && !isSubmitting && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveDuration(d)}
+                              className="text-zinc-400 hover:text-zinc-600 rounded p-0.5"
+                              title={`Remove ${d}m`}
+                              aria-label={`Remove ${d}m`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </span>
+                      );
+                    })}
+                  </div>
+
+                  {/* Preset suggestions & custom add */}
+                  {canManage && !isSubmitting && allowedDurations.length < 8 && (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[11px] font-medium text-zinc-500">
+                          {locale === "fr" ? "Ajouter :" : "Add preset:"}
+                        </span>
+                        {DURATION_PRESETS.filter((p) => !allowedDurations.includes(p)).map((p) => (
+                          <button
+                            key={p}
+                            type="button"
+                            onClick={() => handleAddDuration(p)}
+                            className="inline-flex items-center gap-0.5 rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 transition-colors"
+                          >
+                            <Plus className="w-3 h-3 text-zinc-500" />
+                            <span>{formatDurationOption(p)}</span>
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min="15"
+                          max="720"
+                          step="15"
+                          placeholder="e.g. 45"
+                          value={customMinutes}
+                          onChange={(e) => setCustomMinutes(e.target.value)}
+                          className="w-28 min-h-[36px] rounded-lg border border-zinc-200 px-2.5 text-xs bg-white focus:border-orange-500 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const val = Math.round(Number(customMinutes));
+                            if (Number.isFinite(val) && val >= 15 && val <= 720) {
+                              handleAddDuration(val);
+                              setCustomMinutes("");
+                            }
+                          }}
+                          className="min-h-[36px] rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                          {locale === "fr" ? "Ajouter" : "Add custom"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Default Duration Selector */}
+                  <div className="pt-2 border-t border-zinc-200/80 flex items-center justify-between gap-3">
                     <label className="text-xs font-semibold text-zinc-700">
-                      {locale === "fr" ? "Durée par défaut" : "Default Stay"}
-                      <span className="block text-[10px] font-normal text-zinc-500">minutes</span>
+                      {locale === "fr" ? "Durée par défaut" : "Default Duration"}
                     </label>
-                    <input
-                      type="number"
-                      min="15"
-                      max="480"
-                      step="15"
-                      required
+                    <select
                       disabled={!canManage || isSubmitting}
                       value={defaultStay}
-                      onChange={(e) => setDefaultStay(e.target.value)}
-                      className="w-full min-h-[44px] rounded-xl border border-zinc-200 px-3 text-sm focus:border-orange-500 focus:outline-none"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-semibold text-zinc-700">
-                      {locale === "fr" ? "Durée maximale" : "Max Stay"}
-                      <span className="block text-[10px] font-normal text-zinc-500">minutes</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="15"
-                      max="720"
-                      step="15"
-                      required
-                      disabled={!canManage || isSubmitting}
-                      value={maxStay}
-                      onChange={(e) => setMaxStay(e.target.value)}
-                      className="w-full min-h-[44px] rounded-xl border border-zinc-200 px-3 text-sm focus:border-orange-500 focus:outline-none"
-                    />
+                      onChange={(e) => setDefaultStay(Number(e.target.value))}
+                      className="min-h-[36px] rounded-lg border border-zinc-200 px-2.5 text-xs bg-white font-medium text-zinc-800 focus:border-orange-500 focus:outline-none"
+                    >
+                      {allowedDurations.map((d) => (
+                        <option key={d} value={d}>
+                          {formatDurationOption(d)} ({d} mins)
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
@@ -342,7 +477,7 @@ export function ReservationSettingsDialog({
                       disabled={isSubmitting}
                       className="min-h-[44px] flex-1 rounded-xl bg-orange-700 text-xs font-bold text-white hover:bg-orange-800 disabled:opacity-50"
                     >
-                      {t("settingsButton")}
+                      {locale === "fr" ? "Enregistrer" : "Save"}
                     </button>
                   )}
                 </div>

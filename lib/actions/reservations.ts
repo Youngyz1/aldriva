@@ -108,6 +108,7 @@ export type SubmitReservationResult =
         | "invalid_customer_info"
         | "invalid_party_size"
         | "invalid_time"
+        | "invalid_duration"
         | "fully_booked"
         | "too_many_open_requests"
         | "db_error"
@@ -241,18 +242,32 @@ export async function submitReservationRequestWithClient(
     const timeZone = resolveWebsiteTimezone(website.metadata);
 
     // 8. Hours + duration + starts_at validation in the SITE timezone
-    const defaultStay = (business as { default_stay_minutes?: number } | null)?.default_stay_minutes ?? 90;
-    const maxStay = (business as { max_stay_minutes?: number } | null)?.max_stay_minutes ?? 120;
+    const defaultStay =
+      (business as { default_stay_minutes?: number } | null)?.default_stay_minutes ??
+      settings.default_stay_minutes ??
+      90;
+    const maxStay =
+      (business as { max_stay_minutes?: number } | null)?.max_stay_minutes ??
+      settings.max_stay_minutes ??
+      120;
     const seatCapacity = (business as { seat_capacity?: number | null } | null)?.seat_capacity ?? null;
 
+    const allowedStayMinutes =
+      Array.isArray(settings.allowed_stay_minutes) && settings.allowed_stay_minutes.length > 0
+        ? settings.allowed_stay_minutes
+        : (defaultStay === maxStay ? [defaultStay] : [defaultStay, maxStay].sort((a, b) => a - b));
+
     let durationMinutes = defaultStay;
+    if (!allowedStayMinutes.includes(durationMinutes)) {
+      durationMinutes = allowedStayMinutes[0];
+    }
     if (input.durationMinutes !== undefined && input.durationMinutes !== null) {
       const rawDur = Math.round(Number(input.durationMinutes));
-      if (!Number.isFinite(rawDur) || rawDur < 15 || rawDur > maxStay) {
+      if (!Number.isFinite(rawDur) || !allowedStayMinutes.includes(rawDur)) {
         return {
           success: false,
-          error: "invalid_time",
-          message: `Duration must be between 15 and ${maxStay} minutes.`,
+          error: "invalid_duration",
+          message: `Requested duration (${rawDur} minutes) is not an allowed stay duration for this venue.`,
         };
       }
       durationMinutes = rawDur;
@@ -567,108 +582,65 @@ export async function updateReservationStatusWithClient(
     let warningMessage: string | undefined;
 
     if (input.nextStatus === "confirmed") {
-      // Always call the RPC via the admin/service-role client.
-      // The only permitted fallback is when the function is definitively absent
-      // (Postgres 42883 or PostgREST PGRST202), meaning migration 204 has not
-      // been applied yet. Any other error must propagate as a failure.
-      let rpcFunctionMissing = false;
       let rpcRes: unknown = null;
       let rpcErr: { code?: string; message?: string } | null = null;
 
-      if (typeof admin.rpc === "function") {
-        try {
-          const rpcCall = await admin.rpc(
-            "confirm_reservation_with_capacity",
-            {
-              p_reservation_id: input.reservationId,
-              p_expected_status: input.expectedCurrentStatus,
-              p_actor: userId,
-              p_owner_note: ownerNote,
-            }
-          );
-          rpcRes = rpcCall.data;
-          rpcErr = rpcCall.error;
-          if (
-            rpcErr &&
-            (rpcErr.code === "42883" || rpcErr.code === "PGRST202")
-          ) {
-            rpcFunctionMissing = true;
-          }
-        } catch {
-          // admin.rpc threw synchronously — treat as function missing only
-          // when the client is a test stub without rpc; propagate as error otherwise.
-          // We cannot distinguish here, so mark missing for test-stub compatibility.
-          rpcFunctionMissing = true;
+      try {
+        if (typeof admin.rpc !== "function") {
+          return { success: false, error: "db_error", message: "Failed to confirm reservation." };
         }
-      } else {
-        // Client has no rpc method (test stub or pre-PostgREST client).
-        rpcFunctionMissing = true;
+        const rpcCall = await admin.rpc(
+          "confirm_reservation_with_capacity",
+          {
+            p_reservation_id: input.reservationId,
+            p_expected_status: input.expectedCurrentStatus,
+            p_actor: userId,
+            p_owner_note: ownerNote,
+          }
+        );
+        rpcRes = rpcCall.data;
+        rpcErr = rpcCall.error;
+      } catch {
+        return { success: false, error: "db_error", message: "Failed to confirm reservation." };
       }
 
-      if (rpcFunctionMissing) {
-        // Migration 204 RPC not installed: fall back to direct update without
-        // capacity enforcement. This path is only reached before migration 204
-        // is applied, or in unit-test stubs that do not provide rpc.
-        const { data: fallbackUpdated, error: fallbackErr } = await admin
-          .from("reservations")
-          .update({
-            status: "confirmed",
-            owner_note: ownerNote,
-            status_history: [...existingHistory, newEvent],
-            updated_at: nowIso,
-          })
-          .eq("id", input.reservationId)
-          .eq("organizer_id", input.organizerId)
-          .eq("status", input.expectedCurrentStatus)
-          .select("id, status")
-          .maybeSingle();
-
-        if (fallbackErr || !fallbackUpdated) {
-          return {
-            success: false,
-            error: fallbackErr ? "db_error" : "already_updated",
-            message: fallbackErr ? "Failed to update the reservation." : "This request was already updated by another team member.",
-          };
-        }
-      } else if (rpcErr) {
-        // RPC was called and returned a Postgres/PostgREST error that is NOT
-        // a missing-function error. Change nothing and report failure.
+      if (rpcErr) {
         return { success: false, error: "db_error", message: "Failed to confirm reservation." };
-      } else {
-        const resObj = (rpcRes && typeof rpcRes === "object" ? rpcRes : {}) as {
-          success?: boolean;
-          error?: string;
-          message?: string;
-        };
+      }
 
-        if (resObj.success === false) {
-          if (resObj.error === "CAPACITY_EXCEEDED") {
-            return {
-              success: false,
-              error: "capacity_exceeded",
-              message: resObj.message || "Cannot confirm request: venue capacity would be exceeded for this time slot.",
-            };
-          }
-          if (resObj.error === "ALREADY_UPDATED") {
-            return {
-              success: false,
-              error: "already_updated",
-              message: resObj.message || "This request was already updated by another team member.",
-            };
-          }
-          if (resObj.error === "NOT_FOUND") {
-            return {
-              success: false,
-              error: "not_found",
-              message: resObj.message || "Reservation not found.",
-            };
-          }
+      const resObj = (rpcRes && typeof rpcRes === "object" ? rpcRes : {}) as {
+        success?: boolean;
+        error?: string;
+        message?: string;
+      };
+
+      if (resObj.success === false) {
+        if (resObj.error === "CAPACITY_EXCEEDED") {
           return {
             success: false,
-            error: "db_error",
-            message: resObj.message || "Failed to confirm reservation.",
+            error: "capacity_exceeded",
+            message: resObj.message || "Cannot confirm request: venue capacity would be exceeded for this time slot.",
           };
         }
+        if (resObj.error === "ALREADY_UPDATED") {
+          return {
+            success: false,
+            error: "already_updated",
+            message: resObj.message || "This request was already updated by another team member.",
+          };
+        }
+        if (resObj.error === "NOT_FOUND") {
+          return {
+            success: false,
+            error: "not_found",
+            message: resObj.message || "Reservation not found.",
+          };
+        }
+        return {
+          success: false,
+          error: "db_error",
+          message: resObj.message || "Failed to confirm reservation.",
+        };
       }
     } else {
       const { data: updated, error: updateErr } = await admin
@@ -899,6 +871,7 @@ export interface SaveReservationSettingsInput {
   seat_capacity?: number | null;
   default_stay_minutes?: number;
   max_stay_minutes?: number;
+  allowed_stay_minutes?: number[];
 }
 
 export type SaveReservationSettingsResult =
@@ -954,6 +927,7 @@ export async function saveReservationSettingsWithClient(
       seat_capacity: input.seat_capacity,
       default_stay_minutes: input.default_stay_minutes,
       max_stay_minutes: input.max_stay_minutes,
+      allowed_stay_minutes: input.allowed_stay_minutes,
     });
     if (!valResult.valid) {
       return { success: false, error: "validation_error", message: valResult.error };

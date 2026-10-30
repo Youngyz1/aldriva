@@ -20,6 +20,7 @@ export interface ReservationSettings {
   seat_capacity?: number | null;
   default_stay_minutes?: number;
   max_stay_minutes?: number;
+  allowed_stay_minutes?: number[];
 }
 
 export const DEFAULT_RESERVATION_SETTINGS: ReservationSettings = {
@@ -32,6 +33,7 @@ export const DEFAULT_RESERVATION_SETTINGS: ReservationSettings = {
   seat_capacity: null,
   default_stay_minutes: 90,
   max_stay_minutes: 120,
+  allowed_stay_minutes: [90, 120],
 };
 
 const MAX_PARTY_SIZE = 50;
@@ -113,6 +115,34 @@ export function extractReservationSettings(metadata: unknown): ReservationSettin
     max_stay_minutes = rawMaxStay;
   }
 
+  let allowed_stay_minutes: number[] = [];
+  if (Array.isArray(r.allowed_stay_minutes)) {
+    const cleaned = Array.from(
+      new Set(
+        r.allowed_stay_minutes
+          .map(toInt)
+          .filter((v): v is number => v !== null && v >= 15 && v <= 720)
+      )
+    ).sort((a, b) => a - b);
+    if (cleaned.length >= 1 && cleaned.length <= 8) {
+      allowed_stay_minutes = cleaned;
+    }
+  }
+
+  // Derive allowed_stay_minutes for existing businesses with no list in metadata
+  if (allowed_stay_minutes.length === 0) {
+    allowed_stay_minutes =
+      default_stay_minutes === max_stay_minutes
+        ? [default_stay_minutes]
+        : [default_stay_minutes, max_stay_minutes].sort((a, b) => a - b);
+  }
+
+  // Ensure default and max stay are consistent with allowed list
+  max_stay_minutes = allowed_stay_minutes[allowed_stay_minutes.length - 1];
+  if (!allowed_stay_minutes.includes(default_stay_minutes)) {
+    default_stay_minutes = allowed_stay_minutes[0];
+  }
+
   return {
     enabled,
     max_party_size,
@@ -123,6 +153,7 @@ export function extractReservationSettings(metadata: unknown): ReservationSettin
     seat_capacity,
     default_stay_minutes,
     max_stay_minutes,
+    allowed_stay_minutes,
   };
 }
 
@@ -136,6 +167,7 @@ export interface ValidateReservationSettingsInput {
   seat_capacity?: unknown;
   default_stay_minutes?: unknown;
   max_stay_minutes?: unknown;
+  allowed_stay_minutes?: unknown;
 }
 
 export type ValidateReservationSettingsResult =
@@ -196,6 +228,22 @@ export function validateReservationSettings(
     seat_capacity = rawCap;
   }
 
+  let allowed_stay_minutes: number[] = [];
+  if (input.allowed_stay_minutes !== undefined) {
+    if (!Array.isArray(input.allowed_stay_minutes)) {
+      return { valid: false, error: "Allowed stay durations must be a list of numbers." };
+    }
+    const parsed = input.allowed_stay_minutes.map(toInt);
+    if (parsed.some((v) => v === null || v < 15 || v > 720)) {
+      return { valid: false, error: "Allowed stay durations must be integers between 15 and 720 minutes." };
+    }
+    const distinct = Array.from(new Set(parsed as number[])).sort((a, b) => a - b);
+    if (distinct.length < 1 || distinct.length > 8) {
+      return { valid: false, error: "You must specify between 1 and 8 allowed stay durations." };
+    }
+    allowed_stay_minutes = distinct;
+  }
+
   let default_stay_minutes = DEFAULT_RESERVATION_SETTINGS.default_stay_minutes ?? 90;
   if (input.default_stay_minutes !== undefined && input.default_stay_minutes !== null && input.default_stay_minutes !== "") {
     const rawDefault = toInt(input.default_stay_minutes);
@@ -214,6 +262,20 @@ export function validateReservationSettings(
     max_stay_minutes = rawMax;
   }
 
+  // If allowed_stay_minutes was omitted, derive from default and max stay
+  if (allowed_stay_minutes.length === 0) {
+    allowed_stay_minutes =
+      default_stay_minutes === max_stay_minutes
+        ? [default_stay_minutes]
+        : [default_stay_minutes, max_stay_minutes].sort((a, b) => a - b);
+  }
+
+  // Consistent: default stay must be in allowed list, and max stay is max(allowed)
+  if (!allowed_stay_minutes.includes(default_stay_minutes)) {
+    return { valid: false, error: "Default stay duration must be one of the allowed stay durations." };
+  }
+  max_stay_minutes = allowed_stay_minutes[allowed_stay_minutes.length - 1];
+
   return {
     valid: true,
     settings: {
@@ -226,6 +288,7 @@ export function validateReservationSettings(
       seat_capacity,
       default_stay_minutes,
       max_stay_minutes,
+      allowed_stay_minutes,
     },
   };
 }
