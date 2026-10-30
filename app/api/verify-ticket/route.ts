@@ -9,7 +9,7 @@ import {
   recordRejectedTicketScan,
   type TicketScanRejectionReason,
 } from "@/lib/staff/scan-attempts";
-import { isUuid, normalizeEntrance } from "@/lib/staff/entrance";
+import { isUuid } from "@/lib/staff/entrance";
 
 if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
   throw new Error("SUPABASE_SERVICE_ROLE_KEY is not set — server misconfiguration.");
@@ -70,7 +70,7 @@ function logRejection(attempt: RejectionLog): void {
       staffMemberId: attempt.staffMemberId ?? null,
       scannedByUserId: attempt.userId ?? null,
       ticketInstanceId: attempt.ticketInstanceId ?? null,
-      entranceId: normalizeEntrance(attempt.entrance).id,
+      entranceId: attempt.entrance ?? null,
       scanSource: "online",
       reason: attempt.reason,
     },
