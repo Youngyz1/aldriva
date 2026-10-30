@@ -1100,7 +1100,8 @@
     "reservationRateLimited": "Trop de demandes. Veuillez réessayer plus tard.",
     "reservationTooManyOpen": "Vous avez déjà 3 demandes en cours. Veuillez attendre la réponse du restaurant.",
     "reservationInvalidParty": "Veuillez choisir un nombre de convives dans la limite autorisée.",
-    "reservationFailed": "Impossible d'envoyer votre demande. Veuillez réessayer."
+    "reservationFailed": "Impossible d'envoyer votre demande. Veuillez réessayer.",
+    "reservationFullyBooked": "Ce créneau est complet. Veuillez choisir un autre horaire ou appeler le restaurant."
   },
   "Orders": {
     "title": "Commandes",
@@ -1338,6 +1339,7 @@
     "reasonOther": "Autre",
     "doubleBookingWarning": "Chevauchement possible avec d'autres tables confirmées.",
     "alreadyUpdated": "Cette demande a déjà été mise à jour par un autre membre de l'équipe.",
+    "capacityExceeded": "Pas assez de places pour ce créneau. {taken} sur {capacity} places sont déjà confirmées, et cette table nécessite {requested} places.",
     "callGuest": "Appeler le client",
     "whatsappGuest": "WhatsApp",
     "copyPhone": "Copier le numéro",

@@ -14,6 +14,7 @@
 import { useMemo, useState } from "react";
 import { submitReservationRequest } from "@/lib/actions/reservations";
 import {
+  formatDurationOptionLabel,
   getReservationSlotsForDate,
   ymdInTimeZone,
   zonedTimeToUtc,
@@ -56,6 +57,7 @@ export interface ReservationFormLabels {
   tooManyOpenRequests: string;
   invalidPartySize: string;
   requestFailed: string;
+  fullyBooked?: string;
   settingsNotePrefix?: string;
 }
 
@@ -70,14 +72,6 @@ function addDaysYmd(ymd: string, days: number): string {
   const [y, m, d] = ymd.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + days));
   return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
-}
-
-function formatDurationOptionLabel(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (h > 0 && m > 0) return `${h} h ${m}`;
-  if (h > 0) return `${h} h`;
-  return `${m} m`;
 }
 
 export function ReservationRequestForm({ config, labels, siteSlug, children }: ReservationFormProps) {
@@ -176,7 +170,7 @@ export function ReservationRequestForm({ config, labels, siteSlug, children }: R
       case "invalid_duration":
         return fallback || "The selected duration is not available. Please choose another duration.";
       case "fully_booked":
-        return fallback || "We are fully booked for that party size at this time. Please choose another slot.";
+        return fallback || labels.fullyBooked || "That time is fully booked. Please pick another time or call the restaurant.";
       case "too_many_open_requests":
         return labels.tooManyOpenRequests;
       default:

@@ -1100,7 +1100,8 @@
     "reservationRateLimited": "Too many requests. Please try again later.",
     "reservationTooManyOpen": "You already have 3 open requests. Please wait for the restaurant to respond.",
     "reservationInvalidParty": "Please choose a party size within the allowed range.",
-    "reservationFailed": "Could not send your request. Please try again."
+    "reservationFailed": "Could not send your request. Please try again.",
+    "reservationFullyBooked": "That time is fully booked. Please pick another time or call the restaurant."
   },
   "Orders": {
     "title": "Orders",
@@ -1338,6 +1339,7 @@
     "reasonOther": "Other",
     "doubleBookingWarning": "Possible overlap with other confirmed tables.",
     "alreadyUpdated": "This request was already updated by another team member.",
+    "capacityExceeded": "Not enough seats for this time. {taken} of {capacity} seats are already confirmed, and this party needs {requested}.",
     "callGuest": "Call guest",
     "whatsappGuest": "WhatsApp",
     "copyPhone": "Copy phone",

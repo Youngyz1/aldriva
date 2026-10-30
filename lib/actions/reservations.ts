@@ -20,7 +20,6 @@ import {
   validateReservationSettings,
 } from "@/lib/reservation-settings";
 import {
-  validateReservationStartsAt,
   validateReservationInterval,
 } from "@/lib/reservation-slots";
 import {
@@ -305,7 +304,7 @@ export async function submitReservationRequestWithClient(
         return {
           success: false,
           error: "fully_booked",
-          message: "We are fully booked for that party size at this time. Please choose another slot.",
+          message: "That time is fully booked. Please pick another time or call the restaurant.",
         };
       }
     }
@@ -454,6 +453,8 @@ export async function submitReservationRequestWithClient(
       customer_email: customerEmail,
       party_size: partySize,
       starts_at: startsAtIso,
+      duration_minutes: durationMinutes,
+      ends_at: endsAtIso,
       siteTimezone: timeZone,
       customer_note: customerNote,
       website_slug: input.slug,
@@ -500,6 +501,10 @@ export type UpdateReservationStatusResult =
         | "db_error"
         | "unexpected";
       message?: string;
+      /** Populated when error === "capacity_exceeded" */
+      seatCapacity?: number;
+      currentCovers?: number;
+      requestedPartySize?: number;
     };
 
 export async function updateReservationStatus(
@@ -526,7 +531,7 @@ export async function updateReservationStatusWithClient(
     const { data: reservation, error: fetchErr } = await admin
       .from("reservations")
       .select(
-        "id, reservation_number, customer_name, customer_email, party_size, starts_at, status, status_history, website_id, lookup_token, customer_phone"
+        "id, reservation_number, customer_name, customer_email, party_size, starts_at, duration_minutes, ends_at, status, status_history, website_id, lookup_token, customer_phone"
       )
       .eq("id", input.reservationId)
       .eq("organizer_id", input.organizerId)
@@ -542,6 +547,8 @@ export async function updateReservationStatusWithClient(
       customer_email: string | null;
       party_size: number;
       starts_at: string;
+      duration_minutes?: number | null;
+      ends_at?: string | null;
       status: string;
       status_history: unknown;
       website_id: string | null;
@@ -616,10 +623,16 @@ export async function updateReservationStatusWithClient(
 
       if (resObj.success === false) {
         if (resObj.error === "CAPACITY_EXCEEDED") {
+          const taken = (resObj as { current_covers?: number }).current_covers ?? 0;
+          const capacity = (resObj as { seat_capacity?: number }).seat_capacity ?? 0;
+          const requested = (resObj as { requested_party_size?: number }).requested_party_size ?? 0;
           return {
             success: false,
             error: "capacity_exceeded",
-            message: resObj.message || "Cannot confirm request: venue capacity would be exceeded for this time slot.",
+            message: `Not enough seats for this time. ${taken} of ${capacity} seats are already confirmed, and this party needs ${requested}.`,
+            seatCapacity: capacity,
+            currentCovers: taken,
+            requestedPartySize: requested,
           };
         }
         if (resObj.error === "ALREADY_UPDATED") {
@@ -703,6 +716,8 @@ export async function updateReservationStatusWithClient(
               status: input.nextStatus,
               partySize: Number(row.party_size || 0),
               startsAt: row.starts_at,
+              durationMinutes: row.duration_minutes ? Number(row.duration_minutes) : null,
+              endsAt: row.ends_at ? String(row.ends_at) : null,
               siteTimezone: timeZone,
               lookupToken: row.lookup_token,
               websiteSlug: slug,

@@ -85,7 +85,7 @@ export default async function ReservationTrackingPage({
   const { data: row, error } = await admin
     .from("reservations")
     .select(
-      "reservation_number, customer_name, customer_phone, party_size, starts_at, status, customer_note, owner_note, decline_reason, created_at"
+      "reservation_number, customer_name, customer_phone, party_size, starts_at, duration_minutes, ends_at, status, customer_note, owner_note, decline_reason, created_at"
     )
     .eq("lookup_token", lookupToken)
     .eq("organizer_id", (website as { tenant_id: string }).tenant_id)
@@ -100,6 +100,8 @@ export default async function ReservationTrackingPage({
     customer_phone: string;
     party_size: number;
     starts_at: string;
+    duration_minutes?: number | null;
+    ends_at?: string | null;
     status: string;
     customer_note: string | null;
     owner_note: string | null;
@@ -115,6 +117,8 @@ export default async function ReservationTrackingPage({
     status: String(r.status),
     partySize: Number(r.party_size),
     startsAt: String(r.starts_at),
+    durationMinutes: r.duration_minutes ? Number(r.duration_minutes) : null,
+    endsAt: r.ends_at ? String(r.ends_at) : null,
     siteTimezone,
     customerNote: r.customer_note ? String(r.customer_note) : null,
     // Owner note only once confirmed; decline reason only when declined.

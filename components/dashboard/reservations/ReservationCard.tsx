@@ -7,6 +7,7 @@ import {
   type ReservationStatus,
   type DeclineReasonCode,
 } from "@/lib/actions/reservations";
+import { formatReservationTimeRange } from "@/lib/reservation-slots";
 import { IconUsers as Users } from "@tabler/icons-react";
 
 export interface DashboardReservationRow {
@@ -90,19 +91,13 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
   const statusLabel = tDynamic(STATUS_LABEL_KEY[reservation.status] ?? "pending");
   const badgeCls = STATUS_VARIANTS[reservation.status] ?? "bg-zinc-100 text-zinc-500 border-zinc-200";
 
-  let whenFormatted = reservation.starts_at;
-  try {
-    whenFormatted = new Date(reservation.starts_at).toLocaleString(locale === "fr" ? "fr-FR" : "en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZone: siteTimezone,
-    });
-  } catch {
-    // Keep raw value.
-  }
+  const whenFormatted = formatReservationTimeRange({
+    startsAt: reservation.starts_at,
+    endsAt: reservation.ends_at,
+    durationMinutes: reservation.duration_minutes,
+    timeZone: siteTimezone,
+    locale,
+  });
 
   const cleanPhone = reservation.customer_phone.replace(/[^\d+]/g, "");
   const whatsappUrl = `https://wa.me/${cleanPhone.replace(/^\+/, "")}`;
@@ -134,7 +129,22 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
         ...args,
       });
       if (!res.success) {
-        setActionError(res.message || t("alreadyUpdated"));
+        if (
+          res.error === "capacity_exceeded" &&
+          res.currentCovers !== undefined &&
+          res.seatCapacity !== undefined &&
+          res.requestedPartySize !== undefined
+        ) {
+          setActionError(
+            t("capacityExceeded", {
+              taken: res.currentCovers,
+              capacity: res.seatCapacity,
+              requested: res.requestedPartySize,
+            })
+          );
+        } else {
+          setActionError(res.message || t("alreadyUpdated"));
+        }
       } else {
         if (res.warning === "possible_double_booking" && res.warningMessage) {
           setWarning(res.warningMessage);
@@ -180,6 +190,11 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
               <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs capitalize ${badgeCls}`}>
                 {statusLabel}
               </span>
+              {reservation.payment_status && reservation.payment_status !== "unpaid" && (
+                <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 capitalize">
+                  {reservation.payment_status.replace(/_/g, " ")}
+                </span>
+              )}
               <span className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-0.5 text-xs font-semibold text-zinc-700">
                 <Users className="w-3.5 h-3.5 text-zinc-400" />
                 {reservation.party_size}

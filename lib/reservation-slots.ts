@@ -404,3 +404,85 @@ export function validateReservationInterval(
 
   return startsCheck;
 }
+
+/**
+ * Display helper: formats duration minutes as "1 h", "1 h 30", or "45 m".
+ */
+export function formatDurationOptionLabel(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h > 0 && m > 0) return `${h} h ${m}`;
+  if (h > 0) return `${h} h`;
+  return `${m} m`;
+}
+
+export interface FormatReservationTimeRangeInput {
+  startsAt: string;
+  endsAt?: string | null;
+  durationMinutes?: number | null;
+  timeZone: string;
+  locale?: string;
+}
+
+/**
+ * Display helper: formats start and end time ("12:00 PM – 2:00 PM") plus duration ("2 h")
+ * using ends_at (or starts_at + duration_minutes fallback) and the exact same timezone
+ * formatter options used for starts_at.
+ */
+export function formatReservationTimeRange(input: FormatReservationTimeRangeInput): string {
+  const { startsAt, endsAt, durationMinutes, timeZone, locale } = input;
+  const loc = locale === "fr" ? "fr-FR" : "en-US";
+  const startDate = new Date(startsAt);
+
+  let endDate: Date;
+  let effectiveDuration = durationMinutes;
+
+  if (endsAt) {
+    endDate = new Date(endsAt);
+    if (!effectiveDuration || effectiveDuration <= 0) {
+      effectiveDuration = Math.round((endDate.getTime() - startDate.getTime()) / 60_000);
+    }
+  } else if (effectiveDuration && effectiveDuration > 0) {
+    endDate = new Date(startDate.getTime() + effectiveDuration * 60_000);
+  } else {
+    effectiveDuration = 90;
+    endDate = new Date(startDate.getTime() + effectiveDuration * 60_000);
+  }
+
+  const durationStr = formatDurationOptionLabel(effectiveDuration);
+
+  try {
+    const startFormatted = startDate.toLocaleString(loc, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone,
+    });
+    const endFormatted = endDate.toLocaleTimeString(loc, {
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone,
+    });
+    return `${startFormatted} – ${endFormatted} (${durationStr})`;
+  } catch {
+    try {
+      const startFormatted = startDate.toLocaleString("en-US", {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      const endFormatted = endDate.toLocaleTimeString("en-US", {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      return `${startFormatted} – ${endFormatted} (${durationStr})`;
+    } catch {
+      return `${startsAt} (${durationStr})`;
+    }
+  }
+}
+

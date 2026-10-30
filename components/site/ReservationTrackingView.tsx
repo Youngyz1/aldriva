@@ -14,6 +14,7 @@ import {
   IconUsers as Users,
 } from "@tabler/icons-react";
 import { cancelReservationByToken } from "@/lib/actions/reservations";
+import { formatReservationTimeRange } from "@/lib/reservation-slots";
 
 export interface ReservationTrackingData {
   reservationNumber: string;
@@ -23,6 +24,8 @@ export interface ReservationTrackingData {
   status: string;
   partySize: number;
   startsAt: string;
+  durationMinutes?: number | null;
+  endsAt?: string | null;
   siteTimezone: string;
   customerNote: string | null;
   ownerNote: string | null;
@@ -127,19 +130,13 @@ export function ReservationTrackingView({ order, slug, lookupToken }: Reservatio
 
   const cleanBusinessPhone = order.businessPhone ? order.businessPhone.replace(/[^\d+]/g, "") : null;
 
-  let whenFormatted = order.startsAt;
-  try {
-    whenFormatted = new Date(order.startsAt).toLocaleString(locale === "fr" ? "fr-FR" : "en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZone: order.siteTimezone,
-    });
-  } catch {
-    // Fall back to the raw value.
-  }
+  const whenFormatted = formatReservationTimeRange({
+    startsAt: order.startsAt,
+    endsAt: order.endsAt,
+    durationMinutes: order.durationMinutes,
+    timeZone: order.siteTimezone,
+    locale,
+  });
 
   const declineReasonLabel: Record<string, string> = {
     fully_booked: t("reasonFullyBooked"),

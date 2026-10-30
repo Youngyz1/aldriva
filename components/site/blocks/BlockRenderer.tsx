@@ -2632,6 +2632,7 @@ async function ReservationFormBlockRenderer({
     tooManyOpenRequests: t("reservationTooManyOpen"),
     invalidPartySize: t("reservationInvalidParty"),
     requestFailed: t("reservationFailed"),
+    fullyBooked: t("reservationFullyBooked"),
   };
   return (
     <section className="w-full">
