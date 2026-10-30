@@ -1,8 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { hasEventOrOrganizerAccess } from "@/lib/event-auth";
 import { verifyScannerToken } from "@/lib/offline-scanner-token";
+import { isMissingEntranceLabelError, normalizeEntrance } from "@/lib/staff/entrance";
+import { isScannerTokenRevoked } from "@/lib/staff/scanner-revocations";
 
 interface PendingScanItem {
   scan_id: string;
@@ -20,6 +23,7 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const requestId = randomUUID();
   try {
     const { id: eventId } = await params;
     const admin = createSupabaseAdmin();
@@ -40,6 +44,18 @@ export async function POST(
     if (tokenToVerify) {
       const verified = verifyScannerToken(tokenToVerify, eventId);
       if (verified.valid && verified.payload) {
+        // Revocation, not replay blocking: a removed team member's live token
+        // stops working here, while a legitimate token stays reusable.
+        const revocation = await isScannerTokenRevoked(admin, verified.payload, requestId);
+        if (revocation.revoked) {
+          return NextResponse.json(
+            {
+              error: "Scanner access was revoked. Ask the organizer for a new invitation.",
+              code: "scanner_token_revoked",
+            },
+            { status: 401, headers: { "Cache-Control": "no-store, private" } }
+          );
+        }
         delegatingUserId = verified.payload.userId ?? null;
         isAuthorized = true;
       }
@@ -193,6 +209,10 @@ export async function POST(
           .maybeSingle();
 
         if (!updateErr && updated) {
+          // A free-text gate name must never reach the uuid entrance_id column:
+          // the label goes to entrance_label (migration 207) and the uuid stays.
+          const entrance = normalizeEntrance(scan.entrance_id);
+
           // Successfully claimed check-in
           const checkinPayload: any = {
             ticket_instance_id: updated.id,
@@ -201,7 +221,8 @@ export async function POST(
             scanned_by_user_id: scan.current_user_id || requestUserId || null,
             delegating_user_id: scan.delegating_user_id || delegatingUserId || null,
             device_id: scan.device_id || null,
-            entrance_id: scan.entrance_id || null,
+            entrance_id: entrance.id,
+            entrance_label: entrance.label,
             scan_source: "offline",
             offline_scan_id: scan.scan_id,
             offline_scanned_at: scan.scanned_at,
@@ -214,6 +235,14 @@ export async function POST(
           if (insertErr && (insertErr.message?.includes("delegating_user_id") || insertErr.message?.includes("offline_scanned_at"))) {
             delete checkinPayload.delegating_user_id;
             delete checkinPayload.offline_scanned_at;
+            const retry = await admin.from("ticket_checkins").insert(checkinPayload);
+            insertErr = retry.error;
+          }
+
+          // Entrance label column arrives with migration 207; the check-in itself
+          // must still land before that migration is applied.
+          if (insertErr && isMissingEntranceLabelError(insertErr)) {
+            delete checkinPayload.entrance_label;
             const retry = await admin.from("ticket_checkins").insert(checkinPayload);
             insertErr = retry.error;
           }
@@ -260,7 +289,7 @@ export async function POST(
             ticket_order_id: ticketInstance.order_id || null,
             offline_scan_id: scan.scan_id,
             device_id: scan.device_id || null,
-            entrance_id: scan.entrance_id || null,
+            entrance_id: normalizeEntrance(scan.entrance_id).id,
             delegating_user_id: scan.delegating_user_id || delegatingUserId || null,
             scanned_by_user_id: scan.current_user_id || requestUserId || null,
             offline_scanned_at: scan.scanned_at,
@@ -290,7 +319,7 @@ export async function POST(
             ticket_order_id: ticketInstance.order_id || null,
             offline_scan_id: scan.scan_id,
             device_id: scan.device_id || null,
-            entrance_id: scan.entrance_id || null,
+            entrance_id: normalizeEntrance(scan.entrance_id).id,
             delegating_user_id: scan.delegating_user_id || delegatingUserId || null,
             scanned_by_user_id: scan.current_user_id || requestUserId || null,
             offline_scanned_at: scan.scanned_at,

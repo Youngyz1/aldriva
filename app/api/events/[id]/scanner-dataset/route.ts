@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { hasEventOrOrganizerAccess } from "@/lib/event-auth";
 import { verifyScannerToken } from "@/lib/offline-scanner-token";
+import { isScannerTokenRevoked } from "@/lib/staff/scanner-revocations";
 
 export interface OfflineTicketRecord {
   instance_id: string;
@@ -24,6 +26,7 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const requestId = randomUUID();
   try {
     const { id: eventId } = await params;
     const admin = createSupabaseAdmin();
@@ -40,6 +43,16 @@ export async function GET(
       } else {
         const verifiedScannerToken = verifyScannerToken(token, eventId);
         if (verifiedScannerToken.valid && verifiedScannerToken.payload && verifiedScannerToken.payload.eventId === eventId) {
+          const revocation = await isScannerTokenRevoked(admin, verifiedScannerToken.payload, requestId);
+          if (revocation.revoked) {
+            return NextResponse.json(
+              {
+                error: "Scanner access was revoked. Ask the organizer for a new invitation.",
+                code: "scanner_token_revoked",
+              },
+              { status: 401, headers: { "Cache-Control": "no-store, private" } }
+            );
+          }
           userId = verifiedScannerToken.payload.userId ?? null;
         }
       }

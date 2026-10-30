@@ -8,9 +8,16 @@ export interface ScannerTokenPayload {
   eventId: string;
   role: string;
   entranceId?: string | null;
+  /**
+   * Token id for revocation. Tokens issued before scanner Phase 0 have no jti
+   * and stay valid until they expire, so verification must not require it.
+   */
+  jti?: string;
   issuedAt: number; // Unix timestamp in ms
   expiresAt: number; // Unix timestamp in ms
 }
+
+const JTI_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type VerifyTokenResult =
   | { valid: true; payload: ScannerTokenPayload }
@@ -45,6 +52,7 @@ export function signScannerToken(payload: ScannerTokenIdentity & Omit<ScannerTok
     eventId: payload.eventId,
     role: payload.role,
     entranceId: payload.entranceId ?? null,
+    jti: crypto.randomUUID(),
     issuedAt,
     expiresAt,
   };
@@ -110,6 +118,11 @@ export function verifyScannerToken(token: string, expectedEventId?: string): Ver
     }
     if (expectedEventId && payload.eventId !== expectedEventId) {
       return { valid: false, payload: null, error: "Event mismatch" };
+    }
+    // Optional during rollout: a malformed jti is rejected, an absent one is a
+    // pre-Phase-0 token that can only be subject-revoked.
+    if (payload.jti !== undefined && (typeof payload.jti !== "string" || !JTI_RE.test(payload.jti))) {
+      return { valid: false, payload: null, error: "Invalid token id" };
     }
     return { valid: true, payload };
   } catch {

@@ -1,0 +1,123 @@
+import "server-only";
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { ScannerTokenPayload } from "@/lib/offline-scanner-token";
+
+/**
+ * Scanner token revocation checks.
+ *
+ * Tokens stay reusable for their full 8 hours (offline queues depend on that),
+ * so revocation is not replay blocking: a row either names one token (`jti`) or
+ * names the subject whose tokens must stop working (a member removed from the
+ * event team). Old tokens minted before Phase 0 carry no `jti` and are therefore
+ * only subject-revocable, which is the intended rollout behaviour.
+ */
+
+const MAX_TOKEN_LIFETIME_MS = 8 * 60 * 60 * 1000;
+
+type RevocationClient = Pick<SupabaseClient, "from">;
+
+export type RevocationCheck =
+  | { revoked: true; reason: string }
+  | { revoked: false };
+
+export async function isScannerTokenRevoked(
+  admin: RevocationClient,
+  payload: Pick<ScannerTokenPayload, "eventId" | "jti" | "userId" | "staffMemberId">,
+  requestId: string,
+): Promise<RevocationCheck> {
+  const subjectFilters: string[] = [];
+  if (payload.staffMemberId) subjectFilters.push(`staff_member_id.eq.${payload.staffMemberId}`);
+  if (payload.userId) subjectFilters.push(`user_id.eq.${payload.userId}`);
+
+  // A revoked jti is event-scoped; PostgREST `or` cannot mix top-level and
+  // nested filters reliably, so a token jti and a subject check are two reads.
+  const queries: PromiseLike<{ data: unknown; error: unknown }>[] = [];
+  if (payload.jti) {
+    queries.push(
+      admin
+        .from("scanner_token_revocations")
+        .select("reason")
+        .eq("event_id", payload.eventId)
+        .eq("jti", payload.jti)
+        .limit(1)
+        .maybeSingle(),
+    );
+  }
+  if (subjectFilters.length) {
+    queries.push(
+      admin
+        .from("scanner_token_revocations")
+        .select("reason")
+        .eq("event_id", payload.eventId)
+        .is("jti", null)
+        .or(subjectFilters.join(","))
+        .limit(1)
+        .maybeSingle(),
+    );
+  }
+
+  if (queries.length === 0) return { revoked: false };
+
+  try {
+    const results = await Promise.all(queries);
+    for (const result of results) {
+      if (result.error) throw result.error;
+      const row = result.data as { reason?: string } | null;
+      if (row) return { revoked: true, reason: row.reason || "revoked" };
+    }
+    return { revoked: false };
+  } catch (error) {
+    // The scanner must keep working at a door when this lookup is unavailable
+    // (or when migration 207 has not been applied yet). Log and fail open; the
+    // 8-hour expiry still bounds the exposure.
+    const code =
+      error && typeof error === "object" && "code" in error
+        ? String((error as { code?: unknown }).code ?? "")
+        : "UNKNOWN";
+    console.error("[scanner-token-revocations]", {
+      requestId,
+      stage: "lookup",
+      errorCode: code,
+    });
+    return { revoked: false };
+  }
+}
+
+export type RevokeSubjectParams = {
+  eventId: string;
+  staffMemberId?: string | null;
+  userId?: string | null;
+  reason: string;
+};
+
+/**
+ * Revoke every live token held by a removed team member. Called after the
+ * member row flips to `removed`; failures are logged, never thrown, so member
+ * removal itself cannot fail because of the scanner.
+ */
+export async function revokeScannerTokensForSubject(
+  admin: RevocationClient,
+  params: RevokeSubjectParams,
+  requestId: string,
+): Promise<boolean> {
+  if (!params.staffMemberId && !params.userId) return false;
+
+  const expiresAt = new Date(Date.now() + MAX_TOKEN_LIFETIME_MS).toISOString();
+  const { error } = await admin.from("scanner_token_revocations").insert({
+    event_id: params.eventId,
+    staff_member_id: params.staffMemberId ?? null,
+    user_id: params.userId ?? null,
+    reason: params.reason.slice(0, 64),
+    expires_at: expiresAt,
+  });
+
+  if (!error) return true;
+
+  console.error("[scanner-token-revocations]", {
+    requestId,
+    stage: "revoke_subject",
+    errorCode: error.code || "UNKNOWN",
+  });
+  return false;
+}
