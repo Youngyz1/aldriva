@@ -21,6 +21,7 @@ export interface ReservationSettings {
   default_stay_minutes?: number;
   max_stay_minutes?: number;
   allowed_stay_minutes?: number[];
+  cancellation_cutoff_minutes?: number | null;
 }
 
 export const DEFAULT_RESERVATION_SETTINGS: ReservationSettings = {
@@ -34,6 +35,7 @@ export const DEFAULT_RESERVATION_SETTINGS: ReservationSettings = {
   default_stay_minutes: 90,
   max_stay_minutes: 120,
   allowed_stay_minutes: [90, 120],
+  cancellation_cutoff_minutes: null,
 };
 
 const MAX_PARTY_SIZE = 50;
@@ -143,6 +145,14 @@ export function extractReservationSettings(metadata: unknown): ReservationSettin
     default_stay_minutes = allowed_stay_minutes[0];
   }
 
+  let cancellation_cutoff_minutes: number | null = null;
+  if (r.cancellation_cutoff_minutes !== undefined && r.cancellation_cutoff_minutes !== null && r.cancellation_cutoff_minutes !== "") {
+    const rawCutoff = toInt(r.cancellation_cutoff_minutes);
+    if (rawCutoff !== null && rawCutoff >= 0 && rawCutoff <= 10080) {
+      cancellation_cutoff_minutes = rawCutoff;
+    }
+  }
+
   return {
     enabled,
     max_party_size,
@@ -154,6 +164,7 @@ export function extractReservationSettings(metadata: unknown): ReservationSettin
     default_stay_minutes,
     max_stay_minutes,
     allowed_stay_minutes,
+    cancellation_cutoff_minutes,
   };
 }
 
@@ -168,6 +179,7 @@ export interface ValidateReservationSettingsInput {
   default_stay_minutes?: unknown;
   max_stay_minutes?: unknown;
   allowed_stay_minutes?: unknown;
+  cancellation_cutoff_minutes?: unknown;
 }
 
 export type ValidateReservationSettingsResult =
@@ -276,6 +288,19 @@ export function validateReservationSettings(
   }
   max_stay_minutes = allowed_stay_minutes[allowed_stay_minutes.length - 1];
 
+  let cancellation_cutoff_minutes: number | null = null;
+  if (
+    input.cancellation_cutoff_minutes !== undefined &&
+    input.cancellation_cutoff_minutes !== null &&
+    input.cancellation_cutoff_minutes !== ""
+  ) {
+    const rawCutoff = toInt(input.cancellation_cutoff_minutes);
+    if (rawCutoff === null || rawCutoff < 0 || rawCutoff > 10080) {
+      return { valid: false, error: "Cancellation cutoff must be between 0 and 10080 minutes." };
+    }
+    cancellation_cutoff_minutes = rawCutoff;
+  }
+
   return {
     valid: true,
     settings: {
@@ -289,6 +314,7 @@ export function validateReservationSettings(
       default_stay_minutes,
       max_stay_minutes,
       allowed_stay_minutes,
+      cancellation_cutoff_minutes,
     },
   };
 }

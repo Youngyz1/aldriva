@@ -9,6 +9,7 @@ import {
 } from "@/components/site/ReservationTrackingView";
 import { maskCustomerName, maskCustomerPhone } from "@/lib/order-masking";
 import { resolveWebsiteTimezone } from "@/lib/date-timezone";
+import { extractReservationSettings } from "@/lib/reservation-settings";
 
 export const metadata: Metadata = {
   robots: {
@@ -85,7 +86,7 @@ export default async function ReservationTrackingPage({
   const { data: row, error } = await admin
     .from("reservations")
     .select(
-      "reservation_number, customer_name, customer_phone, party_size, starts_at, duration_minutes, ends_at, status, customer_note, owner_note, decline_reason, created_at"
+      "id, reservation_number, customer_name, customer_phone, party_size, starts_at, duration_minutes, ends_at, status, customer_note, owner_note, decline_reason, created_at"
     )
     .eq("lookup_token", lookupToken)
     .eq("organizer_id", (website as { tenant_id: string }).tenant_id)
@@ -95,6 +96,7 @@ export default async function ReservationTrackingPage({
     return notFound();
   }
   const r = row as {
+    id: string;
     reservation_number: string;
     customer_name: string;
     customer_phone: string;
@@ -108,6 +110,46 @@ export default async function ReservationTrackingPage({
     decline_reason: string | null;
     created_at: string;
   };
+
+  const reservationSettings = extractReservationSettings((website as { metadata?: unknown }).metadata);
+
+  // 5. Check for any change request associated with this reservation.
+  // Table created in migration 206; gracefully handle missing table in unmigrated environments.
+  let changeRequest: ReservationTrackingData["changeRequest"] = null;
+  try {
+    const { data: crData } = await admin
+      .from("reservation_change_requests")
+      .select("id, requested_starts_at, requested_party_size, requested_duration_minutes, guest_note, status, decision_note, created_at")
+      .eq("reservation_id", r.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (crData) {
+      const cr = crData as {
+        id: string;
+        requested_starts_at: string | null;
+        requested_party_size: number | null;
+        requested_duration_minutes: number | null;
+        guest_note: string | null;
+        status: string;
+        decision_note: string | null;
+        created_at: string;
+      };
+      changeRequest = {
+        id: cr.id,
+        requestedStartsAt: cr.requested_starts_at,
+        requestedPartySize: cr.requested_party_size,
+        requestedDurationMinutes: cr.requested_duration_minutes,
+        guestNote: cr.guest_note,
+        status: cr.status as "pending" | "approved" | "declined" | "withdrawn" | "expired",
+        decisionNote: cr.decision_note,
+        createdAt: cr.created_at,
+      };
+    }
+  } catch {
+    // Graceful fallback if migration 206 table is not yet created
+  }
 
   const trackingData: ReservationTrackingData = {
     reservationNumber: String(r.reservation_number),
@@ -127,6 +169,10 @@ export default async function ReservationTrackingPage({
     createdAt: String(r.created_at),
     maskedCustomerName: maskCustomerName(String(r.customer_name || "")),
     maskedCustomerPhone: maskCustomerPhone(String(r.customer_phone || "")),
+    cancellationCutoffMinutes: reservationSettings.cancellation_cutoff_minutes ?? null,
+    changeRequest,
+    maxPartySize: reservationSettings.max_party_size,
+    allowedStayMinutes: reservationSettings.allowed_stay_minutes ?? [90],
   };
 
   return <ReservationTrackingView order={trackingData} slug={slug} lookupToken={lookupToken} />;

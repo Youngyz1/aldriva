@@ -750,7 +750,7 @@ export async function updateReservationStatusWithClient(
       ...(warning ? { warning, warningMessage } : {}),
     };
   } catch (err) {
-    console.error("[updateReservationStatus] Unexpected:", err instanceof Error ? err.name : "unknown");
+    console.error("[updateReservationStatus] Unexpected:", err instanceof Error ? err.stack || err.name : "unknown");
     return { success: false, error: "unexpected", message: "An unexpected error occurred." };
   }
 }
@@ -767,7 +767,14 @@ export type CancelReservationByTokenResult =
   | { success: true; nextStatus: "cancelled" }
   | {
       success: false;
-      error: "rate_limited" | "not_found" | "invalid_status" | "already_updated" | "db_error" | "unexpected";
+      error:
+        | "rate_limited"
+        | "not_found"
+        | "invalid_status"
+        | "already_updated"
+        | "cancellation_window_closed"
+        | "db_error"
+        | "unexpected";
       message?: string;
     };
 
@@ -799,7 +806,7 @@ export async function cancelReservationByTokenWithClient(
 
     const { data: website } = await admin
       .from("tenant_websites")
-      .select("tenant_id, slug")
+      .select("tenant_id, slug, metadata")
       .eq("slug", input.slug)
       .maybeSingle();
     if (!website) return { success: false, error: "not_found", message: "Request not found." };
@@ -829,6 +836,20 @@ export async function cancelReservationByTokenWithClient(
     }
     if (new Date(row.starts_at).getTime() <= Date.now()) {
       return { success: false, error: "invalid_status", message: "Past reservations cannot be cancelled." };
+    }
+
+    // Cancellation cutoff check
+    const settings = extractReservationSettings((website as { metadata?: unknown }).metadata);
+    if (settings.cancellation_cutoff_minutes !== null && settings.cancellation_cutoff_minutes !== undefined) {
+      const cutoffMs = settings.cancellation_cutoff_minutes * 60 * 1000;
+      const startsAtMs = new Date(row.starts_at).getTime();
+      if (Date.now() > startsAtMs - cutoffMs) {
+        return {
+          success: false,
+          error: "cancellation_window_closed",
+          message: "Cancellation is closed. Please call the restaurant.",
+        };
+      }
     }
 
     const nowIso = new Date().toISOString();
@@ -900,6 +921,7 @@ export interface SaveReservationSettingsInput {
   default_stay_minutes?: number;
   max_stay_minutes?: number;
   allowed_stay_minutes?: number[];
+  cancellation_cutoff_minutes?: number | null;
 }
 
 export type SaveReservationSettingsResult =
@@ -956,6 +978,7 @@ export async function saveReservationSettingsWithClient(
       default_stay_minutes: input.default_stay_minutes,
       max_stay_minutes: input.max_stay_minutes,
       allowed_stay_minutes: input.allowed_stay_minutes,
+      cancellation_cutoff_minutes: input.cancellation_cutoff_minutes,
     });
     if (!valResult.valid) {
       return { success: false, error: "validation_error", message: valResult.error };
@@ -1119,6 +1142,490 @@ export async function updateReservationInternalNoteWithClient(
     };
   } catch {
     return { success: false, error: "db_error", message: "Failed to update internal note." };
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Change Requests (Stage D, Migration 206)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface SubmitChangeRequestInput {
+  slug: string;
+  lookupToken: string;
+  requestedStartsAt?: string | null;
+  requestedPartySize?: number | null;
+  requestedDurationMinutes?: number | null;
+  guestNote?: string | null;
+}
+
+export type SubmitChangeRequestResult =
+  | { success: true; requestId: string }
+  | {
+      success: false;
+      error:
+        | "rate_limited"
+        | "not_found"
+        | "invalid_status"
+        | "has_open_request"
+        | "invalid_input"
+        | "outside_opening_hours"
+        | "db_error"
+        | "unexpected";
+      message?: string;
+    };
+
+export async function submitChangeRequest(
+  input: SubmitChangeRequestInput
+): Promise<SubmitChangeRequestResult> {
+  const admin = createSupabaseAdmin();
+  return submitChangeRequestWithClient(input, admin);
+}
+
+export async function submitChangeRequestWithClient(
+  input: SubmitChangeRequestInput,
+  admin: OrderSubmitClient
+): Promise<SubmitChangeRequestResult> {
+  try {
+    const headerList = await headers();
+    const forwarded = headerList.get("x-forwarded-for");
+    const ip =
+      headerList.get("x-real-ip") ||
+      (forwarded ? forwarded.split(",")[0]?.trim() : null) ||
+      "unknown";
+
+    const changeLimit = await checkRateLimit(
+      "reservationChangeRequest",
+      `ip:${ip}:token:${input.lookupToken}`
+    );
+    if (!changeLimit.allowed) {
+      return { success: false, error: "rate_limited", message: "Too many requests. Please wait a moment." };
+    }
+
+    const { data: website } = await admin
+      .from("tenant_websites")
+      .select("id, tenant_id, slug, metadata")
+      .eq("slug", input.slug)
+      .maybeSingle();
+
+    if (!website) {
+      return { success: false, error: "not_found", message: "Request not found." };
+    }
+
+    const organizerId = (website as { tenant_id: string }).tenant_id;
+    const settings = extractReservationSettings((website as { metadata?: unknown }).metadata);
+
+    const { data: reservation, error: fetchErr } = await admin
+      .from("reservations")
+      .select("id, status, starts_at, party_size, duration_minutes, organizer_id")
+      .eq("lookup_token", input.lookupToken)
+      .eq("organizer_id", organizerId)
+      .maybeSingle();
+
+    if (fetchErr || !reservation) {
+      return { success: false, error: "not_found", message: "Request not found." };
+    }
+
+    const row = reservation as {
+      id: string;
+      status: string;
+      starts_at: string;
+      party_size: number;
+      duration_minutes?: number | null;
+      organizer_id: string;
+    };
+
+    if (row.status !== "pending" && row.status !== "confirmed") {
+      return {
+        success: false,
+        error: "invalid_status",
+        message: "Only pending or confirmed requests can be modified.",
+      };
+    }
+
+    // Check at least one change is provided
+    const reqStartsAt = input.requestedStartsAt ? input.requestedStartsAt.trim() : null;
+    const reqPartySize =
+      input.requestedPartySize !== null && input.requestedPartySize !== undefined
+        ? Math.round(Number(input.requestedPartySize))
+        : null;
+    const reqDuration =
+      input.requestedDurationMinutes !== null && input.requestedDurationMinutes !== undefined
+        ? Math.round(Number(input.requestedDurationMinutes))
+        : null;
+    const cleanGuestNote =
+      typeof input.guestNote === "string" ? input.guestNote.trim().slice(0, 300) || null : null;
+
+    if (!reqStartsAt && reqPartySize === null && reqDuration === null) {
+      return {
+        success: false,
+        error: "invalid_input",
+        message: "Please specify at least one change (time, party size, or duration).",
+      };
+    }
+
+    // Validate party size if provided
+    if (reqPartySize !== null) {
+      if (reqPartySize < 1 || reqPartySize > settings.max_party_size || reqPartySize > 50) {
+        return {
+          success: false,
+          error: "invalid_input",
+          message: `Party size must be between 1 and ${settings.max_party_size}.`,
+        };
+      }
+    }
+
+    // Validate duration if provided
+    if (reqDuration !== null) {
+      const allowed = settings.allowed_stay_minutes ?? [settings.default_stay_minutes ?? 90];
+      if (!allowed.includes(reqDuration)) {
+        return {
+          success: false,
+          error: "invalid_input",
+          message: "Requested duration is not available.",
+        };
+      }
+    }
+
+    // Validate starts_at interval if provided
+    if (reqStartsAt) {
+      const targetDuration = reqDuration ?? row.duration_minutes ?? settings.default_stay_minutes ?? 90;
+      const { data: contentRow } = await admin
+        .from("website_content")
+        .select("content")
+        .eq("website_id", (website as { id?: string }).id ?? "")
+        .maybeSingle();
+
+      const contentDoc = normalizeContent(contentRow ? (contentRow as { content: unknown }).content : null);
+      const siteTimezone = resolveWebsiteTimezone((website as { metadata?: unknown }).metadata);
+      const intervalCheck = validateReservationInterval(
+        reqStartsAt,
+        targetDuration,
+        contentDoc.hours,
+        settings,
+        siteTimezone
+      );
+      if (!intervalCheck.valid) {
+        return {
+          success: false,
+          error: "outside_opening_hours",
+          message: intervalCheck.error === "outside_opening_hours"
+            ? "The requested time is outside opening hours."
+            : "The requested time is invalid or too soon.",
+        };
+      }
+    }
+
+    // Check for open request
+    const { data: existingPending } = await admin
+      .from("reservation_change_requests")
+      .select("id")
+      .eq("reservation_id", row.id)
+      .eq("status", "pending")
+      .maybeSingle();
+
+    if (existingPending) {
+      return {
+        success: false,
+        error: "has_open_request",
+        message: "You already have a change request pending review.",
+      };
+    }
+
+    const { data: inserted, error: insertErr } = await admin
+      .from("reservation_change_requests")
+      .insert({
+        reservation_id: row.id,
+        organizer_id: organizerId,
+        requested_starts_at: reqStartsAt,
+        requested_party_size: reqPartySize,
+        requested_duration_minutes: reqDuration,
+        guest_note: cleanGuestNote,
+        status: "pending",
+      })
+      .select("id")
+      .maybeSingle();
+
+    if (insertErr || !inserted) {
+      return { success: false, error: "db_error", message: "Could not submit change request." };
+    }
+
+    return {
+      success: true,
+      requestId: (inserted as { id: string }).id,
+    };
+  } catch (err) {
+    console.error("[submitChangeRequest] Unexpected:", err instanceof Error ? err.name : "unknown");
+    return { success: false, error: "unexpected", message: "An unexpected error occurred." };
+  }
+}
+
+export interface WithdrawChangeRequestInput {
+  slug: string;
+  lookupToken: string;
+  requestId: string;
+}
+
+export type WithdrawChangeRequestResult =
+  | { success: true }
+  | {
+      success: false;
+      error: "not_found" | "already_decided" | "db_error" | "unexpected";
+      message?: string;
+    };
+
+export async function withdrawChangeRequest(
+  input: WithdrawChangeRequestInput
+): Promise<WithdrawChangeRequestResult> {
+  const admin = createSupabaseAdmin();
+  return withdrawChangeRequestWithClient(input, admin);
+}
+
+export async function withdrawChangeRequestWithClient(
+  input: WithdrawChangeRequestInput,
+  admin: OrderSubmitClient
+): Promise<WithdrawChangeRequestResult> {
+  try {
+    const { data: website } = await admin
+      .from("tenant_websites")
+      .select("tenant_id")
+      .eq("slug", input.slug)
+      .maybeSingle();
+
+    if (!website) return { success: false, error: "not_found", message: "Not found." };
+
+    const { data: reservation } = await admin
+      .from("reservations")
+      .select("id")
+      .eq("lookup_token", input.lookupToken)
+      .eq("organizer_id", (website as { tenant_id: string }).tenant_id)
+      .maybeSingle();
+
+    if (!reservation) return { success: false, error: "not_found", message: "Not found." };
+
+    const nowIso = new Date().toISOString();
+    const { data: updated, error: updateErr } = await admin
+      .from("reservation_change_requests")
+      .update({
+        status: "withdrawn",
+        updated_at: nowIso,
+      })
+      .eq("id", input.requestId)
+      .eq("reservation_id", (reservation as { id: string }).id)
+      .eq("status", "pending")
+      .select("id")
+      .maybeSingle();
+
+    if (updateErr) {
+      return { success: false, error: "db_error", message: "Could not withdraw change request." };
+    }
+    if (!updated) {
+      return {
+        success: false,
+        error: "already_decided",
+        message: "This request has already been reviewed or withdrawn.",
+      };
+    }
+
+    return { success: true };
+  } catch (err) {
+    console.error("[withdrawChangeRequest] Unexpected:", err instanceof Error ? err.name : "unknown");
+    return { success: false, error: "unexpected", message: "An unexpected error occurred." };
+  }
+}
+
+export interface ApproveChangeRequestInput {
+  requestId: string;
+  organizerId: string;
+  decisionNote?: string | null;
+}
+
+export type ApproveChangeRequestResult =
+  | { success: true }
+  | {
+      success: false;
+      error:
+        | "unauthorized"
+        | "forbidden"
+        | "not_found"
+        | "already_decided"
+        | "capacity_exceeded"
+        | "db_error"
+        | "unexpected";
+      message?: string;
+    };
+
+export async function approveChangeRequest(
+  input: ApproveChangeRequestInput
+): Promise<ApproveChangeRequestResult> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return { success: false, error: "unauthorized", message: "You must be signed in." };
+  }
+  const access = await checkTenantAccess(user.id, input.organizerId, ["owner", "admin", "manager"]);
+  if (!access.hasAccess) {
+    return {
+      success: false,
+      error: "forbidden",
+      message: "Only owners, admins, and managers can approve change requests.",
+    };
+  }
+  const admin = createSupabaseAdmin();
+  return approveChangeRequestWithClient(input, admin, user.id);
+}
+
+export async function approveChangeRequestWithClient(
+  input: ApproveChangeRequestInput,
+  admin: OrderSubmitClient,
+  actorId: string
+): Promise<ApproveChangeRequestResult> {
+  try {
+    const cleanDecisionNote =
+      typeof input.decisionNote === "string" ? input.decisionNote.trim().slice(0, 300) || null : null;
+
+    const rpcRes = await admin.rpc("approve_reservation_change_with_capacity", {
+      p_request_id:    input.requestId,
+      p_organizer_id:  input.organizerId,
+      p_actor:         actorId,
+      p_decision_note: cleanDecisionNote,
+    });
+
+    if (rpcRes.error) {
+      return { success: false, error: "db_error", message: "Failed to approve change request." };
+    }
+
+    const payload = rpcRes.data as {
+      success: boolean;
+      error?: string;
+      current_covers?: number;
+      seat_capacity?: number;
+      requested_party_size?: number;
+    } | null;
+
+    if (!payload) {
+      return { success: false, error: "db_error", message: "Empty response from server." };
+    }
+
+    if (!payload.success) {
+      if (payload.error === "CAPACITY_EXCEEDED") {
+        return {
+          success: false,
+          error: "capacity_exceeded",
+          message: `Not enough seats for this time. ${payload.current_covers ?? 0} of ${payload.seat_capacity ?? 0} seats are already confirmed, and this party needs ${payload.requested_party_size ?? 0}.`,
+        };
+      }
+      if (payload.error === "REQUEST_NOT_PENDING") {
+        return {
+          success: false,
+          error: "already_decided",
+          message: "This request was already decided by another team member. Refresh to see the latest.",
+        };
+      }
+      if (payload.error === "NOT_FOUND" || payload.error === "RESERVATION_NOT_CHANGEABLE") {
+        return {
+          success: false,
+          error: "not_found",
+          message: "Reservation or change request not found or cannot be modified.",
+        };
+      }
+      return {
+        success: false,
+        error: "db_error",
+        message: payload.error || "Failed to approve change request.",
+      };
+    }
+
+    try {
+      revalidatePath(`/dashboard/org/${input.organizerId}/reservations`);
+    } catch {
+      // Non-fatal
+    }
+
+    return { success: true };
+  } catch (err) {
+    console.error("[approveChangeRequest] Unexpected:", err instanceof Error ? err.name : "unknown");
+    return { success: false, error: "unexpected", message: "An unexpected error occurred." };
+  }
+}
+
+export interface DeclineChangeRequestInput {
+  requestId: string;
+  organizerId: string;
+  decisionNote?: string | null;
+}
+
+export type DeclineChangeRequestResult =
+  | { success: true }
+  | {
+      success: false;
+      error: "unauthorized" | "forbidden" | "not_found" | "already_decided" | "db_error" | "unexpected";
+      message?: string;
+    };
+
+export async function declineChangeRequest(
+  input: DeclineChangeRequestInput
+): Promise<DeclineChangeRequestResult> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return { success: false, error: "unauthorized", message: "You must be signed in." };
+  }
+  const access = await checkTenantAccess(user.id, input.organizerId, ["owner", "admin", "manager"]);
+  if (!access.hasAccess) {
+    return {
+      success: false,
+      error: "forbidden",
+      message: "Only owners, admins, and managers can decline change requests.",
+    };
+  }
+  const admin = createSupabaseAdmin();
+  return declineChangeRequestWithClient(input, admin, user.id);
+}
+
+export async function declineChangeRequestWithClient(
+  input: DeclineChangeRequestInput,
+  admin: OrderSubmitClient,
+  actorId: string
+): Promise<DeclineChangeRequestResult> {
+  try {
+    const cleanDecisionNote =
+      typeof input.decisionNote === "string" ? input.decisionNote.trim().slice(0, 300) || null : null;
+
+    const nowIso = new Date().toISOString();
+    const { data: updated, error: updateErr } = await admin
+      .from("reservation_change_requests")
+      .update({
+        status: "declined",
+        decided_by: actorId,
+        decided_at: nowIso,
+        decision_note: cleanDecisionNote,
+        updated_at: nowIso,
+      })
+      .eq("id", input.requestId)
+      .eq("organizer_id", input.organizerId)
+      .eq("status", "pending")
+      .select("id")
+      .maybeSingle();
+
+    if (updateErr) {
+      return { success: false, error: "db_error", message: "Failed to decline change request." };
+    }
+    if (!updated) {
+      return {
+        success: false,
+        error: "already_decided",
+        message: "This request was already decided by another team member. Refresh to see the latest.",
+      };
+    }
+
+    try {
+      revalidatePath(`/dashboard/org/${input.organizerId}/reservations`);
+    } catch {
+      // Non-fatal
+    }
+
+    return { success: true };
+  } catch (err) {
+    console.error("[declineChangeRequest] Unexpected:", err instanceof Error ? err.name : "unknown");
+    return { success: false, error: "unexpected", message: "An unexpected error occurred." };
   }
 }
 

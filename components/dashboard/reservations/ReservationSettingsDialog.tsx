@@ -46,6 +46,11 @@ export function ReservationSettingsDialog({
   const [seatCapacity, setSeatCapacity] = useState<string>(
     initialSettings.seat_capacity ? String(initialSettings.seat_capacity) : ""
   );
+  const [cutoffMinutes, setCutoffMinutes] = useState<string>(
+    initialSettings.cancellation_cutoff_minutes !== null && initialSettings.cancellation_cutoff_minutes !== undefined
+      ? String(initialSettings.cancellation_cutoff_minutes)
+      : ""
+  );
   const initialDurations =
     Array.isArray(initialSettings.allowed_stay_minutes) && initialSettings.allowed_stay_minutes.length > 0
       ? [...initialSettings.allowed_stay_minutes].sort((a, b) => a - b)
@@ -74,6 +79,11 @@ export function ReservationSettingsDialog({
     setDaysAhead(String(initialSettings.max_days_ahead));
     setSlotMinutes(String(initialSettings.slot_minutes));
     setSeatCapacity(initialSettings.seat_capacity ? String(initialSettings.seat_capacity) : "");
+    setCutoffMinutes(
+      initialSettings.cancellation_cutoff_minutes !== null && initialSettings.cancellation_cutoff_minutes !== undefined
+        ? String(initialSettings.cancellation_cutoff_minutes)
+        : ""
+    );
     const resetDurations =
       Array.isArray(initialSettings.allowed_stay_minutes) && initialSettings.allowed_stay_minutes.length > 0
         ? [...initialSettings.allowed_stay_minutes].sort((a, b) => a - b)
@@ -129,6 +139,16 @@ export function ReservationSettingsDialog({
       return;
     }
 
+    const numCutoff = cutoffMinutes.trim() ? Math.round(Number(cutoffMinutes)) : null;
+    if (numCutoff !== null && (!Number.isFinite(numCutoff) || numCutoff < 0 || numCutoff > 10080)) {
+      setError(
+        locale === "fr"
+          ? "Délai limite d'annulation invalide (0 à 10080 minutes)."
+          : "Invalid cancellation cutoff (0 to 10080 minutes)."
+      );
+      return;
+    }
+
     if (allowedDurations.length < 1 || allowedDurations.length > 8) {
       setError(locale === "fr" ? "Veuillez définir entre 1 et 8 durées autorisées." : "Please define between 1 and 8 allowed durations.");
       return;
@@ -162,6 +182,7 @@ export function ReservationSettingsDialog({
         default_stay_minutes: defaultStay,
         max_stay_minutes: maxStayVal,
         allowed_stay_minutes: allowedDurations,
+        cancellation_cutoff_minutes: numCutoff,
       });
       if (!res.success) {
         setError(res.message || "Failed to save reservation settings.");
@@ -177,6 +198,7 @@ export function ReservationSettingsDialog({
           default_stay_minutes: defaultStay,
           max_stay_minutes: maxStayVal,
           allowed_stay_minutes: allowedDurations,
+          cancellation_cutoff_minutes: numCutoff,
         };
         setSuccess(true);
         onSaved?.(saved);
@@ -319,6 +341,33 @@ export function ReservationSettingsDialog({
                     onChange={(e) => setSeatCapacity(e.target.value)}
                     className="w-full min-h-[44px] rounded-xl border border-zinc-200 px-3 text-sm focus:border-orange-500 focus:outline-none"
                   />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-zinc-700">
+                    {locale === "fr" ? "Délai limite d'annulation" : "Cancellation Cutoff"}
+                    <span className="ml-1 text-[11px] font-normal text-zinc-500">
+                      {locale === "fr"
+                        ? "(Minutes avant le début ; vide pour aucun délai)"
+                        : "(Minutes before start; leave empty for no limit)"}
+                    </span>
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="10080"
+                    step="1"
+                    placeholder={locale === "fr" ? "ex. 120 (laisser vide pour aucun)" : "e.g. 120 (leave empty for no limit)"}
+                    disabled={!canManage || isSubmitting}
+                    value={cutoffMinutes}
+                    onChange={(e) => setCutoffMinutes(e.target.value)}
+                    className="w-full min-h-[44px] rounded-xl border border-zinc-200 px-3 text-sm focus:border-orange-500 focus:outline-none"
+                  />
+                  <p className="text-[11px] text-zinc-500">
+                    {locale === "fr"
+                      ? "Les convives peuvent annuler jusqu'à X minutes avant la réservation (laisser vide pour aucun délai)"
+                      : "Guests can cancel until X before the reservation (leave empty for no limit)"}
+                  </p>
                 </div>
 
                 <div className="space-y-3 rounded-xl border border-zinc-200 p-3 bg-zinc-50/50">

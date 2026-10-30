@@ -5,11 +5,24 @@ import { useTranslations, useLocale } from "next-intl";
 import {
   updateReservationStatus,
   updateReservationInternalNote,
+  approveChangeRequest,
+  declineChangeRequest,
   type ReservationStatus,
   type DeclineReasonCode,
 } from "@/lib/actions/reservations";
 import { formatReservationTimeRange } from "@/lib/reservation-slots";
-import { IconUsers as Users } from "@tabler/icons-react";
+import { IconUsers as Users, IconAlertCircle as AlertCircle } from "@tabler/icons-react";
+
+export interface DashboardReservationChangeRequest {
+  id: string;
+  requested_starts_at: string | null;
+  requested_party_size: number | null;
+  requested_duration_minutes: number | null;
+  guest_note: string | null;
+  status: string;
+  decision_note: string | null;
+  created_at: string;
+}
 
 export interface DashboardReservationRow {
   id: string;
@@ -31,6 +44,7 @@ export interface DashboardReservationRow {
   decline_reason: string | null;
   status_history: unknown;
   created_at: string;
+  change_request?: DashboardReservationChangeRequest | null;
 }
 
 interface ReservationCardProps {
@@ -96,6 +110,13 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
   const [isSavingInternalNote, setIsSavingInternalNote] = useState(false);
   const [internalNoteSaved, setInternalNoteSaved] = useState(false);
   const [internalNoteError, setInternalNoteError] = useState<string | null>(null);
+
+  // Change request state
+  const [isApprovingChange, setIsApprovingChange] = useState(false);
+  const [isDecliningChange, setIsDecliningChange] = useState(false);
+  const [showDeclineChangeDialog, setShowDeclineChangeDialog] = useState(false);
+  const [declineChangeNote, setDeclineChangeNote] = useState("");
+  const [changeActionError, setChangeActionError] = useState<string | null>(null);
 
   const statusLabel = tDynamic(STATUS_LABEL_KEY[reservation.status] ?? "pending");
   const badgeCls = STATUS_VARIANTS[reservation.status] ?? "bg-zinc-100 text-zinc-500 border-zinc-200";
@@ -213,6 +234,51 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
     }
   };
 
+  const handleApproveChange = async () => {
+    if (!reservation.change_request) return;
+    setIsApprovingChange(true);
+    setChangeActionError(null);
+    try {
+      const res = await approveChangeRequest({
+        requestId: reservation.change_request.id,
+        organizerId,
+      });
+      if (!res.success) {
+        setChangeActionError(res.message || t("alreadyUpdated"));
+      } else {
+        onRefresh?.();
+      }
+    } catch {
+      setChangeActionError(t("alreadyUpdated"));
+    } finally {
+      setIsApprovingChange(false);
+    }
+  };
+
+  const handleDeclineChange = async () => {
+    if (!reservation.change_request) return;
+    setIsDecliningChange(true);
+    setChangeActionError(null);
+    try {
+      const res = await declineChangeRequest({
+        requestId: reservation.change_request.id,
+        organizerId,
+        decisionNote: declineChangeNote.trim() || null,
+      });
+      if (!res.success) {
+        setChangeActionError(res.message || t("alreadyUpdated"));
+      } else {
+        setShowDeclineChangeDialog(false);
+        setDeclineChangeNote("");
+        onRefresh?.();
+      }
+    } catch {
+      setChangeActionError(t("alreadyUpdated"));
+    } finally {
+      setIsDecliningChange(false);
+    }
+  };
+
   const status = reservation.status as ReservationStatus;
 
   return (
@@ -239,6 +305,11 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
               <span className="text-xs text-zinc-500">• {whenFormatted}</span>
             </div>
             <div className="flex items-center gap-1.5 flex-wrap">
+              {reservation.change_request && reservation.change_request.status === "pending" && (
+                <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900">
+                  {t("changeRequested")}
+                </span>
+              )}
               <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs capitalize ${badgeCls}`}>
                 {statusLabel}
               </span>
@@ -457,6 +528,91 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
             </div>
           </div>
 
+          {/* Open Change Request Review Box */}
+          {reservation.change_request && reservation.change_request.status === "pending" && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-amber-950 flex items-center gap-1.5 uppercase tracking-wider">
+                  <AlertCircle className="w-4 h-4 text-amber-700" />
+                  {t("changeRequestTitle")}
+                </span>
+                <span className="text-[11px] font-semibold text-amber-800">
+                  {new Date(reservation.change_request.created_at).toLocaleTimeString(locale, {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    timeZone: siteTimezone,
+                  })}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="space-y-1 bg-white/70 p-2.5 rounded-lg border border-amber-200">
+                  <span className="text-[10px] uppercase font-bold text-zinc-500 block">{t("currentDetails")}</span>
+                  <p className="font-semibold text-zinc-800">{whenFormatted}</p>
+                  <p className="text-zinc-600">{t("partySizeLabel", { count: reservation.party_size })}</p>
+                </div>
+                <div className="space-y-1 bg-amber-100/60 p-2.5 rounded-lg border border-amber-300">
+                  <span className="text-[10px] uppercase font-bold text-amber-900 block">{t("requestedChanges")}</span>
+                  {reservation.change_request.requested_starts_at && (
+                    <p className="font-semibold text-amber-950">
+                      {new Date(reservation.change_request.requested_starts_at).toLocaleString(locale, {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                        timeZone: siteTimezone,
+                      })}
+                    </p>
+                  )}
+                  {reservation.change_request.requested_party_size && (
+                    <p className="font-semibold text-amber-950">
+                      {t("partySizeLabel", { count: reservation.change_request.requested_party_size })}
+                    </p>
+                  )}
+                  {reservation.change_request.requested_duration_minutes && (
+                    <p className="text-amber-900">
+                      {reservation.change_request.requested_duration_minutes} min
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {reservation.change_request.guest_note && (
+                <p className="text-xs italic text-amber-900 bg-white/50 p-2 rounded border border-amber-200">
+                  &ldquo;{reservation.change_request.guest_note}&rdquo;
+                </p>
+              )}
+
+              {changeActionError && (
+                <div className="rounded-lg bg-red-50 border border-red-200 p-2.5 text-xs text-red-700 font-medium">
+                  {changeActionError}
+                </div>
+              )}
+
+              {canManage && (
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={isApprovingChange || isDecliningChange}
+                    onClick={handleApproveChange}
+                    className="flex-1 min-h-[36px] rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50 transition"
+                  >
+                    {isApprovingChange ? "…" : t("approveChange")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isApprovingChange || isDecliningChange}
+                    onClick={() => {
+                      setChangeActionError(null);
+                      setShowDeclineChangeDialog(true);
+                    }}
+                    className="flex-1 min-h-[36px] rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-50 transition"
+                  >
+                    {t("declineChange")}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {reservation.customer_note && (
             <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-sm">
               <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">{t("note")}</span>
@@ -636,6 +792,45 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
                   : actionTargetStatus === "cancelled"
                     ? t("cancelReservation")
                     : t("decline")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Decline Change Request Dialog */}
+      {showDeclineChangeDialog && reservation.change_request && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl space-y-4">
+            <h4 className="text-sm font-bold text-zinc-900">{t("declineChangeTitle")}</h4>
+            <div className="space-y-1">
+              <label className="text-xs text-zinc-500 font-medium">{t("decisionNote")}</label>
+              <textarea
+                value={declineChangeNote}
+                maxLength={300}
+                onChange={(e) => setDeclineChangeNote(e.target.value)}
+                placeholder={t("declineNotePlaceholder")}
+                className="w-full min-h-[80px] rounded-lg border border-zinc-200 p-2.5 text-xs focus:border-orange-500 focus:outline-none"
+              />
+            </div>
+            {changeActionError && (
+              <p className="text-xs text-red-600 font-medium">{changeActionError}</p>
+            )}
+            <div className="flex gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowDeclineChangeDialog(false)}
+                className="min-h-[44px] flex-1 rounded-xl border border-zinc-200 bg-white text-xs font-bold text-zinc-700 hover:bg-zinc-50"
+              >
+                {t("close")}
+              </button>
+              <button
+                type="button"
+                disabled={isDecliningChange}
+                onClick={handleDeclineChange}
+                className="min-h-[44px] flex-1 rounded-xl bg-red-600 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                {isDecliningChange ? "…" : t("declineChange")}
               </button>
             </div>
           </div>

@@ -218,6 +218,12 @@ export const RATE_LIMITS = {
    */
   reservationCustomerCancel: { limit: 10, windowSeconds: 600 },
 
+  /**
+   * Phase 7 Stage D: Guest reservation change request submission.
+   * Keyed per-IP AND per-token by callers. Fail-open.
+   */
+  reservationChangeRequest: { limit: 10, windowSeconds: 600 },
+
   /** Kitchen invitation bootstrap: secret-link probing is denied on limiter failure. */
   kitchenInviteBootstrap: { limit: 12, windowSeconds: 600 },
 

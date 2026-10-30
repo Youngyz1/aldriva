@@ -3,6 +3,21 @@
 > **Status**: Verified Historical Record  
 > **Format**: Chronological reverse order (Newest first)
 
+## [2026-10-30] — Phase 7 Stage D: Guest cancellation cutoff + change requests (migration 206, local, unapplied)
+
+- Authored migration 206: `reservation_change_requests` table (UUID PK, RLS enabled no-policy, pending-unique partial index, organizer/status/created index) and `approve_reservation_change_with_capacity` RPC (SECURITY DEFINER, advisory lock, capacity check, REVOKE/GRANT). Byte-identical supabase mirror and fail-closed rollback twin.
+- Added `cancellation_cutoff_minutes` (0–10080 | null) to `ReservationSettings` in `lib/reservation-settings.ts` (stored in website metadata, no DB column). Validated and extracted alongside existing settings. Default `null` (no cutoff = current behaviour).
+- Owner `ReservationSettingsDialog` gained a cancellation cutoff input (English + French copy and help text).
+- `cancelReservationByTokenWithClient` now enforces the cutoff; returns `cancellation_window_closed` if `now > starts_at − cutoff`. Owner cancellations are unaffected.
+- Guest tracking page shows cutoff-closed notice, "Request a change" form (date/time, party size, duration, optional note ≤ 300 chars), current change request status card (Pending / Approved / Declined with decision note), and "Withdraw request" button. Never selects `internal_note` or `select("*")`.
+- Owner dashboard fetches all pending change requests in a single batch query; `ReservationCard` shows "Change requested" badge and inline approve/decline UI with optional decline note; `ReservationsClient` `needs_action` tab includes pending change requests.
+- New server actions: `submitChangeRequest`, `withdrawChangeRequest`, `approveChangeRequest`, `declineChangeRequest` — all rate-limited, lookup-token/organizer-verified, executed via admin client.
+- Rate limit key `reservationChangeRequest` (10 req / 600 s) added to `lib/rate-limit.ts`.
+- Added ~32 i18n keys to `messages/en.json` and `messages/fr.json`.
+- 32/32 Stage D tests pass; Stage17 sentinel updated 205 → 206; HANDOFF.md migration register updated; `docs/stage-d-concurrency-check.sql` authored (manual, not executed).
+- ESLint clean; `tsc --noEmit` clean; baseline 2 event-scan-activity failures unchanged.
+- Bug fixes post-session: `submitChangeRequestWithClient` website select now includes `id` (needed for `website_content` join); `Reservations.cancel` i18n key added to both message files.
+
 ## [2026-10-29] — Table payment state and courier online-payment gate (local, unapplied)
 
 - Table checkout now hides online payment when the storefront currency is unsupported or the platform Stripe key is missing. `pay_online_first` cannot submit when online payment is unavailable and directs guests to ask staff to take the order and settle at the table; pay-at-table modes remain available. Unsupported-currency payment-intent failures return `online_payment_unsupported_currency`, and the settings UI warns when Pay Online First cannot work.

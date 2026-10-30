@@ -1,5 +1,24 @@
 # Aldriva — Current Implementation State & Living Status
 
+## Phase 7 Stage D — Guest cancellation cutoff + change requests (migration 206, local, unapplied) — 2026-10-30
+
+- **Migration 206** authored: `db/migration_206_reservation_change_requests.sql` (forward), `db/migration_206_reservation_change_requests_rollback.sql` (fail-closed), and `supabase/migrations/20261030120000_migration_206_reservation_change_requests.sql` (byte-identical mirror). Not yet applied to staging.
+- New table `public.reservation_change_requests`: UUID PK, RLS enabled (no policies — service-role only), unique partial index on pending per reservation, index on `(organizer_id, status, created_at desc)`.
+- RPC `approve_reservation_change_with_capacity`: `SECURITY DEFINER`, `SET search_path = public, pg_temp`, advisory lock on business, capacity check for confirmed reservations, append status_history, REVOKE from PUBLIC/anon/authenticated, GRANT to service_role only.
+- **Cancellation cutoff** (`cancellation_cutoff_minutes`): code-only setting stored in `tenant_websites.metadata` alongside `allowed_stay_minutes`. No DB column. Owner sets it in ReservationSettingsDialog; validated 0–10080. Guest cancel action enforces the cutoff; owner cancellations are unaffected.
+- **Guest tracking page** (`app/site/[slug]/reservations/[lookup_token]/page.tsx`): shows cancellation cutoff notice, "Request a change" form (time / party size / duration / note), current change request status (Pending / Approved / Declined + note), and "Withdraw request" button. Never selects `internal_note` or `select("*")`.
+- **Owner dashboard** (`app/dashboard/org/[id]/reservations/page.tsx`, `components/dashboard/reservations/ReservationCard.tsx`, `ReservationsClient.tsx`): loads pending change requests in a single batch query; shows "Change requested" badge; inline approve/decline UI with optional decision note; maps `CAPACITY_EXCEEDED` to existing friendly copy, `REQUEST_NOT_PENDING` to "already updated" copy.
+- **Settings dialog** (`ReservationSettingsDialog.tsx`): new cancellation cutoff input field with English and French labels and help text.
+- **Server actions** (`lib/actions/reservations.ts`): `submitChangeRequest`, `withdrawChangeRequest`, `approveChangeRequest`, `declineChangeRequest` — all rate-limited, token-verified, admin-client only.
+- **Rate limit** key `reservationChangeRequest` added to `lib/rate-limit.ts`.
+- **i18n**: ~32 new keys in both `messages/en.json` and `messages/fr.json` (cancellation cutoff, change request states, form labels, action buttons).
+- **Stage D tests** (32/32 pass in `lib/__tests__/stage-b-reservations-capacity.test.cjs`): cutoff boundaries, owner cancel ignores cutoff, change request validation, single open request rule, withdraw, approve/decline/capacity mapping, migration 206 file conventions, guest page excludes `internal_note`.
+- **Stage17 sentinel** updated: migration 205 → 206.
+- **HANDOFF.md**: migration 206 registered, deploy-order rule added, cutoff setting noted.
+- **Concurrency script**: `docs/stage-d-concurrency-check.sql` (manual two-session advisory-lock test, not executed).
+- Verification: ESLint clean, `tsc --noEmit` clean, 32/32 Stage D tests pass, baseline 2 event-scan-activity failures unchanged.
+- **Not yet applied**: migration 206 must be applied before any code calling `approve_reservation_change_with_capacity` is deployed.
+
 ## Table settlement, payment tracking, and online courier gate — 2026-10-29
 
 - **A — Table bill:** `lib/table-bill.ts` is the single bill calculation path for itemized orders, option deltas, totals, paid amount, and unpaid balance. Staff settlement uses the atomic RPC defined in migration 199, remains guarded against unpaid online orders, and closes/releases the active table session only after settlement succeeds. Migration 199's staging application status is unknown in the database register; confirm the RPC is present before relying on settlement.

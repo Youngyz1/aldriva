@@ -72,6 +72,51 @@ export default async function ReservationsPage({
     }
   } else if (rows) {
     reservations = rows as unknown as DashboardReservationRow[];
+
+    // Fetch pending change requests for these reservations
+    try {
+      const reservationIds = reservations.map((r) => r.id);
+      if (reservationIds.length > 0) {
+        const { data: changeRequests } = await admin
+          .from("reservation_change_requests")
+          .select("id, reservation_id, requested_starts_at, requested_party_size, requested_duration_minutes, guest_note, status, decision_note, created_at")
+          .in("reservation_id", reservationIds)
+          .eq("status", "pending");
+
+        if (changeRequests && changeRequests.length > 0) {
+          const map = new Map<string, DashboardReservationRow["change_request"]>();
+          for (const cr of changeRequests as Array<{
+            id: string;
+            reservation_id: string;
+            requested_starts_at: string | null;
+            requested_party_size: number | null;
+            requested_duration_minutes: number | null;
+            guest_note: string | null;
+            status: string;
+            decision_note: string | null;
+            created_at: string;
+          }>) {
+            map.set(cr.reservation_id, {
+              id: cr.id,
+              requested_starts_at: cr.requested_starts_at,
+              requested_party_size: cr.requested_party_size,
+              requested_duration_minutes: cr.requested_duration_minutes,
+              guest_note: cr.guest_note,
+              status: cr.status,
+              decision_note: cr.decision_note,
+              created_at: cr.created_at,
+            });
+          }
+
+          reservations = reservations.map((r) => ({
+            ...r,
+            change_request: map.get(r.id) ?? null,
+          }));
+        }
+      }
+    } catch {
+      // Graceful fallback if migration 206 table is not yet present
+    }
   }
 
   // 2. Website metadata (settings + timezone) and business offerings.
