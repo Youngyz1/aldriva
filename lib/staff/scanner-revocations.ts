@@ -11,6 +11,10 @@ import type { ScannerTokenPayload } from "@/lib/offline-scanner-token";
  * names the subject whose tokens must stop working (a member removed from the
  * event team). Old tokens minted before Phase 0 carry no `jti` and are therefore
  * only subject-revocable, which is the intended rollout behaviour.
+ *
+ * Subject revocations are time-bounded: only tokens issued at or before the
+ * revocation are rejected, so a member who is removed and later re-added can
+ * mint a fresh token and scan again.
  */
 
 const MAX_TOKEN_LIFETIME_MS = 8 * 60 * 60 * 1000;
@@ -23,49 +27,48 @@ export type RevocationCheck =
 
 export async function isScannerTokenRevoked(
   admin: RevocationClient,
-  payload: Pick<ScannerTokenPayload, "eventId" | "jti" | "userId" | "staffMemberId">,
+  payload: Pick<ScannerTokenPayload, "eventId" | "jti" | "userId" | "staffMemberId" | "issuedAt">,
   requestId: string,
 ): Promise<RevocationCheck> {
   const subjectFilters: string[] = [];
   if (payload.staffMemberId) subjectFilters.push(`staff_member_id.eq.${payload.staffMemberId}`);
   if (payload.userId) subjectFilters.push(`user_id.eq.${payload.userId}`);
 
-  // A revoked jti is event-scoped; PostgREST `or` cannot mix top-level and
-  // nested filters reliably, so a token jti and a subject check are two reads.
-  const queries: PromiseLike<{ data: unknown; error: unknown }>[] = [];
-  if (payload.jti) {
-    queries.push(
-      admin
+  try {
+    // 1. Token-specific revocation: this exact jti is dead, whatever its age.
+    if (payload.jti) {
+      const { data, error } = await admin
         .from("scanner_token_revocations")
         .select("reason")
         .eq("event_id", payload.eventId)
         .eq("jti", payload.jti)
         .limit(1)
-        .maybeSingle(),
-    );
-  }
-  if (subjectFilters.length) {
-    queries.push(
-      admin
+        .maybeSingle();
+      if (error) throw error;
+      const tokenRow = data as { reason?: string } | null;
+      if (tokenRow) return { revoked: true, reason: tokenRow.reason || "revoked" };
+    }
+
+    // 2. Subject revocation: only tokens minted at or before the removal.
+    if (subjectFilters.length) {
+      const { data, error } = await admin
         .from("scanner_token_revocations")
-        .select("reason")
+        .select("reason, revoked_at")
         .eq("event_id", payload.eventId)
         .is("jti", null)
-        .or(subjectFilters.join(","))
-        .limit(1)
-        .maybeSingle(),
-    );
-  }
+        .or(subjectFilters.join(","));
+      if (error) throw error;
 
-  if (queries.length === 0) return { revoked: false };
-
-  try {
-    const results = await Promise.all(queries);
-    for (const result of results) {
-      if (result.error) throw result.error;
-      const row = result.data as { reason?: string } | null;
-      if (row) return { revoked: true, reason: row.reason || "revoked" };
+      const subjectRows = (data as Array<{ reason?: string; revoked_at?: string | null }> | null) ?? [];
+      for (const row of subjectRows) {
+        const revokedAt = Date.parse(row.revoked_at ?? "");
+        // Unknown timestamp: reject rather than let a stale token through.
+        if (!Number.isFinite(revokedAt) || payload.issuedAt <= revokedAt) {
+          return { revoked: true, reason: row.reason || "revoked" };
+        }
+      }
     }
+
     return { revoked: false };
   } catch (error) {
     // The scanner must keep working at a door when this lookup is unavailable
