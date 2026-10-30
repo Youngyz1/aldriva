@@ -27,6 +27,7 @@ import {
   dispatchCustomerReservationStatusEmail,
   notifyOwnerReservationCancelled,
 } from "@/lib/reservation-notifications";
+import { RESERVATION_TRANSITION_GRAPH } from "@/lib/reservation-transitions";
 
 export type ReservationStatus =
   | "pending"
@@ -42,16 +43,6 @@ export type DeclineReasonCode =
   | "closed_that_day"
   | "cannot_accommodate_party"
   | "other";
-
-const RESERVATION_TRANSITION_GRAPH: Record<ReservationStatus, ReservationStatus[]> = {
-  pending: ["confirmed", "declined", "cancelled"],
-  confirmed: ["seated", "no_show", "cancelled", "completed"],
-  seated: ["completed"],
-  declined: [],
-  completed: [],
-  no_show: [],
-  cancelled: [],
-};
 
 const DECLINE_REASONS: readonly DeclineReasonCode[] = [
   "fully_booked",
@@ -484,6 +475,7 @@ export interface UpdateReservationStatusInput {
   nextStatus: ReservationStatus;
   ownerNote?: string | null;
   declineReason?: DeclineReasonCode | null;
+  reason?: string | null;
 }
 
 export type UpdateReservationStatusResult =
@@ -556,6 +548,14 @@ export async function updateReservationStatusWithClient(
       customer_phone: string;
     };
 
+    if (row.status !== input.expectedCurrentStatus) {
+      return {
+        success: false,
+        error: "already_updated",
+        message: "This request was already updated by another team member. Refresh to see the latest.",
+      };
+    }
+
     const allowed = RESERVATION_TRANSITION_GRAPH[input.expectedCurrentStatus] || [];
     if (!allowed.includes(input.nextStatus)) {
       return {
@@ -565,13 +565,26 @@ export async function updateReservationStatusWithClient(
       };
     }
 
-    if ((input.nextStatus === "declined" || input.nextStatus === "cancelled") &&
+    let finalReason: string | null = null;
+    if (input.expectedCurrentStatus === "seated" && (input.nextStatus === "cancelled" || input.nextStatus === "no_show")) {
+      const seatedReason = (input.reason || (input.declineReason && DECLINE_REASONS.includes(input.declineReason) ? input.declineReason : "") || "").trim();
+      if (!seatedReason) {
+        return {
+          success: false,
+          error: "missing_decline_reason",
+          message: "A reason is required to cancel or mark a seated reservation as no-show.",
+        };
+      }
+      finalReason = seatedReason.slice(0, 300);
+    } else if ((input.nextStatus === "declined" || input.nextStatus === "cancelled") &&
         (!input.declineReason || !DECLINE_REASONS.includes(input.declineReason))) {
       return {
         success: false,
         error: "missing_decline_reason",
         message: "A reason is required to decline or cancel a request.",
       };
+    } else if (input.declineReason) {
+      finalReason = input.declineReason;
     }
 
     const ownerNote = (input.ownerNote || "").trim().slice(0, 300) || null;
@@ -581,7 +594,7 @@ export async function updateReservationStatusWithClient(
       status: input.nextStatus,
       at: nowIso,
       by_user_id: userId,
-      reason: input.declineReason ?? null,
+      reason: finalReason,
       note: ownerNote,
     };
 
@@ -661,7 +674,7 @@ export async function updateReservationStatusWithClient(
         .update({
           status: input.nextStatus,
           owner_note: ownerNote,
-          decline_reason: input.declineReason ?? null,
+          decline_reason: finalReason ?? (input.declineReason ?? null),
           status_history: [...existingHistory, newEvent],
           updated_at: nowIso,
         })
@@ -826,7 +839,7 @@ export async function cancelReservationByTokenWithClient(
         status: "cancelled",
         status_history: [
           ...existingHistory,
-          { status: "cancelled", at: nowIso, by_user_id: null, note: "Cancelled by guest" },
+          { status: "cancelled", at: nowIso, by_user_id: null, reason: "cancelled_by_guest", note: "Cancelled by guest" },
         ],
         updated_at: nowIso,
       })
@@ -1013,3 +1026,99 @@ export async function saveReservationSettingsWithClient(
     return { success: false, error: "unexpected", message: "An unexpected error occurred." };
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Internal Notes (Staff-only, Migration 205)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface UpdateReservationInternalNoteInput {
+  reservationId: string;
+  organizerId: string;
+  internalNote: string | null;
+}
+
+export type UpdateReservationInternalNoteResult =
+  | { success: true; internalNote: string | null }
+  | {
+      success: false;
+      error: "unauthorized" | "forbidden" | "not_found" | "invalid_input" | "db_error";
+      message?: string;
+    };
+
+/**
+ * Staff-only operational note editor (Phase 7 Stage C2).
+ * Strictly gated to tenant manage roles (owner, admin, manager).
+ * Note is stored directly in reservations.internal_note; NEVER recorded in
+ * status_history and NEVER selected or returned to guest-facing surfaces.
+ */
+export async function updateReservationInternalNote(
+  input: UpdateReservationInternalNoteInput
+): Promise<UpdateReservationInternalNoteResult> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return { success: false, error: "unauthorized", message: "You must be signed in." };
+  }
+  const access = await checkTenantAccess(user.id, input.organizerId, ["owner", "admin", "manager"]);
+  if (!access.hasAccess) {
+    return {
+      success: false,
+      error: "forbidden",
+      message: "Only owners, admins, and managers can update internal notes.",
+    };
+  }
+  const admin = createSupabaseAdmin();
+  return updateReservationInternalNoteWithClient(input, admin);
+}
+
+export async function updateReservationInternalNoteWithClient(
+  input: UpdateReservationInternalNoteInput,
+  admin: OrderSubmitClient
+): Promise<UpdateReservationInternalNoteResult> {
+  try {
+    if (!input.reservationId || !input.organizerId) {
+      return { success: false, error: "invalid_input", message: "Missing reservation or organizer ID." };
+    }
+    if (typeof input.internalNote === "string" && input.internalNote.length > 1000) {
+      return {
+        success: false,
+        error: "invalid_input",
+        message: "Internal note cannot exceed 1000 characters.",
+      };
+    }
+
+    const cleanNote = typeof input.internalNote === "string" ? input.internalNote.trim() || null : null;
+    const nowIso = new Date().toISOString();
+
+    const { data: updated, error: updateErr } = await admin
+      .from("reservations")
+      .update({
+        internal_note: cleanNote,
+        updated_at: nowIso,
+      })
+      .eq("id", input.reservationId)
+      .eq("organizer_id", input.organizerId)
+      .select("id, internal_note")
+      .maybeSingle();
+
+    if (updateErr) {
+      return { success: false, error: "db_error", message: "Failed to update internal note." };
+    }
+    if (!updated) {
+      return { success: false, error: "not_found", message: "Reservation not found." };
+    }
+
+    try {
+      revalidatePath(`/dashboard/org/${input.organizerId}/reservations`);
+    } catch {
+      // Non-fatal outside Next.js request context.
+    }
+
+    return {
+      success: true,
+      internalNote: (updated as { internal_note?: string | null }).internal_note ?? null,
+    };
+  } catch {
+    return { success: false, error: "db_error", message: "Failed to update internal note." };
+  }
+}
+

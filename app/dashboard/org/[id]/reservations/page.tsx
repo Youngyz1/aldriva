@@ -58,7 +58,7 @@ export default async function ReservationsPage({
   const { data: rows, error: rowsError } = await admin
     .from("reservations")
     .select(
-      "id, reservation_number, customer_name, customer_phone, customer_email, party_size, starts_at, duration_minutes, ends_at, status, payment_status, deposit_amount, deposit_currency, customer_note, owner_note, decline_reason, status_history, created_at"
+      "id, reservation_number, customer_name, customer_phone, customer_email, party_size, starts_at, duration_minutes, ends_at, status, payment_status, deposit_amount, deposit_currency, customer_note, owner_note, internal_note, decline_reason, status_history, created_at"
     )
     .eq("organizer_id", organizerId)
     .order("created_at", { ascending: false })

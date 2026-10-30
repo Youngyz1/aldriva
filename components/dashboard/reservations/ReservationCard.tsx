@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import {
   updateReservationStatus,
+  updateReservationInternalNote,
   type ReservationStatus,
   type DeclineReasonCode,
 } from "@/lib/actions/reservations";
@@ -26,6 +27,7 @@ export interface DashboardReservationRow {
   status: ReservationStatus | string;
   customer_note: string | null;
   owner_note: string | null;
+  internal_note?: string | null;
   decline_reason: string | null;
   status_history: unknown;
   created_at: string;
@@ -75,6 +77,7 @@ const DECLINE_LABEL_KEY: Record<DeclineReasonCode, string> = {
 
 export function ReservationCard({ reservation, organizerId, canManage, siteTimezone, onRefresh }: ReservationCardProps) {
   const t = useTranslations("Reservations");
+  const tCommon = useTranslations("Common");
   const tDynamic = t as unknown as (key: string) => string;
   const locale = useLocale();
   const [isExpanded, setIsExpanded] = useState(false);
@@ -84,9 +87,15 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
 
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [showDeclineDialog, setShowDeclineDialog] = useState(false);
+  const [actionTargetStatus, setActionTargetStatus] = useState<ReservationStatus>("declined");
   const [declineReason, setDeclineReason] = useState<DeclineReasonCode>("fully_booked");
   const [dialogNote, setDialogNote] = useState("");
   const [phoneCopied, setPhoneCopied] = useState(false);
+
+  const [internalNoteText, setInternalNoteText] = useState(reservation.internal_note ?? "");
+  const [isSavingInternalNote, setIsSavingInternalNote] = useState(false);
+  const [internalNoteSaved, setInternalNoteSaved] = useState(false);
+  const [internalNoteError, setInternalNoteError] = useState<string | null>(null);
 
   const statusLabel = tDynamic(STATUS_LABEL_KEY[reservation.status] ?? "pending");
   const badgeCls = STATUS_VARIANTS[reservation.status] ?? "bg-zinc-100 text-zinc-500 border-zinc-200";
@@ -113,11 +122,54 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
     }
   };
 
+  const handleSaveInternalNote = async () => {
+    setIsSavingInternalNote(true);
+    setInternalNoteError(null);
+    setInternalNoteSaved(false);
+    try {
+      const res = await updateReservationInternalNote({
+        reservationId: reservation.id,
+        organizerId,
+        internalNote: internalNoteText.trim() ? internalNoteText.trim() : null,
+      });
+      if (!res.success) {
+        setInternalNoteError(res.message || "Failed to save note");
+      } else {
+        setInternalNoteSaved(true);
+        onRefresh?.();
+      }
+    } catch {
+      setInternalNoteError("Failed to save note");
+    } finally {
+      setIsSavingInternalNote(false);
+    }
+  };
+
+  const formatActorLabel = (hist: {
+    status?: string;
+    by_user_id?: string | null;
+    reason?: string | null;
+    note?: string | null;
+  }) => {
+    if (hist.by_user_id) {
+      return t("actorOwnerTeam");
+    }
+    if (
+      hist.status === "pending" ||
+      hist.reason === "cancelled_by_guest" ||
+      hist.note === "Cancelled by guest"
+    ) {
+      return t("actorGuest");
+    }
+    return t("actorSystem");
+  };
+
   const runUpdate = async (args: {
     expectedCurrentStatus: ReservationStatus;
     nextStatus: ReservationStatus;
     ownerNote?: string | null;
     declineReason?: DeclineReasonCode | null;
+    reason?: string | null;
   }) => {
     setIsSubmitting(true);
     setActionError(null);
@@ -234,6 +286,7 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
                     type="button"
                     disabled={isSubmitting}
                     onClick={() => {
+                      setActionTargetStatus("declined");
                       setDeclineReason("fully_booked");
                       setDialogNote("");
                       setShowDeclineDialog(true);
@@ -273,6 +326,7 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
                   <button
                     type="button"
                     onClick={() => {
+                      setActionTargetStatus("cancelled");
                       setDeclineReason("other");
                       setDialogNote("");
                       setShowDeclineDialog(true);
@@ -284,14 +338,50 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
                 </>
               )}
               {status === "seated" && (
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => runUpdate({ expectedCurrentStatus: "seated", nextStatus: "completed" })}
-                  className="min-h-[44px] flex-1 sm:flex-initial rounded-xl bg-zinc-900 px-4 py-2 text-xs font-bold text-white hover:bg-zinc-800 transition active:scale-95 disabled:opacity-50"
-                >
-                  {t("markCompleted")}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => runUpdate({ expectedCurrentStatus: "seated", nextStatus: "completed" })}
+                    className="min-h-[44px] flex-1 sm:flex-initial rounded-xl bg-zinc-900 px-4 py-2 text-xs font-bold text-white hover:bg-zinc-800 transition active:scale-95 disabled:opacity-50"
+                  >
+                    {t("markCompleted")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => runUpdate({ expectedCurrentStatus: "seated", nextStatus: "confirmed" })}
+                    className="min-h-[44px] rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-50 transition active:scale-95 disabled:opacity-50"
+                  >
+                    {t("undoSeated")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setActionTargetStatus("no_show");
+                      setDeclineReason("other");
+                      setDialogNote("");
+                      setShowDeclineDialog(true);
+                    }}
+                    className="min-h-[44px] rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-50 transition active:scale-95 disabled:opacity-50"
+                  >
+                    {t("markNoShow")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setActionTargetStatus("cancelled");
+                      setDeclineReason("other");
+                      setDialogNote("");
+                      setShowDeclineDialog(true);
+                    }}
+                    className="min-h-[44px] rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50 transition active:scale-95 disabled:opacity-50"
+                  >
+                    {t("cancelReservation")}
+                  </button>
+                </>
               )}
             </div>
           )}
@@ -351,6 +441,19 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
               {reservation.owner_note && (
                 <p className="text-xs text-zinc-600 italic pt-1">&ldquo;{reservation.owner_note}&rdquo;</p>
               )}
+              {reservation.payment_status && reservation.payment_status !== "unpaid" && (
+                <div className="pt-1 flex items-center gap-1.5">
+                  <span className="text-xs text-zinc-500 font-medium">{t("status")}:</span>
+                  <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 capitalize">
+                    {reservation.payment_status.replace(/_/g, " ")}
+                  </span>
+                  {reservation.deposit_amount ? (
+                    <span className="text-xs text-zinc-600">
+                      ({reservation.deposit_amount} {reservation.deposit_currency || ""})
+                    </span>
+                  ) : null}
+                </div>
+              )}
             </div>
           </div>
 
@@ -361,14 +464,56 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
             </div>
           )}
 
+          {canManage && (
+            <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                  {t("internalNote")}
+                </span>
+                {internalNoteSaved && (
+                  <span className="text-[11px] font-semibold text-emerald-600">
+                    {tCommon("saved") ?? "Saved"}
+                  </span>
+                )}
+              </div>
+              <textarea
+                value={internalNoteText}
+                maxLength={1000}
+                onChange={(e) => {
+                  setInternalNoteText(e.target.value);
+                  setInternalNoteSaved(false);
+                }}
+                placeholder={t("internalNotePlaceholder")}
+                className="w-full min-h-[70px] rounded-lg border border-zinc-200 p-2.5 text-xs text-zinc-800"
+              />
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-[10px] text-zinc-400">
+                  {internalNoteText.length}/1000
+                </span>
+                <button
+                  type="button"
+                  disabled={isSavingInternalNote || internalNoteText === (reservation.internal_note ?? "")}
+                  onClick={handleSaveInternalNote}
+                  className="min-h-[36px] rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-zinc-800 transition active:scale-95 disabled:opacity-40"
+                >
+                  {isSavingInternalNote ? "…" : (tCommon("save") ?? "Save")}
+                </button>
+              </div>
+              {internalNoteError && (
+                <p className="text-xs text-red-600 font-medium">{internalNoteError}</p>
+              )}
+            </div>
+          )}
+
           {Array.isArray(reservation.status_history) && (reservation.status_history as unknown[]).length > 0 && (
             <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">History</h4>
               <ul className="space-y-2 text-xs">
-                {(reservation.status_history as Array<{ status?: string; at?: string; reason?: string | null; note?: string | null }>).map((hist, idx) => (
+                {(reservation.status_history as Array<{ status?: string; at?: string; by_user_id?: string | null; reason?: string | null; note?: string | null }>).map((hist, idx) => (
                   <li key={idx} className="flex items-start justify-between gap-2 text-zinc-600 border-b border-zinc-50 pb-1.5 last:border-none">
                     <div>
                       <span className="font-semibold text-zinc-800 capitalize">{hist.status}</span>
+                      <span className="text-[11px] text-zinc-400 font-medium ml-1">· {formatActorLabel(hist)}</span>
                       {hist.reason && <span className="ml-1 text-zinc-500">({hist.reason})</span>}
                       {hist.note && <span className="ml-1 text-zinc-500">— {hist.note}</span>}
                     </div>
@@ -390,7 +535,7 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
           <div className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl space-y-4">
             <h3 className="text-base font-bold text-zinc-900">{t("confirmTitle")}</h3>
             <div className="space-y-1">
-              <label className="text-xs text-zinc-500 font-medium">{t("ownerNote")}</label>
+              <label className="text-xs text-zinc-500 font-medium">{t("confirmGuestMessage")}</label>
               <textarea
                 value={dialogNote}
                 maxLength={300}
@@ -424,7 +569,11 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl space-y-4">
             <h3 className="text-base font-bold text-zinc-900">
-              {status === "confirmed" ? t("cancelTitle") : t("declineTitle")}
+              {actionTargetStatus === "no_show"
+                ? t("markNoShow")
+                : actionTargetStatus === "cancelled"
+                  ? t("cancelTitle")
+                  : t("declineTitle")}
             </h3>
             <div className="space-y-1">
               <label className="text-xs text-zinc-500 font-medium">{t("declineReasonLabel")}</label>
@@ -460,15 +609,33 @@ export function ReservationCard({ reservation, organizerId, canManage, siteTimez
               </button>
               <button
                 type="button"
-                disabled={isSubmitting}
-                onClick={() =>
-                  status === "confirmed"
-                    ? runUpdate({ expectedCurrentStatus: "confirmed", nextStatus: "cancelled", ownerNote: dialogNote.trim() || null, declineReason })
-                    : runUpdate({ expectedCurrentStatus: "pending", nextStatus: "declined", ownerNote: dialogNote.trim() || null, declineReason })
+                disabled={
+                  isSubmitting ||
+                  (status === "seated" &&
+                    (actionTargetStatus === "cancelled" || actionTargetStatus === "no_show") &&
+                    !dialogNote.trim() &&
+                    !declineReason)
                 }
+                onClick={() => {
+                  const effectiveReason = dialogNote.trim() || (declineReason ? String(declineReason) : null);
+                  runUpdate({
+                    expectedCurrentStatus: status,
+                    nextStatus: actionTargetStatus,
+                    ownerNote:
+                      actionTargetStatus === "cancelled" || actionTargetStatus === "declined"
+                        ? dialogNote.trim() || null
+                        : null,
+                    declineReason: actionTargetStatus === "declined" ? declineReason : null,
+                    reason: effectiveReason,
+                  });
+                }}
                 className="min-h-[44px] flex-1 rounded-xl bg-red-600 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
               >
-                {status === "confirmed" ? t("cancelReservation") : t("decline")}
+                {actionTargetStatus === "no_show"
+                  ? t("markNoShow")
+                  : actionTargetStatus === "cancelled"
+                    ? t("cancelReservation")
+                    : t("decline")}
               </button>
             </div>
           </div>
