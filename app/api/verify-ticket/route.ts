@@ -319,11 +319,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No code provided." }, { status: 400 });
     }
 
+    // Resolve the caller once, before any rejection branch: rejected scans need
+    // an attributable identity to be recorded, and the check-in branch reuses it.
+    const actorUserId = await getCurrentUserId(req);
+
     // Round 4: never route a photo-upload code into the check-in RPC.
     if (isMemoryQrScan(code)) {
       logRejection({
         eventId,
         reason: "unsupported_code",
+        userId: actorUserId,
         ticketInstanceId: null,
         entrance: typeof entrance === "string" ? entrance : null,
         requestId,
@@ -340,6 +345,7 @@ export async function POST(req: NextRequest) {
       logRejection({
         eventId,
         reason: "ticket_not_found",
+        userId: actorUserId,
         ticketInstanceId: null,
         entrance: typeof entrance === "string" ? entrance : null,
         requestId,
@@ -351,6 +357,7 @@ export async function POST(req: NextRequest) {
       logRejection({
         eventId,
         reason: "wrong_event",
+        userId: actorUserId,
         ticketInstanceId: ticketData.instanceId,
         entrance: typeof entrance === "string" ? entrance : null,
         requestId,
@@ -368,7 +375,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "checkin") {
-      const userId = await getCurrentUserId(req);
+      const userId = actorUserId;
 
       if (!userId) {
         return NextResponse.json(
