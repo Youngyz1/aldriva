@@ -1,4 +1,4 @@
--- Migration 207: scanner Phase 0 hardening.
+-- Migration 208: scanner Phase 0 hardening.
 --   * entrance_label columns so a free-text gate name can never be written into
 --     a uuid entrance_id column (the insert must not fail because of a label).
 --   * scanner_token_revocations, the service-role-only revocation list for

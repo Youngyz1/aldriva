@@ -5,7 +5,7 @@
  * stores `entrance_id` as a uuid. A free-text label must never be written into
  * that column: the insert would fail and the check-in would be lost. These
  * helpers split a raw value into a valid uuid and/or a display label so callers
- * can write each into its own column (label requires migration 207).
+ * can write each into its own column (label requires migration 208).
  */
 
 const UUID_RE =
@@ -37,7 +37,7 @@ export function normalizeEntrance(value: unknown): NormalizedEntrance {
 /**
  * PostgREST surfaces a missing column as 42703 / PGRST204 depending on path.
  * Used to retry a write without the optional `entrance_label` column before
- * migration 207 has been applied.
+ * migration 208 has been applied.
  */
 export function isMissingEntranceLabelError(error: {
   code?: string | null;

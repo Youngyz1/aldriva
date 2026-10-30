@@ -210,7 +210,7 @@ export async function POST(
 
         if (!updateErr && updated) {
           // A free-text gate name must never reach the uuid entrance_id column:
-          // the label goes to entrance_label (migration 207) and the uuid stays.
+          // the label goes to entrance_label (migration 208) and the uuid stays.
           const entrance = normalizeEntrance(scan.entrance_id);
 
           // Successfully claimed check-in
@@ -239,7 +239,7 @@ export async function POST(
             insertErr = retry.error;
           }
 
-          // Entrance label column arrives with migration 207; the check-in itself
+          // Entrance label column arrives with migration 208; the check-in itself
           // must still land before that migration is applied.
           if (insertErr && isMissingEntranceLabelError(insertErr)) {
             delete checkinPayload.entrance_label;

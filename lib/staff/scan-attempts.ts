@@ -47,7 +47,7 @@ export async function recordRejectedTicketScan(
   requestId: string,
 ): Promise<boolean> {
   // The scanner sends whatever gate name staff selected; only a real uuid may
-  // reach entrance_id, and a label is kept in entrance_label (migration 207).
+  // reach entrance_id, and a label is kept in entrance_label (migration 208).
   const entrance = normalizeEntrance(attempt.entranceId);
   const payload = {
     event_id: attempt.eventId,
@@ -66,7 +66,7 @@ export async function recordRejectedTicketScan(
 
   let { error } = await admin.from("event_ticket_scan_attempts").insert(payload);
 
-  // Deploy-order safety: before migration 207 is applied the label column does
+  // Deploy-order safety: before migration 208 is applied the label column does
   // not exist, and the attempt must still be recorded.
   if (error && isMissingEntranceLabelError(error)) {
     delete (payload as { entrance_label?: string | null }).entrance_label;

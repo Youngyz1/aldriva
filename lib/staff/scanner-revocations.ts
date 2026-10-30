@@ -72,7 +72,7 @@ export async function isScannerTokenRevoked(
     return { revoked: false };
   } catch (error) {
     // The scanner must keep working at a door when this lookup is unavailable
-    // (or when migration 207 has not been applied yet). Log and fail open; the
+    // (or when migration 208 has not been applied yet). Log and fail open; the
     // 8-hour expiry still bounds the exposure.
     const code =
       error && typeof error === "object" && "code" in error
