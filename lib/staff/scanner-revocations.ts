@@ -27,9 +27,10 @@ export type RevocationCheck =
 
 export async function isScannerTokenRevoked(
   admin: RevocationClient,
-  payload: Pick<ScannerTokenPayload, "eventId" | "jti" | "userId" | "staffMemberId" | "issuedAt">,
+  payload: { eventId: string; jti?: string; userId?: string; staffMemberId?: string; issuedAt?: number; iat?: number },
   requestId: string,
 ): Promise<RevocationCheck> {
+  const issuedAtMs = typeof payload.issuedAt === "number" ? payload.issuedAt : (typeof payload.iat === "number" ? payload.iat * 1000 : 0);
   const subjectFilters: string[] = [];
   if (payload.staffMemberId) subjectFilters.push(`staff_member_id.eq.${payload.staffMemberId}`);
   if (payload.userId) subjectFilters.push(`user_id.eq.${payload.userId}`);
@@ -63,7 +64,7 @@ export async function isScannerTokenRevoked(
       for (const row of subjectRows) {
         const revokedAt = Date.parse(row.revoked_at ?? "");
         // Unknown timestamp: reject rather than let a stale token through.
-        if (!Number.isFinite(revokedAt) || payload.issuedAt <= revokedAt) {
+        if (!Number.isFinite(revokedAt) || issuedAtMs <= revokedAt) {
           return { revoked: true, reason: row.reason || "revoked" };
         }
       }

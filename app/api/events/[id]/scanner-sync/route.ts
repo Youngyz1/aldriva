@@ -46,7 +46,13 @@ export async function POST(
       if (verified.valid && verified.payload) {
         // Revocation, not replay blocking: a removed team member's live token
         // stops working here, while a legitimate token stays reusable.
-        const revocation = await isScannerTokenRevoked(admin, verified.payload, requestId);
+        const revocation = await isScannerTokenRevoked(admin, {
+          eventId: verified.principal.eventId,
+          jti: verified.principal.jti,
+          userId: verified.principal.userId ?? undefined,
+          staffMemberId: verified.principal.staffMemberId,
+          issuedAt: verified.principal.iat,
+        }, requestId);
         if (revocation.revoked) {
           return NextResponse.json(
             {
@@ -56,12 +62,16 @@ export async function POST(
             { status: 401, headers: { "Cache-Control": "no-store, private" } }
           );
         }
-        delegatingUserId = verified.payload.userId ?? null;
+        if (!verified.principal.codeType.includes("ticket") || !verified.principal.actions.includes("check_in")) {
+          return NextResponse.json(
+            { error: "Scanner capability denied.", code: "scanner_capability_denied" },
+            { status: 403, headers: { "Cache-Control": "no-store, private" } }
+          );
+        }
         isAuthorized = true;
+        delegatingUserId = verified.principal.userId ?? verified.principal.staffMemberId ?? null;
       }
     }
-
-    // 2. Fallback to Supabase server session auth
     if (!isAuthorized) {
       const supabase = await createSupabaseServer();
       const { data: serverAuth } = await supabase.auth.getUser();
@@ -73,7 +83,7 @@ export async function POST(
           ["event_manager", "ticket_scanner"]
         );
         if (canManage) {
-          isAuthorized = true;
+        isAuthorized = true;
           delegatingUserId = serverAuth.user.id;
         }
       }

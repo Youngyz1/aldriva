@@ -3,8 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { hasEventOrOrganizerAccess } from "@/lib/event-auth";
-import { verifyScannerToken } from "@/lib/offline-scanner-token";
-import { isScannerTokenRevoked } from "@/lib/staff/scanner-revocations";
+import { resolveScannerPrincipal } from "@/lib/scanner/resolve-principal";
 
 export interface OfflineTicketRecord {
   instance_id: string;
@@ -31,52 +30,19 @@ export async function GET(
     const { id: eventId } = await params;
     const admin = createSupabaseAdmin();
 
-    let userId: string | null = null;
-    const authHeader = req.headers.get("authorization");
-
-    // 1. Try Bearer token (first as Supabase Auth token, then as signed scanner-token)
-    if (authHeader && authHeader.startsWith("Bearer ")) {
-      const token = authHeader.substring(7).trim();
-      const { data: authData } = await admin.auth.getUser(token);
-      if (authData?.user) {
-        userId = authData.user.id;
-      } else {
-        const verifiedScannerToken = verifyScannerToken(token, eventId);
-        if (verifiedScannerToken.valid && verifiedScannerToken.payload && verifiedScannerToken.payload.eventId === eventId) {
-          const revocation = await isScannerTokenRevoked(admin, verifiedScannerToken.payload, requestId);
-          if (revocation.revoked) {
-            return NextResponse.json(
-              {
-                error: "Scanner access was revoked. Ask the organizer for a new invitation.",
-                code: "scanner_token_revoked",
-              },
-              { status: 401, headers: { "Cache-Control": "no-store, private" } }
-            );
-          }
-          userId = verifiedScannerToken.payload.userId ?? null;
-        }
-      }
-    }
-
-    // 2. Fall back to cookie session
-    if (!userId) {
-      const supabase = await createSupabaseServer();
-      const { data: serverAuth } = await supabase.auth.getUser();
-      userId = serverAuth?.user?.id ?? null;
-    }
-
-    if (!userId) {
-      return NextResponse.json({ error: "Not signed in." }, { status: 401 });
-    }
-
-    // 3. Check access
-    const canScan = await hasEventOrOrganizerAccess(userId, eventId, ["event_manager", "ticket_scanner"]);
-    if (!canScan) {
+    const resolved = await resolveScannerPrincipal(req, { eventId, requires: { codeType: "ticket", action: "check_in" } });
+    if (!resolved.ok) {
+      const msg = resolved.code === "scanner_token_revoked"
+        ? "Scanner access was revoked. Ask the organizer for a new invitation."
+        : resolved.code === "not_signed_in" ? "Not signed in." : "Permission denied.";
       return NextResponse.json(
-        { error: "You do not have permission to download ticket dataset for this event." },
-        { status: 403 }
+        resolved.code === "scanner_token_revoked"
+          ? { error: msg, code: "scanner_token_revoked" }
+          : { error: msg },
+        { status: resolved.status, headers: { "Cache-Control": "no-store, private" } }
       );
     }
+    const userId = resolved.principal.userId ?? resolved.principal.staffMemberId ?? null;
 
     // Check if user has event_manager or higher access (for PII / email suppression)
     const hasManagerAccess = await hasEventOrOrganizerAccess(userId, eventId, ["event_manager"]);
