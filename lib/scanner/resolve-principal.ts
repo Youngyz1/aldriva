@@ -6,12 +6,20 @@ import {
   EVENT_SCAN_ENTITY_ROLES,
 } from "@/lib/event-auth";
 import type { EventTeamRole } from "@/lib/event-auth";
+import type { EntityRole } from "@/lib/entity-auth";
 import { verifyScannerToken } from "@/lib/offline-scanner-token";
 import type { CodeType, ScanAction } from "@/lib/offline-scanner-token";
 import { isScannerTokenRevoked } from "@/lib/staff/scanner-revocations";
 import { validateEventStaffSession, eventStaffSessionCookieName } from "@/lib/staff/guest-session";
 
 const EVENT_ID_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Narrower than the DOM Request type: lets a caller (scanner-sync) pass a
+// lightweight wrapper that layers a body-supplied token onto the same
+// header-reading interface, without needing a real Request object.
+export interface ScannerRequestLike {
+  headers: { get(name: string): string | null };
+}
 
 export interface ResolvedScannerPrincipal {
   version: 1 | 2;
@@ -52,7 +60,8 @@ async function authorize(
   principal: ResolvedScannerPrincipal,
   requires: { codeType: CodeType; action: ScanAction },
   requestId: string,
-  recheckMembership = true
+  recheckMembership = true,
+  entityRoles: EntityRole[] = EVENT_SCAN_ENTITY_ROLES
 ): Promise<ResolveResult> {
   // A staff-member-identified principal (guest cookie session, or a scanner
   // token minted for a staff member) is authorised by the role already
@@ -68,7 +77,7 @@ async function authorize(
           principal.userId,
           principal.eventId,
           EVENT_TEAM_ROLES_SCANNER,
-          EVENT_SCAN_ENTITY_ROLES
+          entityRoles
         )
       : true;
   } else {
@@ -88,7 +97,7 @@ async function authorize(
 }
 
 export async function resolveScannerPrincipal(
-  req: Request,
+  req: ScannerRequestLike,
   opts: {
     eventId: string;
     requires: { codeType: CodeType; action: ScanAction };
@@ -99,6 +108,9 @@ export async function resolveScannerPrincipal(
     // caller that wants scanner-sync's Phase 0 token-path behaviour instead
     // (trust a valid, non-revoked token's embedded role, no DB re-check).
     recheckMembership?: boolean;
+    // Entity-wide roles accepted alongside an event_team_members role.
+    // Defaults to EVENT_SCAN_ENTITY_ROLES (owner/admin/manager - no editor).
+    entityRoles?: EntityRole[];
   }
 ): Promise<ResolveResult> {
   const { eventId, requires, requestId } = opts;
@@ -142,7 +154,8 @@ export async function resolveScannerPrincipal(
           },
           requires,
           requestId,
-          opts.recheckMembership
+          opts.recheckMembership,
+          opts.entityRoles
         );
       }
       // Malformed/tampered/expired/wrong-event: matches Phase 0 (496e1ccf8)
@@ -165,7 +178,9 @@ export async function resolveScannerPrincipal(
             entranceId: null,
           },
           requires,
-          requestId
+          requestId,
+          true,
+          opts.entityRoles
         );
       }
       // Bearer header present but neither a scanner token nor a valid
@@ -190,7 +205,9 @@ export async function resolveScannerPrincipal(
         entranceId: null,
       },
       requires,
-      requestId
+      requestId,
+      true,
+      opts.entityRoles
     );
   }
 
