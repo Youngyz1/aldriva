@@ -278,7 +278,6 @@ export async function POST(
           .maybeSingle();
 
         const existingTime =
-          (existingCheckin as any)?.offline_scanned_at ||
           existingCheckin?.checked_in_at ||
           ticketInstance.checked_in_at ||
           new Date().toISOString();
