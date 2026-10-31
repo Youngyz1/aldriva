@@ -590,3 +590,16 @@ Scaling note: each Cook Performance panel fetches on mount (N calls for N kitche
   - Treat a payment-status change as a dispatch event so an already accepted/preparing/ready delivery can become eligible without another status transition.
   - Apply migration 202 before 203 when staging still has the older completion fanout. Do not backfill order/courier data.
   - Keep online currency support explicit. Stripe storefront order payment is USD-only; FCFA `pay_online_first` orders remain unavailable until that path supports XOF/XAF.
+
+## DEC-0062 — Scanner token v2 capability list and business scanning reuse
+
+Context: Event scanner tokens were single-purpose (ticket check-in only). Business scanning (orders, reservations) needs the same offline authorization model but with different capabilities.
+
+Decisions:
+1. Capability-list token envelope: v2 adds code_type and actions arrays, scoped to event/tenant/business/branch, with a capability check at resolution time.
+2. branch_id carried on orders and reservations (enforced later).
+3. Reuse business_workers with scanner roles rather than a new workforce table.
+
+Consequences: v1 tokens remain valid and normalize to ticket/check_in. Minting gated by SCANNER_TOKEN_V2_MINT. Phase 0 done on staging; Phase 1 this commit set. Typed code prefixes and the code registry arrive in Phase 2.
+
+Open items: typed code prefixes and code registry (Phase 2).
