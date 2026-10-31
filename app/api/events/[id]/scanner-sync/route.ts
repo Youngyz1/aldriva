@@ -2,7 +2,13 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { resolveScannerPrincipal, type ScannerRequestLike } from "@/lib/scanner/resolve-principal";
-import { isMissingEntranceLabelError, normalizeEntrance } from "@/lib/staff/entrance";
+import { isMissingEntranceLabelError, isUuid, normalizeEntrance } from "@/lib/staff/entrance";
+
+// A scan outside this window is always rejected: offline queues can lag, but
+// a timestamp this far off is a clock problem or a malformed payload, not a
+// legitimate late sync.
+const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+const MAX_SCAN_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 interface PendingScanItem {
   scan_id: string;
@@ -101,7 +107,13 @@ export async function POST(
 
     const results: Array<{
       scan_id: string;
-      status: "synced" | "conflict" | "failed";
+      // "invalid" is a terminal rejection (malformed payload: no amount of
+      // retrying will ever make it succeed) distinct from "failed" (a
+      // transient write failure the device should keep retrying). An older
+      // client that has never seen "invalid" falls into its generic
+      // else-branch and treats it as "failed" (still retryable, same as
+      // today) - see lib/offline-scanner-db.ts's syncOfflineScans.
+      status: "synced" | "conflict" | "failed" | "invalid";
       action?: string;
       reason?: string;
       error?: string;
@@ -112,6 +124,32 @@ export async function POST(
     let countFailed = 0;
 
     for (const scan of sortedScans) {
+      // 0. Validate before any write. A malformed scan can never succeed on
+      // retry, so it is rejected as "invalid" (terminal), not "failed"
+      // (retryable) - and rejected before the idempotency lookup below,
+      // which itself depends on offline_scan_id being a well-formed uuid.
+      if (!isUuid(scan.scan_id)) {
+        results.push({ scan_id: scan.scan_id, status: "invalid", error: "INVALID_SCAN" });
+        countFailed++;
+        continue;
+      }
+      if (scan.ticket_instance_id && !isUuid(scan.ticket_instance_id)) {
+        results.push({ scan_id: scan.scan_id, status: "invalid", error: "INVALID_SCAN" });
+        countFailed++;
+        continue;
+      }
+      const scannedAtMs = new Date(scan.scanned_at).getTime();
+      const now = Date.now();
+      if (
+        !Number.isFinite(scannedAtMs) ||
+        scannedAtMs > now + MAX_FUTURE_SKEW_MS ||
+        scannedAtMs < now - MAX_SCAN_AGE_MS
+      ) {
+        results.push({ scan_id: scan.scan_id, status: "invalid", error: "INVALID_SCAN" });
+        countFailed++;
+        continue;
+      }
+
       // 1. Idempotency Check: if this offline_scan_id already exists in ticket_checkins
       const { data: existingCheckinByScanId } = await admin
         .from("ticket_checkins")

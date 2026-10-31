@@ -32,7 +32,7 @@ export interface PendingScanRecord {
   currentUserId?: string | null;
   entranceId?: string | null;
   deviceId?: string | null;
-  syncStatus: "pending" | "syncing" | "synced" | "failed" | "conflict";
+  syncStatus: "pending" | "syncing" | "synced" | "failed" | "conflict" | "invalid";
   syncError?: string | null;
   syncedAt?: string | null;
   conflictReason?: string | null;
@@ -45,7 +45,7 @@ export interface SyncResult {
   failed: number;
   results: Array<{
     scan_id: string;
-    status: "synced" | "conflict" | "failed";
+    status: "synced" | "conflict" | "failed" | "invalid";
     action?: string;
     reason?: string;
     error?: string;
@@ -384,6 +384,14 @@ export async function syncOfflineScans(
           syncedAt: new Date().toISOString(),
           conflictReason: r.reason || "Conflict detected",
           syncError: r.reason || null,
+        });
+      } else if (r.status === "invalid") {
+        // Terminal: this payload can never succeed on retry (malformed
+        // scan_id/ticket_instance_id/scanned_at). Record stays in IndexedDB
+        // for diagnosis, same as every other status, but getPendingScans
+        // excludes "invalid" so the device stops retrying it.
+        await updateScanStatus(r.scan_id, "invalid", {
+          syncError: r.error || "Invalid scan",
         });
       } else {
         await updateScanStatus(r.scan_id, "failed", {

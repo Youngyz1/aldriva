@@ -241,5 +241,6 @@
   "lib/__tests__/business-order-ledger.test.cjs",
   "lib/__tests__/stage-b-reservations-capacity.test.cjs",
   "lib/__tests__/scanner-phase-0.test.cjs",
-  "lib/__tests__/scanner-phase-1.test.cjs"
+  "lib/__tests__/scanner-phase-1.test.cjs",
+  "lib/__tests__/scanner-sync-validation.test.cjs"
 ]
