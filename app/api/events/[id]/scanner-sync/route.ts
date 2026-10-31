@@ -291,6 +291,54 @@ export async function POST(
             countSynced++;
             continue;
           }
+
+          // Half-applied write: the status flip to 'used' committed but the
+          // checkins insert did not, even after both column-fallback
+          // retries above. Never fall through to the conflict path below -
+          // that would misreport this as ALREADY_CHECKED_IN and the device
+          // would stop retrying a scan that was never actually recorded.
+          console.error("[scanner-sync:half-applied]", {
+            requestId,
+            stage: "checkin_insert_failed",
+            ticketInstanceId: updated.id,
+            errorCode: insertErr.code || "UNKNOWN",
+          });
+
+          const [{ data: checkinByInstance }, { data: checkinByScanId }] = await Promise.all([
+            admin.from("ticket_checkins").select("id").eq("ticket_instance_id", updated.id).maybeSingle(),
+            admin.from("ticket_checkins").select("id").eq("offline_scan_id", scan.scan_id).maybeSingle(),
+          ]);
+
+          // Only revert if nothing actually landed for this ticket or this
+          // scan - a concurrent scanner may have legitimately won in the
+          // meantime (e.g. our own insert succeeded on a retry the client
+          // never saw the response for), and that check-in must never be
+          // undone.
+          if (!checkinByInstance && !checkinByScanId) {
+            const { error: revertErr } = await admin
+              .from("ticket_instances")
+              .update({ status: "valid", checked_in_at: null, updated_at: new Date().toISOString() })
+              .eq("id", updated.id)
+              .eq("status", "used");
+
+            if (revertErr) {
+              console.error("[scanner-sync:revert-failed]", {
+                requestId,
+                ticketInstanceId: updated.id,
+                errorCode: revertErr.code || "UNKNOWN",
+              });
+            }
+          }
+
+          // Always "failed" (retryable), never "synced", never "conflict" -
+          // regardless of whether the revert above succeeded.
+          results.push({
+            scan_id: scan.scan_id,
+            status: "failed",
+            error: "CHECKIN_WRITE_FAILED",
+          });
+          countFailed++;
+          continue;
         }
       }
 
