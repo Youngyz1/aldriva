@@ -266,7 +266,7 @@ export function verifyScannerToken(token: string, expectedEventId?: string): Ver
 
     // v2
     if (raw && typeof raw === "object" && (raw.v === 2 || raw.v === 1 || raw.v === undefined)) {
-      if (raw.v === 2) {
+      if (isV2(raw)) {
         const v = validateV2(raw, now);
         if (!v.ok) return { valid: false, payload: null, error: v.error };
         const principal = v.principal;
