@@ -51,7 +51,8 @@ function parseCookieHeader(header: string): Record<string, string> {
 async function authorize(
   principal: ResolvedScannerPrincipal,
   requires: { codeType: CodeType; action: ScanAction },
-  requestId: string
+  requestId: string,
+  recheckMembership = true
 ): Promise<ResolveResult> {
   // A staff-member-identified principal (guest cookie session, or a scanner
   // token minted for a staff member) is authorised by the role already
@@ -59,12 +60,17 @@ async function authorize(
   // a staff member id as if it were a user id.
   let canScan: boolean;
   if (principal.userId) {
-    canScan = await hasEventOrOrganizerAccess(
-      principal.userId,
-      principal.eventId,
-      EVENT_TEAM_ROLES_SCANNER,
-      EVENT_SCAN_ENTITY_ROLES
-    );
+    // recheckMembership=false matches scanner-sync's Phase 0 token path
+    // (496e1ccf8), which trusted a valid, non-revoked token's embedded role
+    // without an extra live DB lookup on every request.
+    canScan = recheckMembership
+      ? await hasEventOrOrganizerAccess(
+          principal.userId,
+          principal.eventId,
+          EVENT_TEAM_ROLES_SCANNER,
+          EVENT_SCAN_ENTITY_ROLES
+        )
+      : true;
   } else {
     canScan = isEventTeamRole(principal.role);
   }
@@ -83,7 +89,17 @@ async function authorize(
 
 export async function resolveScannerPrincipal(
   req: Request,
-  opts: { eventId: string; requires: { codeType: CodeType; action: ScanAction }; requestId: string }
+  opts: {
+    eventId: string;
+    requires: { codeType: CodeType; action: ScanAction };
+    requestId: string;
+    // Whether a scanner-token-derived principal's membership is re-checked
+    // against live DB state on every request. Defaults to true, matching
+    // scanner-dataset's Phase 0 behaviour (496e1ccf8). Pass false for a
+    // caller that wants scanner-sync's Phase 0 token-path behaviour instead
+    // (trust a valid, non-revoked token's embedded role, no DB re-check).
+    recheckMembership?: boolean;
+  }
 ): Promise<ResolveResult> {
   const { eventId, requires, requestId } = opts;
   const admin = createSupabaseAdmin();
@@ -94,62 +110,68 @@ export async function resolveScannerPrincipal(
 
     if (looksLikeScannerToken(token)) {
       const verified = verifyScannerToken(token, eventId);
-      if (!verified.valid) {
-        // Present but invalid/expired/tampered/wrong-event: reject outright.
-        // Must not fall through to cookie or guest auth.
-        return { ok: false, status: 401, code: "not_signed_in" };
+      if (verified.valid) {
+        const p = verified.principal;
+        // Revocation is checked before anything else can authenticate the
+        // request with this token: a revoked token is rejected outright,
+        // with no fall through to cookie or guest auth.
+        const revocation = await isScannerTokenRevoked(
+          admin,
+          {
+            eventId: p.eventId,
+            jti: p.jti,
+            userId: p.userId,
+            staffMemberId: p.staffMemberId,
+            issuedAt: p.iat,
+          },
+          requestId
+        );
+        if (revocation.revoked) {
+          return { ok: false, status: 401, code: "scanner_token_revoked" };
+        }
+        return authorize(
+          {
+            version: p.version,
+            userId: p.userId ?? null,
+            staffMemberId: p.staffMemberId ?? null,
+            eventId: p.eventId,
+            role: p.role,
+            codeType: p.codeType,
+            actions: p.actions,
+            entranceId: p.entranceId ?? null,
+          },
+          requires,
+          requestId,
+          opts.recheckMembership
+        );
       }
-      const p = verified.principal;
-      const revocation = await isScannerTokenRevoked(
-        admin,
-        {
-          eventId: p.eventId,
-          jti: p.jti,
-          userId: p.userId,
-          staffMemberId: p.staffMemberId,
-          issuedAt: p.iat,
-        },
-        requestId
-      );
-      if (revocation.revoked) {
-        return { ok: false, status: 401, code: "scanner_token_revoked" };
+      // Malformed/tampered/expired/wrong-event: matches Phase 0 (496e1ccf8)
+      // exactly - falls through to cookie, then guest, auth below.
+    } else {
+      // Not in scanner-token format: try it as a Supabase Auth token. This is
+      // an account, not a scanner token, so it is always re-checked - same
+      // as a cookie session - regardless of opts.recheckMembership.
+      const { data: authData } = await admin.auth.getUser(token);
+      if (authData?.user) {
+        return authorize(
+          {
+            version: 1,
+            userId: authData.user.id,
+            staffMemberId: null,
+            eventId,
+            role: "signed_in",
+            codeType: ["ticket"],
+            actions: ["check_in"],
+            entranceId: null,
+          },
+          requires,
+          requestId
+        );
       }
-      return authorize(
-        {
-          version: p.version,
-          userId: p.userId ?? null,
-          staffMemberId: p.staffMemberId ?? null,
-          eventId: p.eventId,
-          role: p.role,
-          codeType: p.codeType,
-          actions: p.actions,
-          entranceId: p.entranceId ?? null,
-        },
-        requires,
-        requestId
-      );
+      // Bearer header present but neither a scanner token nor a valid
+      // Supabase Auth token: treated as absent credentials, same as the
+      // cookie fallback below.
     }
-
-    // Not in scanner-token format: only now try it as a Supabase Auth token.
-    const { data: authData } = await admin.auth.getUser(token);
-    if (authData?.user) {
-      return authorize(
-        {
-          version: 1,
-          userId: authData.user.id,
-          staffMemberId: null,
-          eventId,
-          role: "signed_in",
-          codeType: ["ticket"],
-          actions: ["check_in"],
-          entranceId: null,
-        },
-        requires,
-        requestId
-      );
-    }
-    // Bearer header present but neither a scanner token nor a valid Supabase
-    // Auth token: treated as absent credentials, same as cookie fallback below.
   }
 
   // Cookie session (signed-in platform user).
