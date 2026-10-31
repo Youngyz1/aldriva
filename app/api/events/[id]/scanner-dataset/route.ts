@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
-import { hasEventOrOrganizerAccess } from "@/lib/event-auth";
+import { hasEventOrOrganizerAccess, EVENT_SCAN_ENTITY_ROLES } from "@/lib/event-auth";
 import { resolveScannerPrincipal } from "@/lib/scanner/resolve-principal";
 
 export interface OfflineTicketRecord {
@@ -51,7 +51,7 @@ export async function GET(
     // A staff-member/guest principal has no account id to check; it never has
     // manager-level access, so email stays suppressed for it.
     const hasManagerAccess = resolved.principal.userId
-      ? await hasEventOrOrganizerAccess(resolved.principal.userId, eventId, ["event_manager"])
+      ? await hasEventOrOrganizerAccess(resolved.principal.userId, eventId, ["event_manager"], EVENT_SCAN_ENTITY_ROLES)
       : false;
     const suppressEmail = !hasManagerAccess;
 

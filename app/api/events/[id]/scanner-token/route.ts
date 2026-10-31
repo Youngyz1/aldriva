@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
-import { hasEventOrOrganizerAccess, getEventTeamRole } from "@/lib/event-auth";
+import { hasEventOrOrganizerAccess, getEventTeamRole, EVENT_SCAN_ENTITY_ROLES } from "@/lib/event-auth";
 import { signScannerToken, signScannerTokenV2 } from "@/lib/offline-scanner-token";
 
 export async function POST(
@@ -30,7 +30,7 @@ export async function POST(
       return NextResponse.json({ error: "Not signed in." }, { status: 401 });
     }
 
-    const canScan = await hasEventOrOrganizerAccess(user.id, eventId, ["event_manager", "ticket_scanner"]);
+    const canScan = await hasEventOrOrganizerAccess(user.id, eventId, ["event_manager", "ticket_scanner"], EVENT_SCAN_ENTITY_ROLES);
     if (!canScan) {
       return NextResponse.json(
         { error: "You do not have permission to scan tickets for this event." },

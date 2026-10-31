@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
-import { ENTITY_ROLES_CONTENT_WRITE } from "@/lib/entity-auth";
 import { resolveScannerPrincipal, type ScannerRequestLike } from "@/lib/scanner/resolve-principal";
 import { isMissingEntranceLabelError, normalizeEntrance } from "@/lib/staff/entrance";
 
@@ -50,7 +49,6 @@ export async function POST(
       requires: { codeType: "ticket", action: "check_in" },
       requestId,
       recheckMembership: false,
-      entityRoles: ENTITY_ROLES_CONTENT_WRITE,
     });
 
     if (!resolved.ok) {

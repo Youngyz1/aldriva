@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createSupabaseServer } from "@/lib/supabase-server";
-import { hasEventOrOrganizerAccess } from "@/lib/event-auth";
+import { hasEventOrOrganizerAccess, EVENT_SCAN_ENTITY_ROLES, EVENT_TEAM_ROLES_SCANNER } from "@/lib/event-auth";
 import { MEMORY_QR_SCANNER_MESSAGE, isMemoryQrScan } from "@/lib/memories/tokens";
 import {
   recordRejectedTicketScan,
@@ -37,9 +37,11 @@ async function getCurrentUserId(req: NextRequest) {
   return user?.id ?? null;
 }
 
+// Gates check-in authority only. The PII/manager-access decision at line
+// ~290 (hasFullManagerAccess) is a separate, unchanged check.
 async function canManageEvent(userId: string | null, eventId: string | null) {
   if (!userId || !eventId) return false;
-  return await hasEventOrOrganizerAccess(userId, eventId);
+  return await hasEventOrOrganizerAccess(userId, eventId, EVENT_TEAM_ROLES_SCANNER, EVENT_SCAN_ENTITY_ROLES);
 }
 
 type RejectionLog = {
