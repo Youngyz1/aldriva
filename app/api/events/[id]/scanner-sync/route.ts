@@ -1,11 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { createSupabaseServer } from "@/lib/supabase-server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
-import { hasEventOrOrganizerAccess } from "@/lib/event-auth";
-import { verifyScannerToken } from "@/lib/offline-scanner-token";
+import { ENTITY_ROLES_CONTENT_WRITE } from "@/lib/entity-auth";
+import { resolveScannerPrincipal, type ScannerRequestLike } from "@/lib/scanner/resolve-principal";
 import { isMissingEntranceLabelError, normalizeEntrance } from "@/lib/staff/entrance";
-import { isScannerTokenRevoked } from "@/lib/staff/scanner-revocations";
 
 interface PendingScanItem {
   scan_id: string;
@@ -30,71 +28,62 @@ export async function POST(
 
     const body = await req.json().catch(() => ({}));
     const rawScans: PendingScanItem[] = Array.isArray(body.scans) ? body.scans : [];
-    const clientToken = body.token || null;
+    const clientToken = typeof body.token === "string" ? body.token : null;
 
-    let delegatingUserId: string | null = null;
-    let requestUserId: string | null = null;
-    let isAuthorized = false;
-
-    // 1. Authenticate via Bearer header or body.token (8-hour signed scanner token)
+    // The scanner token may arrive as a Bearer header or as body.token; the
+    // resolver only reads headers, so a body-only token is layered onto a
+    // synthetic Authorization header without touching the real request.
     const authHeader = req.headers.get("authorization");
-    const bearerToken = authHeader && authHeader.startsWith("Bearer ") ? authHeader.substring(7).trim() : null;
-    const tokenToVerify = bearerToken || clientToken;
-
-    if (tokenToVerify) {
-      const verified = verifyScannerToken(tokenToVerify, eventId);
-      if (verified.valid && verified.payload) {
-        // Revocation, not replay blocking: a removed team member's live token
-        // stops working here, while a legitimate token stays reusable.
-        const revocation = await isScannerTokenRevoked(admin, {
-          eventId: verified.principal.eventId,
-          jti: verified.principal.jti,
-          userId: verified.principal.userId ?? undefined,
-          staffMemberId: verified.principal.staffMemberId,
-          issuedAt: verified.principal.iat,
-        }, requestId);
-        if (revocation.revoked) {
-          return NextResponse.json(
-            {
-              error: "Scanner access was revoked. Ask the organizer for a new invitation.",
-              code: "scanner_token_revoked",
+    const effectiveReq: ScannerRequestLike =
+      authHeader || !clientToken
+        ? req
+        : {
+            headers: {
+              get(name: string) {
+                return name.toLowerCase() === "authorization" ? `Bearer ${clientToken}` : req.headers.get(name);
+              },
             },
-            { status: 401, headers: { "Cache-Control": "no-store, private" } }
-          );
-        }
-        if (!verified.principal.codeType.includes("ticket") || !verified.principal.actions.includes("check_in")) {
-          return NextResponse.json(
-            { error: "Scanner capability denied.", code: "scanner_capability_denied" },
-            { status: 403, headers: { "Cache-Control": "no-store, private" } }
-          );
-        }
-        isAuthorized = true;
-        delegatingUserId = verified.principal.userId ?? verified.principal.staffMemberId ?? null;
-      }
-    }
-    if (!isAuthorized) {
-      const supabase = await createSupabaseServer();
-      const { data: serverAuth } = await supabase.auth.getUser();
-      if (serverAuth?.user) {
-        requestUserId = serverAuth.user.id;
-        const canManage = await hasEventOrOrganizerAccess(
-          serverAuth.user.id,
-          eventId,
-          ["event_manager", "ticket_scanner"]
-        );
-        if (canManage) {
-        isAuthorized = true;
-          delegatingUserId = serverAuth.user.id;
-        }
-      }
-    }
+          };
 
-    if (!isAuthorized) {
+    const resolved = await resolveScannerPrincipal(effectiveReq, {
+      eventId,
+      requires: { codeType: "ticket", action: "check_in" },
+      requestId,
+      recheckMembership: false,
+      entityRoles: ENTITY_ROLES_CONTENT_WRITE,
+    });
+
+    if (!resolved.ok) {
+      if (resolved.code === "scanner_token_revoked") {
+        return NextResponse.json(
+          {
+            error: "Scanner access was revoked. Ask the organizer for a new invitation.",
+            code: "scanner_token_revoked",
+          },
+          { status: 401, headers: { "Cache-Control": "no-store, private" } }
+        );
+      }
+      if (resolved.code === "scanner_capability_denied") {
+        return NextResponse.json(
+          { error: "Scanner capability denied.", code: "scanner_capability_denied" },
+          { status: 403, headers: { "Cache-Control": "no-store, private" } }
+        );
+      }
+      // not_signed_in and no_permission both fold into sync's original
+      // generic 401, exactly as at 496e1ccf8.
       return NextResponse.json(
         { error: "Unauthorized. Valid scanner token or active session required." },
         { status: 401 }
       );
     }
+
+    // A cookie-session principal carries the synthetic role "signed_in" and
+    // sets both ids, matching 496e1ccf8's cookie fallback; a token-derived
+    // principal only sets delegatingUserId, matching its token path.
+    const requestUserId: string | null =
+      resolved.principal.role === "signed_in" ? resolved.principal.userId : null;
+    const delegatingUserId: string | null =
+      resolved.principal.userId ?? resolved.principal.staffMemberId ?? null;
 
     if (rawScans.length === 0) {
       return NextResponse.json({
