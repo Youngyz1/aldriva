@@ -11,6 +11,7 @@ import { verifyScannerToken } from "@/lib/offline-scanner-token";
 import type { CodeType, ScanAction } from "@/lib/offline-scanner-token";
 import { isScannerTokenRevoked } from "@/lib/staff/scanner-revocations";
 import { validateEventStaffSession, eventStaffSessionCookieName } from "@/lib/staff/guest-session";
+import { isGuestScannerEnabled } from "@/lib/staff/guest-scanner-flag";
 
 const EVENT_ID_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -211,8 +212,11 @@ export async function resolveScannerPrincipal(
     );
   }
 
-  // Guest (account-less) staff session cookie.
-  if (EVENT_ID_UUID_RE.test(eventId)) {
+  // Guest (account-less) staff session cookie. Gated behind the guest
+  // scanner rollout flag: with it off, this branch must not authenticate at
+  // all on scanner-dataset or scanner-sync, matching Phase 0 (496e1ccf8),
+  // where guest auth did not exist on either route.
+  if (isGuestScannerEnabled() && EVENT_ID_UUID_RE.test(eventId)) {
     const cookies = parseCookieHeader(req.headers.get("cookie") || "");
     const sessionToken = cookies[eventStaffSessionCookieName(eventId)];
     if (sessionToken) {
