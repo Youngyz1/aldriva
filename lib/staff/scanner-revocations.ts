@@ -1,7 +1,6 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { ScannerTokenPayload } from "@/lib/offline-scanner-token";
 
 /**
  * Scanner token revocation checks.
