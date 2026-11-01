@@ -610,12 +610,19 @@ export default function ScannerClient({
                 <span>{syncing ? "Syncing..." : `${pendingCount} Queued`}</span>
               </button>
             )}
-            <Link
-              href={`/dashboard/events`}
-              className="flex items-center gap-1.5 shrink-0 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-50"
-            >
-              <ArrowLeft size={14} /> Back to Events
-            </Link>
+            {guestSession ? (
+              <span className="shrink-0 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-xs font-bold text-zinc-700">
+                {staffName || translate("eventStaff")}
+                {staffRole ? ` · ${staffRole === "event_manager" ? translate("staffPermissionManager") : translate("staffPermissionScanner")}` : ""}
+              </span>
+            ) : (
+              <Link
+                href={`/dashboard/events`}
+                className="flex items-center gap-1.5 shrink-0 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-50"
+              >
+                <ArrowLeft size={14} /> Back to Events
+              </Link>
+            )}
           </div>
         }
       />

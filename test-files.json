@@ -258,5 +258,7 @@
   "lib/__tests__/team-invite-accountless-default.test.cjs",
   "lib/__tests__/invitation-delivery-cancel.test.cjs",
   "lib/__tests__/team-invite-reissue-actions.test.cjs",
-  "lib/__tests__/migration-211-reissue-invitation.test.cjs"
+  "lib/__tests__/migration-211-reissue-invitation.test.cjs",
+  "lib/__tests__/chrome-gate-guest-scanner-path.test.cjs",
+  "lib/__tests__/chrome-gate-wiring.test.cjs"
 ]
