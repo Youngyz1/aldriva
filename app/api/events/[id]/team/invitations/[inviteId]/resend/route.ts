@@ -45,16 +45,26 @@ export async function POST(
 
     const admin = createSupabaseAdmin();
 
-    // Fetch existing pending invitation
+    // Fetch existing invitation
     const { data: invite, error: fetchErr } = await admin
       .from("event_team_invitations")
-      .select("id, event_id, email, role, entrance_id, status, phone")
+      .select("id, event_id, email, role, entrance_id, status, phone, is_accountless")
       .eq("id", inviteId)
       .eq("event_id", eventId)
       .maybeSingle();
 
     if (fetchErr || !invite) {
       return NextResponse.json({ error: "Invitation not found." }, { status: 404 });
+    }
+
+    // Never resend an invite that has already been consumed or revoked: those
+    // are terminal states, and a locked invite is the only non-pending state
+    // that recovers (phone-verification failures reset below).
+    if (invite.status === "accepted" || invite.status === "revoked") {
+      return NextResponse.json(
+        { error: `This invitation has already been ${invite.status} and cannot be resent.` },
+        { status: 400 }
+      );
     }
 
     // Fetch event details
@@ -74,22 +84,36 @@ export async function POST(
     const now = new Date();
     const newExpiresAt = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000).toISOString();
 
-    const { error: updateErr } = await admin
+    // Conditional on the status already read above: if the invite was
+    // accepted or revoked between the read and this write, the row is left
+    // untouched rather than silently reviving a terminal invitation.
+    const { data: updatedRows, error: updateErr } = await admin
       .from("event_team_invitations")
       .update({
         token_hash: hashInviteToken(newToken),
         status: "pending",
+        failed_attempts: 0,
         expires_at: newExpiresAt,
         updated_at: now.toISOString(),
       })
-      .eq("id", inviteId);
+      .eq("id", inviteId)
+      .eq("status", invite.status)
+      .select("id");
 
     if (updateErr) {
       return NextResponse.json({ error: updateErr.message }, { status: 500 });
     }
+    if (!updatedRows || updatedRows.length === 0) {
+      return NextResponse.json(
+        { error: "This invitation's status changed and can no longer be resent." },
+        { status: 409 }
+      );
+    }
 
-    const acceptUrl = `${getSiteUrl().replace(/\/$/, "")}/events/team/accept?token=${newToken}`;
     const roleLabel = invite.role === "event_manager" ? "Event Manager" : "Ticket Scanner";
+    const acceptUrl = invite.is_accountless
+      ? `${getSiteUrl().replace(/\/$/, "")}/events/team/redeem#token=${encodeURIComponent(newToken)}`
+      : `${getSiteUrl().replace(/\/$/, "")}/events/team/accept?token=${encodeURIComponent(newToken)}`;
     const whatsappUrl = buildInviteWhatsAppUrl({
       phone: invite.phone,
       eventTitle: event.title,

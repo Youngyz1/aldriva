@@ -3,6 +3,7 @@
   "lib/__tests__/invitation-delivery-team-invite.test.cjs",
   "lib/__tests__/invitation-delivery-guest-invite.test.cjs",
   "lib/__tests__/invitation-delivery-source-assertions.test.cjs",
+  "lib/__tests__/invitation-delivery-resend.test.cjs",
   "lib/articles/__tests__/articles-publishing.test.cjs",
   "lib/ai/__tests__/tenant-architecture.test.cjs",
   "lib/ai/__tests__/phase1a-hardening.test.cjs",
@@ -247,5 +248,7 @@
   "lib/__tests__/scanner-phase-0.test.cjs",
   "lib/__tests__/scanner-phase-1.test.cjs",
   "lib/__tests__/scanner-sync-validation.test.cjs",
-  "lib/__tests__/scanner-sync-revert.test.cjs"
+  "lib/__tests__/scanner-sync-revert.test.cjs",
+  "lib/__tests__/scanner-sync-guest-attribution.test.cjs",
+  "lib/__tests__/scanner-dataset-guest-identity.test.cjs"
 ]
