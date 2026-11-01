@@ -26,8 +26,10 @@ import {
   syncOfflineScans,
   getOrCreateDeviceId,
   getOfflineDataset,
+  clearOfflineDataset,
   PendingScanRecord,
 } from "@/lib/offline-scanner-db";
+import { buildGuestAccessEndedMessage } from "@/lib/staff/guest-access-ended-message";
 
 type ScanResultState = {
   status:
@@ -133,6 +135,22 @@ export default function ScannerClient({
     }
   }, [eventId]);
 
+  // Shared by every guest-401 site (live scan, sync, manual dataset
+  // download): the cached ticket dataset can no longer be trusted once a
+  // session is revoked, so it is wiped — but the scan queue (anything
+  // already captured offline) is NEVER touched here, so a re-invite can
+  // still recover and sync it later.
+  const handleGuestAccessEnded = useCallback(async () => {
+    guestAccessEndedRef.current = true;
+    const unsyncedCount = await getPendingScanCountStrict(eventId).catch(() => 0);
+    await clearOfflineDataset(eventId);
+    setResult({
+      status: "session_invalid",
+      title: "ACCESS ENDED",
+      message: buildGuestAccessEndedMessage(unsyncedCount),
+    });
+  }, [eventId]);
+
   const refreshActivity = useCallback(async () => {
     try {
       const params = new URLSearchParams({ scope: "mine" });
@@ -184,13 +202,9 @@ export default function ScannerClient({
       if (guestSession && syncRes.authError) {
         // Queued scans stay in the queue (marked "failed", never deleted) -
         // they just stop being retried automatically until a reload gives
-        // this page a fresh session to work with.
-        guestAccessEndedRef.current = true;
-        setResult({
-          status: "session_invalid",
-          title: "ACCESS ENDED",
-          message: "Your access has ended. Ask the organizer for a new invitation.",
-        });
+        // this page a fresh session to work with. Only the cached ticket
+        // dataset is wiped (handleGuestAccessEnded never touches the queue).
+        await handleGuestAccessEnded();
       } else if (syncRes.synced > 0 || syncRes.conflicts > 0) {
         setSyncToast(
           `Auto-synced ${syncRes.synced} offline check-in${syncRes.synced === 1 ? "" : "s"}${
@@ -206,7 +220,7 @@ export default function ScannerClient({
     } finally {
       setSyncing(false);
     }
-  }, [eventId, userId, guestSession, syncing, refreshPendingCount]);
+  }, [eventId, userId, guestSession, syncing, refreshPendingCount, handleGuestAccessEnded]);
 
   // Auto-sync on network reconnect & periodic heartbeat
   useEffect(() => {
@@ -290,12 +304,7 @@ export default function ScannerClient({
           if (res.status === 401) {
             const body = await res.json().catch(() => ({}));
             if (body?.code === "staff_session_invalid") {
-              guestAccessEndedRef.current = true;
-              setResult({
-                status: "session_invalid",
-                title: "ACCESS ENDED",
-                message: "Your access has ended. Ask the organizer for a new invitation.",
-              });
+              await handleGuestAccessEnded();
               isVerifyingRef.current = false;
               setLoading(false);
               return;
@@ -530,7 +539,7 @@ export default function ScannerClient({
         }
       }, 1000);
     },
-    [eventId, userId, staffMemberId, selectedEntrance, guestSession, resetScanner, refreshPendingCount, refreshActivity, translate]
+    [eventId, userId, staffMemberId, selectedEntrance, guestSession, resetScanner, refreshPendingCount, refreshActivity, translate, handleGuestAccessEnded]
   );
 
   // Camera Scan Frame Loop
@@ -698,12 +707,7 @@ export default function ScannerClient({
         isSyncing={syncing}
         guestSession={guestSession}
         onGuestAccessEnded={() => {
-          guestAccessEndedRef.current = true;
-          setResult({
-            status: "session_invalid",
-            title: "ACCESS ENDED",
-            message: "Your access has ended. Ask the organizer for a new invitation.",
-          });
+          void handleGuestAccessEnded();
         }}
       />
 

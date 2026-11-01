@@ -261,5 +261,6 @@
   "lib/__tests__/migration-211-reissue-invitation.test.cjs",
   "lib/__tests__/chrome-gate-guest-scanner-path.test.cjs",
   "lib/__tests__/chrome-gate-wiring.test.cjs",
-  "lib/__tests__/copy-button-clipboard-fallback.test.cjs"
+  "lib/__tests__/copy-button-clipboard-fallback.test.cjs",
+  "lib/__tests__/guest-access-ended-message.test.cjs"
 ]
