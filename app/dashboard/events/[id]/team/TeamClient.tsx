@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { IconUserPlus as UserPlus, IconScan as Scan, IconTrash as Trash2, IconMail as Mail, IconRefresh as RefreshCw, IconCopy as Copy, IconCheck as Check, IconChevronDown as ChevronDown, IconLoader2 as Loader2, IconBrandWhatsapp as WhatsappIcon } from "@tabler/icons-react";
 import DashboardPageHeader from "@/components/dashboard/DashboardPageHeader";
 import AdminConfirmDialog from "@/components/admin/AdminConfirmDialog";
+import { copyTextToClipboard } from "@/lib/clipboard";
 
 type Member = {
   id: string;
@@ -106,6 +107,7 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
   const [manualAcceptUrl, setManualAcceptUrl] = useState<string | null>(null);
   const [manualWhatsappUrl, setManualWhatsappUrl] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   // Revoke / Cancel Dialog State
   const [memberToRemove, setMemberToRemove] = useState<Member | null>(null);
@@ -313,10 +315,11 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
     }
   }
 
-  function copyToClipboard(text: string) {
-    navigator.clipboard.writeText(text);
-    setCopiedUrl(true);
-    setTimeout(() => setCopiedUrl(false), 2000);
+  async function copyToClipboard(text: string) {
+    const succeeded = await copyTextToClipboard(text);
+    setCopiedUrl(succeeded);
+    setCopyFailed(!succeeded);
+    if (succeeded) setTimeout(() => setCopiedUrl(false), 2000);
   }
 
   const activeMembers = members.filter((m) => m.status === "active");
@@ -419,6 +422,7 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
               type="text"
               readOnly
               value={manualAcceptUrl}
+              onFocus={(e) => e.currentTarget.select()}
               className="flex-1 rounded-xl border border-orange-200 bg-white px-3 py-2 text-xs font-mono text-zinc-800"
             />
             <button
@@ -441,6 +445,11 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
               </a>
             )}
           </div>
+          {copyFailed && (
+            <p className="text-xs font-semibold text-red-700">
+              Copy failed - select the link and copy it manually
+            </p>
+          )}
         </div>
       )}
 

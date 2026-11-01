@@ -28,6 +28,7 @@ import {
 } from "@tabler/icons-react";
 import DashboardPageHeader from "@/components/dashboard/DashboardPageHeader";
 import DashboardEmptyState from "@/components/dashboard/DashboardEmptyState";
+import { copyTextToClipboard } from "@/lib/clipboard";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -136,6 +137,7 @@ export default function GuestsClient({
     whatsappUrl: string | null;
   } | null>(null);
   const [copiedInviteLink, setCopiedInviteLink] = useState(false);
+  const [inviteLinkCopyFailed, setInviteLinkCopyFailed] = useState(false);
 
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -145,10 +147,11 @@ export default function GuestsClient({
     toastTimer.current = setTimeout(() => setToast(null), 4000);
   }
 
-  function copyInviteLink(url: string) {
-    navigator.clipboard.writeText(url);
-    setCopiedInviteLink(true);
-    setTimeout(() => setCopiedInviteLink(false), 2000);
+  async function copyInviteLink(url: string) {
+    const succeeded = await copyTextToClipboard(url);
+    setCopiedInviteLink(succeeded);
+    setInviteLinkCopyFailed(!succeeded);
+    if (succeeded) setTimeout(() => setCopiedInviteLink(false), 2000);
   }
 
   // ── Refresh Guests ────────────────────────────────────────────────────────
@@ -364,6 +367,7 @@ export default function GuestsClient({
               type="text"
               readOnly
               value={inviteLinkBanner.url}
+              onFocus={(e) => e.currentTarget.select()}
               className="flex-1 rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-mono text-zinc-800"
             />
             <button
@@ -386,6 +390,11 @@ export default function GuestsClient({
               </a>
             )}
           </div>
+          {inviteLinkCopyFailed && (
+            <p className="text-xs font-semibold text-red-700">
+              Copy failed - select the link and copy it manually
+            </p>
+          )}
         </div>
       )}
 
