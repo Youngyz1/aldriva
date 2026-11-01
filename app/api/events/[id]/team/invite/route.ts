@@ -14,6 +14,9 @@ import {
 } from "@/lib/staff/staff-labels";
 import { generateInviteToken, hashInviteToken } from "@/lib/staff/invite-tokens";
 import { normalizeE164Phone } from "@/lib/staff/phone";
+import { buildInviteWhatsAppUrl } from "@/lib/staff/whatsapp-invite-message";
+
+type EmailError = "not_configured" | "provider_error" | "invalid_recipient";
 
 function escapeHtml(value: string): string {
   return value
@@ -228,12 +231,21 @@ export async function POST(
       ? `Existing pending invitation for ${email} updated to ${roleLabel}.`
       : `Invitation created for ${email}.`;
 
+    const whatsappUrl = buildInviteWhatsAppUrl({
+      phone,
+      eventTitle: event.title,
+      acceptUrl,
+      roleLabel,
+    }) ?? undefined;
+
     if (!process.env.RESEND_API_KEY) {
       return NextResponse.json({
         ok: true,
         updated: isUpdate,
         emailed: false,
+        emailError: "not_configured" satisfies EmailError,
         acceptUrl,
+        whatsappUrl,
         message: `${defaultMsg} Share the link manually below.`,
       });
     }
@@ -241,7 +253,7 @@ export async function POST(
     const resend = new Resend(process.env.RESEND_API_KEY);
     const fromAddress = `${BRAND.name} <${process.env.RESEND_FROM_EMAIL || BRAND.contactEmail}>`;
 
-    await resend.emails.send({
+    const { error: sendErr } = await resend.emails.send({
       from: fromAddress,
       to: email,
       subject: `You've been invited as a ${roleLabel} for ${event.title}`,
@@ -258,10 +270,27 @@ export async function POST(
       `,
     });
 
+    if (sendErr) {
+      const emailError: EmailError = sendErr.name === "validation_error" ? "invalid_recipient" : "provider_error";
+      console.warn("[events/[id]/team/invite] Resend error:", { requestId: inviteId, name: sendErr.name, message: sendErr.message });
+      return NextResponse.json({
+        ok: true,
+        updated: isUpdate,
+        emailed: false,
+        emailError,
+        acceptUrl,
+        whatsappUrl,
+        invitationId: inviteId,
+        message: `${defaultMsg} Email could not be sent: ${sendErr.message}`,
+      });
+    }
+
     return NextResponse.json({
       ok: true,
       updated: isUpdate,
       emailed: true,
+      acceptUrl,
+      whatsappUrl,
       invitationId: inviteId,
       message: defaultMsg,
     });

@@ -7,6 +7,9 @@ import { getSiteUrl } from "@/lib/site-url";
 import { BRAND } from "@/config/branding";
 import { hasEventOrOrganizerAccess } from "@/lib/event-auth";
 import { generateInviteToken, hashInviteToken } from "@/lib/staff/invite-tokens";
+import { buildInviteWhatsAppUrl } from "@/lib/staff/whatsapp-invite-message";
+
+type EmailError = "not_configured" | "provider_error" | "invalid_recipient";
 
 function escapeHtml(value: string): string {
   return value
@@ -45,7 +48,7 @@ export async function POST(
     // Fetch existing pending invitation
     const { data: invite, error: fetchErr } = await admin
       .from("event_team_invitations")
-      .select("id, event_id, email, role, entrance_id, status")
+      .select("id, event_id, email, role, entrance_id, status, phone")
       .eq("id", inviteId)
       .eq("event_id", eventId)
       .maybeSingle();
@@ -86,21 +89,29 @@ export async function POST(
     }
 
     const acceptUrl = `${getSiteUrl().replace(/\/$/, "")}/events/team/accept?token=${newToken}`;
+    const roleLabel = invite.role === "event_manager" ? "Event Manager" : "Ticket Scanner";
+    const whatsappUrl = buildInviteWhatsAppUrl({
+      phone: invite.phone,
+      eventTitle: event.title,
+      acceptUrl,
+      roleLabel,
+    }) ?? undefined;
 
     if (!process.env.RESEND_API_KEY) {
       return NextResponse.json({
         ok: true,
         emailed: false,
+        emailError: "not_configured" satisfies EmailError,
         acceptUrl,
+        whatsappUrl,
         message: "New invitation token generated, but email service is not configured. Share the link manually.",
       });
     }
 
     const resend = new Resend(process.env.RESEND_API_KEY);
     const fromAddress = `${BRAND.name} <${process.env.RESEND_FROM_EMAIL || BRAND.contactEmail}>`;
-    const roleLabel = invite.role === "event_manager" ? "Event Manager" : "Ticket Scanner";
 
-    await resend.emails.send({
+    const { error: sendErr } = await resend.emails.send({
       from: fromAddress,
       to: invite.email,
       subject: `Invitation Reminder: ${roleLabel} for ${event.title}`,
@@ -117,7 +128,20 @@ export async function POST(
       `,
     });
 
-    return NextResponse.json({ ok: true, emailed: true, acceptUrl });
+    if (sendErr) {
+      const emailError: EmailError = sendErr.name === "validation_error" ? "invalid_recipient" : "provider_error";
+      console.warn("[events/[id]/team/invitations/resend] Resend error:", { requestId: inviteId, name: sendErr.name, message: sendErr.message });
+      return NextResponse.json({
+        ok: true,
+        emailed: false,
+        emailError,
+        acceptUrl,
+        whatsappUrl,
+        message: `New invitation token generated. Email could not be sent: ${sendErr.message}`,
+      });
+    }
+
+    return NextResponse.json({ ok: true, emailed: true, acceptUrl, whatsappUrl });
   } catch (err: unknown) {
     console.error("[events/[id]/team/invitations/resend]", err);
     return NextResponse.json({ error: "Could not resend the invitation. Please try again." }, { status: 500 });
