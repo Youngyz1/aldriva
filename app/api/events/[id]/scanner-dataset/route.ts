@@ -45,7 +45,12 @@ export async function GET(
         { status: resolved.status, headers: { "Cache-Control": "no-store, private" } }
       );
     }
-    const userId = resolved.principal.userId ?? resolved.principal.staffMemberId ?? null;
+    // user_id must only ever carry an auth.users id. A guest (account-less)
+    // principal has no such id - its staff identity is returned separately
+    // as staff_member_id, never disguised as user_id downstream consumers
+    // may feed into a column with an auth.users foreign key.
+    const userId = resolved.principal.userId ?? null;
+    const staffMemberId = resolved.principal.userId ? null : resolved.principal.staffMemberId ?? null;
 
     // Check if user has event_manager or higher access (for PII / email suppression).
     // A staff-member/guest principal has no account id to check; it never has
@@ -162,6 +167,7 @@ export async function GET(
     return NextResponse.json({
       success: true,
       user_id: userId,
+      staff_member_id: staffMemberId,
       event_id: event.id,
       event_title: event.title,
       event_date: event.event_date,

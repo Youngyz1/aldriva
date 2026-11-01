@@ -393,8 +393,13 @@ export default function ScannerClient({
                 tierName: t.tier_name,
                 seatLabel: t.seat_label,
                 scannedAt,
-                delegatingUserId: offlineLookup.dataset.userId || null,
-                currentUserId: userId || null,
+                // A guest session has no auth.users id to delegate from: its
+                // identity is the staff member id, kept in its own field so
+                // it is never miswritten into a column that references
+                // auth.users (see scanner-sync's guestStaffMemberId).
+                delegatingUserId: guestSession ? null : (offlineLookup.dataset.userId || null),
+                currentUserId: guestSession ? null : (userId || null),
+                staffMemberId: guestSession ? (staffMemberId || null) : null,
                 entranceId: selectedEntrance || offlineLookup.dataset.entranceId || null,
                 deviceId: getOrCreateDeviceId(),
                 syncStatus: "pending",
@@ -497,7 +502,7 @@ export default function ScannerClient({
         }
       }, 1000);
     },
-    [eventId, userId, selectedEntrance, guestSession, resetScanner, refreshPendingCount, refreshActivity, translate]
+    [eventId, userId, staffMemberId, selectedEntrance, guestSession, resetScanner, refreshPendingCount, refreshActivity, translate]
   );
 
   // Camera Scan Frame Loop

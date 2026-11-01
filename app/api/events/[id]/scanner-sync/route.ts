@@ -86,8 +86,15 @@ export async function POST(
     // principal only sets delegatingUserId, matching its token path.
     const requestUserId: string | null =
       resolved.principal.role === "signed_in" ? resolved.principal.userId : null;
-    const delegatingUserId: string | null =
-      resolved.principal.userId ?? resolved.principal.staffMemberId ?? null;
+    const delegatingUserId: string | null = resolved.principal.userId ?? null;
+    // Only the guest (account-less) cookie session ever has userId null with
+    // a staffMemberId set. For that principal, identity comes solely from
+    // this server-resolved value - the client-supplied current_user_id /
+    // delegating_user_id on each queued scan are never trusted for a guest,
+    // and a guest row never writes to a column that references auth.users.
+    const guestStaffMemberId: string | null = resolved.principal.userId
+      ? null
+      : resolved.principal.staffMemberId ?? null;
 
     if (rawScans.length === 0) {
       return NextResponse.json({
@@ -253,8 +260,9 @@ export async function POST(
             ticket_instance_id: updated.id,
             ticket_order_id: updated.order_id,
             event_id: updated.event_id,
-            scanned_by_user_id: scan.current_user_id || requestUserId || null,
-            delegating_user_id: scan.delegating_user_id || delegatingUserId || null,
+            scanned_by_user_id: guestStaffMemberId ? null : (scan.current_user_id || requestUserId || null),
+            delegating_user_id: guestStaffMemberId ? null : (scan.delegating_user_id || delegatingUserId || null),
+            scanned_by_staff_member_id: guestStaffMemberId,
             device_id: scan.device_id || null,
             entrance_id: entrance.id,
             entrance_label: entrance.label,
@@ -266,20 +274,27 @@ export async function POST(
 
           let { error: insertErr } = await admin.from("ticket_checkins").insert(checkinPayload);
 
-          // Graceful fallback if delegating_user_id / offline_scanned_at are not yet in the DB schema
-          if (insertErr && (insertErr.message?.includes("delegating_user_id") || insertErr.message?.includes("offline_scanned_at"))) {
-            delete checkinPayload.delegating_user_id;
-            delete checkinPayload.offline_scanned_at;
-            const retry = await admin.from("ticket_checkins").insert(checkinPayload);
-            insertErr = retry.error;
-          }
+          // Column-fallback retries are account-path only: a guest write must
+          // never have scanned_by_staff_member_id stripped to paper over a
+          // schema mismatch. A guest insert error instead falls straight
+          // through to the half-applied-write handling below, which reports
+          // the scan as "failed" (retryable) and logs it with the request id.
+          if (!guestStaffMemberId) {
+            // Graceful fallback if delegating_user_id / offline_scanned_at are not yet in the DB schema
+            if (insertErr && (insertErr.message?.includes("delegating_user_id") || insertErr.message?.includes("offline_scanned_at"))) {
+              delete checkinPayload.delegating_user_id;
+              delete checkinPayload.offline_scanned_at;
+              const retry = await admin.from("ticket_checkins").insert(checkinPayload);
+              insertErr = retry.error;
+            }
 
-          // Entrance label column arrives with migration 208; the check-in itself
-          // must still land before that migration is applied.
-          if (insertErr && isMissingEntranceLabelError(insertErr)) {
-            delete checkinPayload.entrance_label;
-            const retry = await admin.from("ticket_checkins").insert(checkinPayload);
-            insertErr = retry.error;
+            // Entrance label column arrives with migration 208; the check-in itself
+            // must still land before that migration is applied.
+            if (insertErr && isMissingEntranceLabelError(insertErr)) {
+              delete checkinPayload.entrance_label;
+              const retry = await admin.from("ticket_checkins").insert(checkinPayload);
+              insertErr = retry.error;
+            }
           }
 
           if (!insertErr) {
@@ -365,22 +380,37 @@ export async function POST(
 
         // Try recording conflict audit entry
         try {
-          await admin.from("offline_scan_conflicts").insert({
+          const { error: conflictErr } = await admin.from("offline_scan_conflicts").insert({
             event_id: eventId,
             ticket_instance_id: ticketInstance.id,
             ticket_order_id: ticketInstance.order_id || null,
             offline_scan_id: scan.scan_id,
             device_id: scan.device_id || null,
             entrance_id: normalizeEntrance(scan.entrance_id).id,
-            delegating_user_id: scan.delegating_user_id || delegatingUserId || null,
-            scanned_by_user_id: scan.current_user_id || requestUserId || null,
+            delegating_user_id: guestStaffMemberId ? null : (scan.delegating_user_id || delegatingUserId || null),
+            scanned_by_user_id: guestStaffMemberId ? null : (scan.current_user_id || requestUserId || null),
+            scanned_by_staff_member_id: guestStaffMemberId,
             offline_scanned_at: scan.scanned_at,
             conflict_reason: conflictReason,
             winning_checkin_id: existingCheckin?.id || null,
             raw_payload: scan,
           });
-        } catch {
-          // If table not yet present, conflict is still logged in memory & response
+          if (conflictErr) {
+            console.error("[scanner-sync:conflict-insert-failed]", {
+              requestId,
+              scanId: scan.scan_id,
+              errorCode: conflictErr.code || "UNKNOWN",
+            });
+          }
+        } catch (err: unknown) {
+          // Table not yet present (pre-migration) or another unexpected
+          // failure: the conflict is still reported in the response, but the
+          // failure itself must not vanish silently.
+          console.error("[scanner-sync:conflict-insert-failed]", {
+            requestId,
+            scanId: scan.scan_id,
+            errorCode: (err as { code?: string })?.code || "UNKNOWN",
+          });
         }
 
         results.push({
@@ -395,22 +425,34 @@ export async function POST(
       // 6. Handle Cancelled or Refunded Tickets
       if (ticketInstance.status === "cancelled" || ticketInstance.status === "refunded") {
         try {
-          await admin.from("offline_scan_conflicts").insert({
+          const { error: conflictErr } = await admin.from("offline_scan_conflicts").insert({
             event_id: eventId,
             ticket_instance_id: ticketInstance.id,
             ticket_order_id: ticketInstance.order_id || null,
             offline_scan_id: scan.scan_id,
             device_id: scan.device_id || null,
             entrance_id: normalizeEntrance(scan.entrance_id).id,
-            delegating_user_id: scan.delegating_user_id || delegatingUserId || null,
-            scanned_by_user_id: scan.current_user_id || requestUserId || null,
+            delegating_user_id: guestStaffMemberId ? null : (scan.delegating_user_id || delegatingUserId || null),
+            scanned_by_user_id: guestStaffMemberId ? null : (scan.current_user_id || requestUserId || null),
+            scanned_by_staff_member_id: guestStaffMemberId,
             offline_scanned_at: scan.scanned_at,
             conflict_reason: `ticket_${ticketInstance.status}`,
             winning_checkin_id: null,
             raw_payload: scan,
           });
-        } catch {
-          // Ignore if table not present
+          if (conflictErr) {
+            console.error("[scanner-sync:conflict-insert-failed]", {
+              requestId,
+              scanId: scan.scan_id,
+              errorCode: conflictErr.code || "UNKNOWN",
+            });
+          }
+        } catch (err: unknown) {
+          console.error("[scanner-sync:conflict-insert-failed]", {
+            requestId,
+            scanId: scan.scan_id,
+            errorCode: (err as { code?: string })?.code || "UNKNOWN",
+          });
         }
 
         results.push({

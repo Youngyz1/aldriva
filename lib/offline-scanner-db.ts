@@ -30,6 +30,8 @@ export interface PendingScanRecord {
   scannedAt: string; // ISO string
   delegatingUserId?: string | null;
   currentUserId?: string | null;
+  /** Set only for a guest (account-less) scan; never combined with delegatingUserId/currentUserId. */
+  staffMemberId?: string | null;
   entranceId?: string | null;
   deviceId?: string | null;
   syncStatus: "pending" | "syncing" | "synced" | "failed" | "conflict" | "invalid";
@@ -329,6 +331,7 @@ export async function syncOfflineScans(
     scanned_at: s.scannedAt,
     delegating_user_id: s.delegatingUserId || null,
     current_user_id: s.currentUserId || null,
+    staff_member_id: s.staffMemberId || null,
     entrance_id: s.entranceId || null,
     device_id: s.deviceId || null,
   }));
