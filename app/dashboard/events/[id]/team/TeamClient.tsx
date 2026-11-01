@@ -110,6 +110,7 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
   // Revoke / Cancel Dialog State
   const [memberToRemove, setMemberToRemove] = useState<Member | null>(null);
   const [inviteToCancel, setInviteToCancel] = useState<Invitation | null>(null);
+  const [inviteToResendAccessLink, setInviteToResendAccessLink] = useState<Invitation | null>(null);
   const [workingAction, setWorkingAction] = useState<string | null>(null);
 
   const fetchTeamData = useCallback(async () => {
@@ -807,6 +808,16 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="font-black uppercase text-zinc-400">{inv.status}</span>
+                  {inv.is_accountless && inv.status === "revoked" && (
+                    <button
+                      type="button"
+                      onClick={() => handleResendInvite(inv.id)}
+                      disabled={workingAction === `resend:${inv.id}`}
+                      className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 font-black text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                    >
+                      {t("reInvite")}
+                    </button>
+                  )}
                   {["expired", "declined", "locked"].includes(inv.status) && (
                     <button
                       type="button"
@@ -815,6 +826,16 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
                       className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 font-black text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
                     >
                       Resend
+                    </button>
+                  )}
+                  {inv.is_accountless && inv.status === "accepted" && (
+                    <button
+                      type="button"
+                      onClick={() => setInviteToResendAccessLink(inv)}
+                      disabled={workingAction === `resend:${inv.id}`}
+                      className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 font-black text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                    >
+                      {t("resendAccessLink")}
                     </button>
                   )}
                 </div>
@@ -845,6 +866,23 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
         confirmLabel="Cancel Invite"
         onConfirm={handleCancelInvite}
         loading={workingAction?.startsWith("cancel:")}
+        variant="danger"
+      />
+
+      {/* Confirmation Dialog for Resending an Accepted Account-less Invite's Access Link */}
+      <AdminConfirmDialog
+        open={inviteToResendAccessLink !== null}
+        onOpenChange={(open) => !open && setInviteToResendAccessLink(null)}
+        title={t("resendAccessLinkConfirmTitle")}
+        description={t("resendAccessLinkConfirmDescription")}
+        confirmLabel={t("resendAccessLink")}
+        onConfirm={async () => {
+          if (!inviteToResendAccessLink) return;
+          const inviteId = inviteToResendAccessLink.id;
+          setInviteToResendAccessLink(null);
+          await handleResendInvite(inviteId);
+        }}
+        loading={workingAction?.startsWith("resend:")}
         variant="danger"
       />
     </div>
