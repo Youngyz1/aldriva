@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { IconUserPlus as UserPlus, IconScan as Scan, IconTrash as Trash2, IconMail as Mail, IconRefresh as RefreshCw, IconCopy as Copy, IconCheck as Check, IconChevronDown as ChevronDown, IconLoader2 as Loader2 } from "@tabler/icons-react";
+import { IconUserPlus as UserPlus, IconScan as Scan, IconTrash as Trash2, IconMail as Mail, IconRefresh as RefreshCw, IconCopy as Copy, IconCheck as Check, IconChevronDown as ChevronDown, IconLoader2 as Loader2, IconBrandWhatsapp as WhatsappIcon } from "@tabler/icons-react";
 import DashboardPageHeader from "@/components/dashboard/DashboardPageHeader";
 import AdminConfirmDialog from "@/components/admin/AdminConfirmDialog";
 
@@ -101,6 +101,7 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
   const [inviteStaffName, setInviteStaffName] = useState("");
   const [submittingInvite, setSubmittingInvite] = useState(false);
   const [manualAcceptUrl, setManualAcceptUrl] = useState<string | null>(null);
+  const [manualWhatsappUrl, setManualWhatsappUrl] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   // Revoke / Cancel Dialog State
@@ -189,6 +190,7 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
     setError("");
     setSuccessMsg("");
     setManualAcceptUrl(null);
+    setManualWhatsappUrl(null);
 
     try {
       const res = await fetch(`/api/events/${eventId}/team/invite`, {
@@ -213,11 +215,17 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
       setInviteRoleLabel("");
       setInvitePositionLabel("");
       setInviteStaffName("");
-      if (data.acceptUrl && !data.emailed) {
+      if (data.acceptUrl) {
         setManualAcceptUrl(data.acceptUrl);
-        setSuccessMsg("Invitation created. Share the link manually below.");
+        setManualWhatsappUrl(data.whatsappUrl || null);
+        setSuccessMsg(
+          data.emailed
+            ? `Email sent to ${inviteEmail}.`
+            : `Email could not be sent: ${data.message || "unknown reason"}`
+        );
       } else {
-        setSuccessMsg(`Invitation sent to ${inviteEmail}.`);
+        // No new/updated invitation needed a link (e.g. member already active).
+        setSuccessMsg(data.message || `Invitation created for ${inviteEmail}.`);
       }
       await fetchTeamData();
       await fetchActivity();
@@ -277,6 +285,7 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
     setError("");
     setSuccessMsg("");
     setManualAcceptUrl(null);
+    setManualWhatsappUrl(null);
     try {
       const res = await fetch(`/api/events/${eventId}/team/invitations/${inviteId}/resend`, {
         method: "POST",
@@ -284,12 +293,13 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not resend invitation.");
 
-      if (data.acceptUrl && !data.emailed) {
-        setManualAcceptUrl(data.acceptUrl);
-        setSuccessMsg("New token generated. Share the updated link manually below.");
-      } else {
-        setSuccessMsg("Invitation resent successfully!");
-      }
+      setManualAcceptUrl(data.acceptUrl || null);
+      setManualWhatsappUrl(data.whatsappUrl || null);
+      setSuccessMsg(
+        data.emailed
+          ? "Invitation resent successfully!"
+          : `Email could not be sent: ${data.message || "unknown reason"}`
+      );
       await fetchTeamData();
       await fetchActivity();
     } catch (err) {
@@ -392,11 +402,13 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
         ) : null}
       </section>
 
-      {/* Manual Accept URL Copy Box */}
+      {/* Manual Accept URL Copy Box — always shown once an invite link exists,
+          regardless of whether the email also went out, so the link is never
+          only reachable through an inbox that may not have received it. */}
       {manualAcceptUrl && (
         <div className="rounded-2xl border border-orange-200 bg-orange-50 p-4 space-y-2">
           <p className="text-xs font-black uppercase text-orange-800">
-            Shareable Invitation Link (Email Not Configured)
+            Shareable Invitation Link
           </p>
           <div className="flex gap-2 items-center">
             <input
@@ -413,6 +425,17 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
               {copiedUrl ? <Check size={14} /> : <Copy size={14} />}
               {copiedUrl ? "Copied!" : "Copy Link"}
             </button>
+            {manualWhatsappUrl && (
+              <a
+                href={manualWhatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-1 shrink-0 rounded-xl bg-[#25D366] px-3 py-2 text-xs font-bold text-white hover:bg-[#1ebe57]"
+              >
+                <WhatsappIcon size={14} />
+                Send via WhatsApp
+              </a>
+            )}
           </div>
         </div>
       )}
