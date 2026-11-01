@@ -94,7 +94,10 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
   // Invite Form State
   const [inviteEmail, setInviteEmail] = useState("");
   const [invitePhone, setInvitePhone] = useState("");
-  const [inviteAccountless, setInviteAccountless] = useState(false);
+  // Account-less defaults to on for ticket_scanner (the common door-staff
+  // case) and off for event_manager (which requires an Aldriva account);
+  // the organizer can still flip it manually for either role.
+  const [inviteAccountless, setInviteAccountless] = useState(true);
   const [inviteRole, setInviteRole] = useState<"event_manager" | "ticket_scanner">("ticket_scanner");
   const [inviteRoleLabel, setInviteRoleLabel] = useState("");
   const [invitePositionLabel, setInvitePositionLabel] = useState("");
@@ -537,7 +540,13 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
             </label>
             <select
               value={inviteRole}
-              onChange={(e) => setInviteRole(e.target.value as any)}
+              onChange={(e) => {
+                const role = e.target.value as "event_manager" | "ticket_scanner";
+                setInviteRole(role);
+                // Reset to each role's default rather than leaving whatever
+                // the organizer last picked for the other role.
+                setInviteAccountless(role === "ticket_scanner");
+              }}
               className="w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm font-bold text-zinc-900 focus:ring-2 focus:ring-orange-500 focus:outline-none"
             >
               <option value="ticket_scanner">{t("staffPermissionScanner")}</option>
