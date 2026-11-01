@@ -395,6 +395,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Ticket not found.", valid: false }, { status: 404 });
     }
 
+    // A guest never gets manager-level attendee PII on POST, same as GET's
+    // existing hasFullManagerAccess gate: every response path below that
+    // echoes order data uses this sanitized copy instead of the raw one.
+    const responseOrder = guestActor
+      ? { ...ticketData.order, buyer_email: null, phone: null, total_amount: 0 }
+      : ticketData.order;
+
     // A guest's session is scoped to one event (the cookie is keyed by it),
     // so this is also where a guest of event A scanning a ticket of event B
     // is caught: ticketData.eventId can never equal the guest's own eventId.
@@ -414,7 +421,7 @@ export async function POST(req: NextRequest) {
           error: "WRONG_EVENT",
           message: "This ticket belongs to a different event.",
           status: "wrong_event",
-          order: ticketData.order,
+          order: responseOrder,
         },
         { status: 400 }
       );
@@ -521,7 +528,7 @@ export async function POST(req: NextRequest) {
             success: false,
             message: "Ticket already used.",
             status: "used",
-            order: ticketData.order,
+            order: responseOrder,
           });
         }
         if (msg.includes("TICKET_CANCELLED")) {
@@ -530,7 +537,7 @@ export async function POST(req: NextRequest) {
             success: false,
             message: "Ticket is cancelled.",
             status: "cancelled",
-            order: ticketData.order,
+            order: responseOrder,
           });
         }
         if (msg.includes("TICKET_REFUNDED")) {
@@ -539,7 +546,7 @@ export async function POST(req: NextRequest) {
             success: false,
             message: "Ticket is refunded.",
             status: "refunded",
-            order: ticketData.order,
+            order: responseOrder,
           });
         }
         if (msg.includes("TICKET_NOT_FOUND")) {
@@ -557,7 +564,7 @@ export async function POST(req: NextRequest) {
         success: true,
         message: "Ticket checked in successfully!",
         status: "used",
-        order: { ...ticketData.order, status: "used", checked_in_at: new Date().toISOString() },
+        order: { ...responseOrder, status: "used", checked_in_at: new Date().toISOString() },
       });
     }
 
