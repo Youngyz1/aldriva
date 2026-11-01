@@ -295,7 +295,9 @@ export async function GET(req: NextRequest) {
 
   const userId = await getCurrentUserId(req);
   const canCheckIn = await canManageEvent(userId, ticketData.eventId);
-  const hasFullManagerAccess = userId ? await hasEventOrOrganizerAccess(userId, ticketData.eventId, ["event_manager"]) : false;
+  const hasFullManagerAccess = userId
+    ? await hasEventOrOrganizerAccess(userId, ticketData.eventId, ["event_manager"], EVENT_SCAN_ENTITY_ROLES)
+    : false;
 
   // Scanner PII suppression: suppress email, phone, and financial amounts for scanner-only or unauthenticated lookups
   const sanitizedOrder = { ...ticketData.order };
@@ -395,12 +397,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Ticket not found.", valid: false }, { status: 404 });
     }
 
-    // A guest never gets manager-level attendee PII on POST, same as GET's
-    // existing hasFullManagerAccess gate: every response path below that
-    // echoes order data uses this sanitized copy instead of the raw one.
-    const responseOrder = guestActor
-      ? { ...ticketData.order, buyer_email: null, phone: null, total_amount: 0 }
-      : ticketData.order;
+    // Every caller below manager level — guest, ticket_scanner account, or
+    // an entity editor — never gets attendee PII on POST, same gate as
+    // GET's hasFullManagerAccess: every response path below that echoes
+    // order data uses this sanitized copy instead of the raw one.
+    const hasFullManagerAccess = actorUserId
+      ? await hasEventOrOrganizerAccess(actorUserId, ticketData.eventId, ["event_manager"], EVENT_SCAN_ENTITY_ROLES)
+      : false;
+    const responseOrder = hasFullManagerAccess
+      ? ticketData.order
+      : { ...ticketData.order, buyer_email: null, phone: null, total_amount: 0 };
 
     // A guest's session is scoped to one event (the cookie is keyed by it),
     // so this is also where a guest of event A scanning a ticket of event B

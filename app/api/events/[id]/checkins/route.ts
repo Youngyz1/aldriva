@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
-import { hasEventOrOrganizerAccess } from "@/lib/event-auth";
+import { hasEventOrOrganizerAccess, EVENT_SCAN_ENTITY_ROLES } from "@/lib/event-auth";
 
 export async function GET(
   req: NextRequest,
@@ -29,7 +29,7 @@ export async function GET(
       return NextResponse.json({ error: "Not signed in." }, { status: 401 });
     }
 
-    const canManage = await hasEventOrOrganizerAccess(user.id, eventId, ["event_manager", "ticket_scanner"]);
+    const canManage = await hasEventOrOrganizerAccess(user.id, eventId, ["event_manager", "ticket_scanner"], EVENT_SCAN_ENTITY_ROLES);
     if (!canManage) {
       return NextResponse.json(
         { error: "You do not have permission to view check-in analytics for this event." },
