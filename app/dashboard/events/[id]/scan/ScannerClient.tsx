@@ -689,6 +689,15 @@ export default function ScannerClient({
         pendingCount={pendingCount ?? 0}
         onManualSync={triggerSync}
         isSyncing={syncing}
+        guestSession={guestSession}
+        onGuestAccessEnded={() => {
+          guestAccessEndedRef.current = true;
+          setResult({
+            status: "session_invalid",
+            title: "ACCESS ENDED",
+            message: "Your access has ended. Ask the organizer for a new invitation.",
+          });
+        }}
       />
 
       {/* Scanner workspace */}

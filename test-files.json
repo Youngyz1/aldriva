@@ -253,6 +253,7 @@
   "lib/__tests__/scanner-dataset-guest-identity.test.cjs",
   "lib/__tests__/verify-ticket-guest-path.test.cjs",
   "lib/__tests__/verify-ticket-guest-pii.test.cjs",
+  "lib/__tests__/scanner-dataset-401-access-ended.test.cjs",
   "lib/__tests__/guest-scanner-page-and-client.test.cjs",
   "lib/__tests__/team-invite-accountless-default.test.cjs"
 ]
