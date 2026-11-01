@@ -251,5 +251,6 @@
   "lib/__tests__/scanner-sync-revert.test.cjs",
   "lib/__tests__/scanner-sync-guest-attribution.test.cjs",
   "lib/__tests__/scanner-dataset-guest-identity.test.cjs",
-  "lib/__tests__/verify-ticket-guest-path.test.cjs"
+  "lib/__tests__/verify-ticket-guest-path.test.cjs",
+  "lib/__tests__/guest-scanner-page-and-client.test.cjs"
 ]

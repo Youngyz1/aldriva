@@ -110,6 +110,11 @@ export default function ScannerClient({
   const streamRef = useRef<MediaStream | null>(null);
   const animFrameRef = useRef<number | null>(null);
   const isVerifyingRef = useRef<boolean>(false);
+  // Once a guest's session is found invalid (online scan or sync), scanning
+  // and auto-sync both stop until the page is reloaded - a revoked guest
+  // must never keep hammering the server every 15s with scans that can
+  // never succeed.
+  const guestAccessEndedRef = useRef<boolean>(false);
 
   // Sync assignedEntrance if it loads or changes
   useEffect(() => {
@@ -164,6 +169,7 @@ export default function ScannerClient({
 
   // Flush offline queue when online
   const triggerSync = useCallback(async () => {
+    if (guestSession && guestAccessEndedRef.current) return;
     if (typeof navigator !== "undefined" && !navigator.onLine) return;
     if (syncing) return;
 
@@ -175,7 +181,17 @@ export default function ScannerClient({
       const syncRes = await syncOfflineScans(eventId, token);
       setSyncError(syncRes.failed > 0);
 
-      if (syncRes.synced > 0 || syncRes.conflicts > 0) {
+      if (guestSession && syncRes.authError) {
+        // Queued scans stay in the queue (marked "failed", never deleted) -
+        // they just stop being retried automatically until a reload gives
+        // this page a fresh session to work with.
+        guestAccessEndedRef.current = true;
+        setResult({
+          status: "session_invalid",
+          title: "ACCESS ENDED",
+          message: "Your access has ended. Ask the organizer for a new invitation.",
+        });
+      } else if (syncRes.synced > 0 || syncRes.conflicts > 0) {
         setSyncToast(
           `Auto-synced ${syncRes.synced} offline check-in${syncRes.synced === 1 ? "" : "s"}${
             syncRes.conflicts > 0 ? ` (${syncRes.conflicts} conflict logged)` : ""
@@ -190,7 +206,7 @@ export default function ScannerClient({
     } finally {
       setSyncing(false);
     }
-  }, [eventId, userId, syncing, refreshPendingCount]);
+  }, [eventId, userId, guestSession, syncing, refreshPendingCount]);
 
   // Auto-sync on network reconnect & periodic heartbeat
   useEffect(() => {
@@ -226,6 +242,7 @@ export default function ScannerClient({
   const verifyTicketCode = useCallback(
     async (rawCode: string) => {
       if (isVerifyingRef.current || !rawCode.trim()) return;
+      if (guestSession && guestAccessEndedRef.current) return;
       isVerifyingRef.current = true;
 
       // Cancel any pending camera animation frame immediately
@@ -270,7 +287,24 @@ export default function ScannerClient({
           });
           clearTimeout(timeoutId);
 
-          if (res.ok || res.status === 400 || res.status === 403 || res.status === 404 || (guestSession && res.status === 401)) {
+          if (res.status === 401) {
+            const body = await res.json().catch(() => ({}));
+            if (body?.code === "staff_session_invalid") {
+              guestAccessEndedRef.current = true;
+              setResult({
+                status: "session_invalid",
+                title: "ACCESS ENDED",
+                message: "Your access has ended. Ask the organizer for a new invitation.",
+              });
+              isVerifyingRef.current = false;
+              setLoading(false);
+              return;
+            }
+            // A 401 without that distinct code is treated exactly like it
+            // always has been (never a special case): an online failure
+            // that falls back to the offline queue below.
+            onlineFailed = true;
+          } else if (res.ok || res.status === 400 || res.status === 403 || res.status === 404) {
             onlineData = await res.json();
           } else {
             // 500 or 502/503/504 server error - treat as online fail
@@ -322,12 +356,6 @@ export default function ScannerClient({
               title: "TICKET REFUNDED",
               message: "This ticket was refunded.",
               order: onlineData.order,
-            });
-          } else if (status === "expired_session") {
-            setResult({
-              status: "session_invalid",
-              title: "STAFF ACCESS EXPIRED",
-              message: onlineData.message || "Staff access has expired or was revoked. Ask the organizer for a new invitation.",
             });
           } else if (status === "unauthorized_entrance") {
             setResult({

@@ -45,6 +45,8 @@ export interface SyncResult {
   synced: number;
   conflicts: number;
   failed: number;
+  /** True only when the sync endpoint itself answered 401 (not a network error). */
+  authError?: boolean;
   results: Array<{
     scan_id: string;
     status: "synced" | "conflict" | "failed" | "invalid";
@@ -365,6 +367,7 @@ export async function syncOfflineScans(
         synced: 0,
         conflicts: 0,
         failed: pending.length,
+        authError: res.status === 401,
         results: pending.map((s) => ({
           scan_id: s.scanId,
           status: "failed",
