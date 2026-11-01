@@ -264,5 +264,8 @@
   "lib/__tests__/copy-button-clipboard-fallback.test.cjs",
   "lib/__tests__/guest-access-ended-message.test.cjs",
   "lib/__tests__/verify-ticket-pii-manager-gate.test.cjs",
-  "lib/__tests__/checkins-export-manager-gate.test.cjs"
+  "lib/__tests__/checkins-export-manager-gate.test.cjs",
+  "lib/__tests__/invite-phone-validation.test.cjs",
+  "lib/__tests__/invite-route-event-manager-accountless-reject.test.cjs",
+  "lib/__tests__/team-invite-form-fixes.test.cjs"
 ]

@@ -7,6 +7,7 @@ import { IconUserPlus as UserPlus, IconScan as Scan, IconTrash as Trash2, IconMa
 import DashboardPageHeader from "@/components/dashboard/DashboardPageHeader";
 import AdminConfirmDialog from "@/components/admin/AdminConfirmDialog";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import { isValidInvitePhone } from "@/lib/staff/invite-phone-validation";
 
 type Member = {
   id: string;
@@ -93,11 +94,13 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
   const [historyHasMore, setHistoryHasMore] = useState(false);
 
   // Invite Form State
+  const [inviteFormOpen, setInviteFormOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [invitePhone, setInvitePhone] = useState("");
+  const [invitePhoneTouched, setInvitePhoneTouched] = useState(false);
   // Account-less defaults to on for ticket_scanner (the common door-staff
-  // case) and off for event_manager (which requires an Aldriva account);
-  // the organizer can still flip it manually for either role.
+  // case) and off for event_manager, which requires an Aldriva account and
+  // can never be made account-less - the checkbox is disabled for that role.
   const [inviteAccountless, setInviteAccountless] = useState(true);
   const [inviteRole, setInviteRole] = useState<"event_manager" | "ticket_scanner">("ticket_scanner");
   const [inviteRoleLabel, setInviteRoleLabel] = useState("");
@@ -191,6 +194,10 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
   async function handleSendInvite(e: React.FormEvent) {
     e.preventDefault();
     if (!inviteEmail.trim()) return;
+    if (inviteAccountless && !isValidInvitePhone(invitePhone)) {
+      setInvitePhoneTouched(true);
+      return;
+    }
 
     setSubmittingInvite(true);
     setError("");
@@ -218,9 +225,13 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
 
       setInviteEmail("");
       setInvitePhone("");
+      setInvitePhoneTouched(false);
       setInviteRoleLabel("");
       setInvitePositionLabel("");
       setInviteStaffName("");
+      // Reset to the role's own default rather than leaving whatever the
+      // organizer had toggled for this submission.
+      setInviteAccountless(inviteRole === "ticket_scanner");
       if (data.acceptUrl) {
         setManualAcceptUrl(data.acceptUrl);
         setManualWhatsappUrl(data.whatsappUrl || null);
@@ -453,128 +464,166 @@ export default function TeamClient({ eventId, eventTitle }: Props) {
         </div>
       )}
 
-      {/* Invite Staff Form — open, inputs + button keep their boundaries. */}
+      {/* Invite Staff Form — starts closed behind a button (DESIGN.md 3.4:
+          "Add and invite forms start closed"); inputs + button keep their
+          boundaries once open. */}
       <div className="space-y-4 border-t border-zinc-200 pt-6">
-        <h2 className="flex items-center gap-2 border-b border-zinc-100 pb-3 text-lg font-black text-zinc-950">
-          <UserPlus size={18} className="text-orange-600" /> Invite Event Staff
-        </h2>
-        <form onSubmit={handleSendInvite} className="mt-4 grid gap-4 sm:grid-cols-6 items-end">
-          <label className="sm:col-span-6 flex items-center gap-2 text-sm font-semibold text-zinc-700">
-            <input
-              type="checkbox"
-              checked={inviteAccountless}
-              onChange={(e) => setInviteAccountless(e.target.checked)}
-              className="h-4 w-4 rounded border-zinc-300 text-orange-600 focus:ring-orange-500"
-            />
-            Invite without an Aldriva account (verify by phone last four digits)
-          </label>
-
-          <div className="sm:col-span-2">
-            <label className="block text-xs font-bold text-zinc-700 uppercase tracking-wider mb-1">
-              Email Address
-            </label>
-            <input
-              type="email"
-              required
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
-              placeholder="staff@example.com"
-              className="w-full rounded-xl border border-zinc-200 px-3.5 py-2.5 text-sm font-semibold text-zinc-900 focus:ring-2 focus:ring-orange-500 focus:outline-none"
-            />
-          </div>
-
-          {inviteAccountless && (
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-bold text-zinc-700 uppercase tracking-wider mb-1">
-                Phone Number (E.164)
-              </label>
-              <input
-                type="tel"
-                inputMode="tel"
-                required
-                value={invitePhone}
-                onChange={(e) => setInvitePhone(e.target.value)}
-                placeholder="+2348012345678"
-                autoComplete="tel"
-                className="w-full rounded-xl border border-zinc-200 px-3.5 py-2.5 text-sm font-semibold text-zinc-900 focus:ring-2 focus:ring-orange-500 focus:outline-none"
-              />
-            </div>
-          )}
-
-          <div className="sm:col-span-1">
-            <label className="block text-xs font-bold text-zinc-700 uppercase tracking-wider mb-1">
-              {t("staffRoleLabel")} <span className="font-semibold normal-case text-zinc-400">(optional)</span>
-            </label>
-            <input
-              type="text"
-              value={inviteRoleLabel}
-              onChange={(e) => setInviteRoleLabel(e.target.value)}
-              placeholder={t("staffRoleLabelPlaceholder")}
-              maxLength={80}
-              className="w-full rounded-xl border border-zinc-200 px-3.5 py-2.5 text-sm font-semibold text-zinc-900 focus:ring-2 focus:ring-orange-500 focus:outline-none"
-            />
-          </div>
-
-          <div className="sm:col-span-1">
-            <label className="block text-xs font-bold text-zinc-700 uppercase tracking-wider mb-1">
-              {t("staffPositionLabel")} <span className="font-semibold normal-case text-zinc-400">(optional)</span>
-            </label>
-            <input
-              type="text"
-              value={invitePositionLabel}
-              onChange={(e) => setInvitePositionLabel(e.target.value)}
-              placeholder={t("staffPositionLabelPlaceholder")}
-              maxLength={80}
-              className="w-full rounded-xl border border-zinc-200 px-3.5 py-2.5 text-sm font-semibold text-zinc-900 focus:ring-2 focus:ring-orange-500 focus:outline-none"
-            />
-          </div>
-
-          <div className="sm:col-span-1">
-            <label className="block text-xs font-bold text-zinc-700 uppercase tracking-wider mb-1">
-              {t("staffName")} <span className="font-semibold normal-case text-zinc-400">(optional)</span>
-            </label>
-            <input
-              type="text"
-              value={inviteStaffName}
-              required={inviteAccountless}
-              onChange={(e) => setInviteStaffName(e.target.value)}
-              placeholder={t("staffNamePlaceholder")}
-              maxLength={120}
-              className="w-full rounded-xl border border-zinc-200 px-3.5 py-2.5 text-sm font-semibold text-zinc-900 focus:ring-2 focus:ring-orange-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-zinc-700 uppercase tracking-wider mb-1">
-              Role Permission
-            </label>
-            <select
-              value={inviteRole}
-              onChange={(e) => {
-                const role = e.target.value as "event_manager" | "ticket_scanner";
-                setInviteRole(role);
-                // Reset to each role's default rather than leaving whatever
-                // the organizer last picked for the other role.
-                setInviteAccountless(role === "ticket_scanner");
-              }}
-              className="w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm font-bold text-zinc-900 focus:ring-2 focus:ring-orange-500 focus:outline-none"
-            >
-              <option value="ticket_scanner">{t("staffPermissionScanner")}</option>
-              <option value="event_manager">{t("staffPermissionManager")}</option>
-            </select>
-          </div>
-
-          <div className="sm:col-span-6">
+        {!inviteFormOpen ? (
           <button
-            type="submit"
-            disabled={submittingInvite || !inviteEmail.trim()}
-            className="rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-black text-white hover:bg-orange-700 disabled:opacity-50 flex items-center justify-center gap-2"
+            type="button"
+            onClick={() => setInviteFormOpen(true)}
+            className="flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-black text-white hover:bg-orange-700"
           >
-            {submittingInvite ? <Loader2 className="animate-spin h-4 w-4" /> : <Mail size={16} />}
-            Send Invitation
+            <UserPlus size={16} /> {t("inviteStaffButton")}
           </button>
-          </div>
-        </form>
+        ) : (
+          <>
+            <h2 className="flex items-center gap-2 border-b border-zinc-100 pb-3 text-lg font-black text-zinc-950">
+              <UserPlus size={18} className="text-orange-600" /> Invite Event Staff
+            </h2>
+            <form onSubmit={handleSendInvite} className="mt-4 grid gap-4 sm:grid-cols-6 items-end">
+              <label className="sm:col-span-6 flex items-center gap-2 text-sm font-semibold text-zinc-700">
+                <input
+                  type="checkbox"
+                  checked={inviteAccountless}
+                  disabled={inviteRole === "event_manager"}
+                  onChange={(e) => setInviteAccountless(e.target.checked)}
+                  className="h-4 w-4 rounded border-zinc-300 text-orange-600 focus:ring-orange-500 disabled:opacity-50"
+                />
+                Invite without an Aldriva account (verify by phone last four digits)
+                {inviteRole === "event_manager" && (
+                  <span className="font-semibold normal-case text-zinc-400">
+                    {t("eventManagerAccountRequiredNote")}
+                  </span>
+                )}
+              </label>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-zinc-700 uppercase tracking-wider mb-1">
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="staff@example.com"
+                  className="w-full rounded-xl border border-zinc-200 px-3.5 py-2.5 text-sm font-semibold text-zinc-900 focus:ring-2 focus:ring-orange-500 focus:outline-none"
+                />
+              </div>
+
+              {inviteAccountless && (
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-zinc-700 uppercase tracking-wider mb-1">
+                    Phone Number (E.164)
+                  </label>
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    required
+                    value={invitePhone}
+                    onChange={(e) => setInvitePhone(e.target.value)}
+                    onBlur={() => setInvitePhoneTouched(true)}
+                    placeholder="+2348012345678"
+                    autoComplete="tel"
+                    aria-invalid={invitePhoneTouched && !isValidInvitePhone(invitePhone)}
+                    className="w-full rounded-xl border border-zinc-200 px-3.5 py-2.5 text-sm font-semibold text-zinc-900 focus:ring-2 focus:ring-orange-500 focus:outline-none"
+                  />
+                  <p className="mt-1 text-xs font-semibold text-zinc-400">{t("invitePhoneHint")}</p>
+                  {invitePhoneTouched && !isValidInvitePhone(invitePhone) && (
+                    <p role="alert" className="mt-1 text-xs font-bold text-red-600">
+                      {t("invitePhoneError")}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="sm:col-span-1">
+                <label className="block text-xs font-bold text-zinc-700 uppercase tracking-wider mb-1">
+                  {t("staffRoleLabel")} <span className="font-semibold normal-case text-zinc-400">(optional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={inviteRoleLabel}
+                  onChange={(e) => setInviteRoleLabel(e.target.value)}
+                  placeholder={t("staffRoleLabelPlaceholder")}
+                  maxLength={80}
+                  className="w-full rounded-xl border border-zinc-200 px-3.5 py-2.5 text-sm font-semibold text-zinc-900 focus:ring-2 focus:ring-orange-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="sm:col-span-1">
+                <label className="block text-xs font-bold text-zinc-700 uppercase tracking-wider mb-1">
+                  {t("staffPositionLabel")} <span className="font-semibold normal-case text-zinc-400">(optional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={invitePositionLabel}
+                  onChange={(e) => setInvitePositionLabel(e.target.value)}
+                  placeholder={t("staffPositionLabelPlaceholder")}
+                  maxLength={80}
+                  className="w-full rounded-xl border border-zinc-200 px-3.5 py-2.5 text-sm font-semibold text-zinc-900 focus:ring-2 focus:ring-orange-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="sm:col-span-1">
+                <label className="block text-xs font-bold text-zinc-700 uppercase tracking-wider mb-1">
+                  {t("staffName")}{" "}
+                  {inviteAccountless ? null : (
+                    <span className="font-semibold normal-case text-zinc-400">(optional)</span>
+                  )}
+                </label>
+                <input
+                  type="text"
+                  value={inviteStaffName}
+                  required={inviteAccountless}
+                  onChange={(e) => setInviteStaffName(e.target.value)}
+                  placeholder={t("staffNamePlaceholder")}
+                  maxLength={120}
+                  className="w-full rounded-xl border border-zinc-200 px-3.5 py-2.5 text-sm font-semibold text-zinc-900 focus:ring-2 focus:ring-orange-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-zinc-700 uppercase tracking-wider mb-1">
+                  Role Permission
+                </label>
+                <select
+                  value={inviteRole}
+                  onChange={(e) => {
+                    const role = e.target.value as "event_manager" | "ticket_scanner";
+                    setInviteRole(role);
+                    // Reset to each role's default rather than leaving whatever
+                    // the organizer last picked for the other role.
+                    setInviteAccountless(role === "ticket_scanner");
+                  }}
+                  className="w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm font-bold text-zinc-900 focus:ring-2 focus:ring-orange-500 focus:outline-none"
+                >
+                  <option value="ticket_scanner">{t("staffPermissionScanner")}</option>
+                  <option value="event_manager">{t("staffPermissionManager")}</option>
+                </select>
+              </div>
+
+              <div className="sm:col-span-6 flex items-center gap-3">
+                <button
+                  type="submit"
+                  disabled={submittingInvite || !inviteEmail.trim()}
+                  className="rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-black text-white hover:bg-orange-700 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {submittingInvite ? <Loader2 className="animate-spin h-4 w-4" /> : <Mail size={16} />}
+                  Send Invitation
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInviteFormOpen(false)}
+                  className="rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-sm font-bold text-zinc-600 hover:bg-zinc-50"
+                >
+                  {t("closeInviteForm")}
+                </button>
+              </div>
+            </form>
+          </>
+        )}
       </div>
 
       {/* Active Team Members List */}

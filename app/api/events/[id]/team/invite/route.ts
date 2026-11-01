@@ -92,6 +92,16 @@ export async function POST(
       );
     }
 
+    // event_manager requires an Aldriva account: a limited, account-less
+    // session (see migration 196) is scoped to door-staff permissions and
+    // must never be minted for the full-access manager role.
+    if (isAccountless && role === "event_manager") {
+      return NextResponse.json(
+        { error: "An Event Manager invitation requires an Aldriva account and cannot be account-less." },
+        { status: 400 }
+      );
+    }
+
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json({ error: "Enter a valid email address." }, { status: 400 });
     }
