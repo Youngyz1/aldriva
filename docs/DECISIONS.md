@@ -603,3 +603,17 @@ Decisions:
 Consequences: v1 tokens remain valid and normalize to ticket/check_in. Minting gated by SCANNER_TOKEN_V2_MINT. Phase 0 done on staging; Phase 1 this commit set. Typed code prefixes and the code registry arrive in Phase 2.
 
 Open items: typed code prefixes and code registry (Phase 2).
+
+## DEC-0063 — Scan code registry (Phase 2, issuance only)
+
+Context: DEC-0062 deferred typed code prefixes and a code registry to Phase 2, needed so a printed order/reservation receipt can carry a scannable barcode without exposing or reusing the customer-facing tracking/lookup token.
+
+Decisions:
+1. Random typed codes, not derived tokens: `scan_codes.code` is 16 bytes of `extensions.gen_random_bytes` output (80 bits), Crockford-base32-encoded (no I/L/O/U) and prefixed `O1-`/`R1-` by subject type. Codes are never derived from `order_number`, `tracking_token`, or `lookup_token`, so a leaked receipt barcode cannot be used to reconstruct, or be reconstructed from, the customer's own tracking link.
+2. Real foreign keys: `order_id`/`reservation_id` reference `public.orders`/`public.reservations` with `ON DELETE CASCADE`; a generated `subject_id` column and per-subject partial unique indexes keep exactly one code per subject. `branch_id` references `public.business_branches` and stays NULL until Phase 3 wires branch-scoped issuance.
+3. No scan action in this phase: `issue_scan_code` and `lookup_scan_code` only mint and resolve codes (identifiers/statuses only, never customer PII). Pick-up/deliver/seat/no-show actions, and wiring this into the live scanner, are later phases.
+4. Flag default off: `SCAN_CODES_ENABLED` gates the two issuance routes (404 when off); not enabled anywhere in this change.
+
+Consequences: `public.scan_codes` is service_role-only (RLS enabled, no policies, REVOKE ALL from PUBLIC/anon/authenticated). Both RPCs are SECURITY DEFINER with a fixed search_path and an explicit `auth.role() = 'service_role'` guard, matching the migration 196 precedent. The rollback refuses to run while any row exists, since a deleted code would make an already-printed barcode permanently unscannable.
+
+Open items: branch-scoped issuance/resolution (Phase 3), wiring `resolveScannedCode` into the live scanner routes so a scanned O1-/R1- code can drive pick-up/deliver/seat actions (Phase 3+).
