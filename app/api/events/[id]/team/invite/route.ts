@@ -14,7 +14,7 @@ import {
 } from "@/lib/staff/staff-labels";
 import { generateInviteToken, hashInviteToken } from "@/lib/staff/invite-tokens";
 import { normalizeE164Phone } from "@/lib/staff/phone";
-import { buildInviteWhatsAppUrl } from "@/lib/staff/whatsapp-invite-message";
+import { buildInviteWhatsAppUrl, ACCOUNTLESS_BROWSER_WARNING } from "@/lib/staff/whatsapp-invite-message";
 
 type EmailError = "not_configured" | "provider_error" | "invalid_recipient";
 
@@ -241,11 +241,18 @@ export async function POST(
       ? `Existing pending invitation for ${email} updated to ${roleLabel}.`
       : `Invitation created for ${email}.`;
 
+    // This route has no signal for the invited staff member's own locale
+    // preference (it runs for an arbitrary organizer's API request, not a
+    // locale-cookie-bearing page render) - the account-less browser notice
+    // is English-only until a real locale signal exists for this flow.
+    const locale: "en" | "fr" = "en";
     const whatsappUrl = buildInviteWhatsAppUrl({
       phone,
       eventTitle: event.title,
       acceptUrl,
       roleLabel,
+      isAccountless,
+      locale,
     }) ?? undefined;
 
     if (!process.env.RESEND_API_KEY) {
@@ -262,6 +269,9 @@ export async function POST(
 
     const resend = new Resend(process.env.RESEND_API_KEY);
     const fromAddress = `${BRAND.name} <${process.env.RESEND_FROM_EMAIL || BRAND.contactEmail}>`;
+    const accountlessBrowserNotice = isAccountless
+      ? `<p>${escapeHtml(ACCOUNTLESS_BROWSER_WARNING[locale])}</p>`
+      : "";
 
     const { error: sendErr } = await resend.emails.send({
       from: fromAddress,
@@ -275,6 +285,7 @@ export async function POST(
           <p style="margin: 28px 0;">
             <a href="${escapeHtml(acceptUrl)}" style="background:#f97316;color:#ffffff;padding:12px 24px;border-radius:9999px;text-decoration:none;font-weight:bold;display:inline-block;">Accept Invitation</a>
           </p>
+          ${accountlessBrowserNotice}
           <p style="color:#6b7280;font-size:13px;">If you were not expecting this invitation, you can safely ignore this email.</p>
         </div>
       `,

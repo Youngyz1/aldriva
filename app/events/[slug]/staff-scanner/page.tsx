@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
+import { getTranslations } from "next-intl/server";
 import { Button } from "@/components/ui/button";
 import ScannerClient from "@/app/dashboard/events/[id]/scan/ScannerClient";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
@@ -71,10 +72,11 @@ export default async function EventStaffScannerPage({
   const session = token ? await validateEventStaffSession(eventId, token) : null;
 
   if (!session) {
+    const t = await getTranslations("Events");
     return (
       <ReturnHome
-        title="Open your invitation link again"
-        message="This link has expired or your access was removed. Ask the organizer to resend your invitation."
+        title={t("staffScannerNoSessionHeading")}
+        message={t("staffScannerNoSessionBody")}
       />
     );
   }

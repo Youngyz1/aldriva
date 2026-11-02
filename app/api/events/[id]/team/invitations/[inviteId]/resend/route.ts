@@ -8,7 +8,7 @@ import { getSiteUrl } from "@/lib/site-url";
 import { BRAND } from "@/config/branding";
 import { hasEventOrOrganizerAccess } from "@/lib/event-auth";
 import { generateInviteToken, hashInviteToken } from "@/lib/staff/invite-tokens";
-import { buildInviteWhatsAppUrl } from "@/lib/staff/whatsapp-invite-message";
+import { buildInviteWhatsAppUrl, ACCOUNTLESS_BROWSER_WARNING } from "@/lib/staff/whatsapp-invite-message";
 
 type EmailError = "not_configured" | "provider_error" | "invalid_recipient";
 
@@ -162,11 +162,16 @@ export async function POST(
     const acceptUrl = invite.is_accountless
       ? `${getSiteUrl().replace(/\/$/, "")}/events/team/redeem#token=${encodeURIComponent(newToken)}`
       : `${getSiteUrl().replace(/\/$/, "")}/events/team/accept?token=${encodeURIComponent(newToken)}`;
+    // No locale signal exists for this flow (see team/invite/route.ts) -
+    // the account-less browser notice is English-only for now.
+    const locale: "en" | "fr" = "en";
     const whatsappUrl = buildInviteWhatsAppUrl({
       phone: invite.phone,
       eventTitle: event.title,
       acceptUrl,
       roleLabel,
+      isAccountless: invite.is_accountless,
+      locale,
     }) ?? undefined;
 
     if (!process.env.RESEND_API_KEY) {
@@ -182,6 +187,9 @@ export async function POST(
 
     const resend = new Resend(process.env.RESEND_API_KEY);
     const fromAddress = `${BRAND.name} <${process.env.RESEND_FROM_EMAIL || BRAND.contactEmail}>`;
+    const accountlessBrowserNotice = invite.is_accountless
+      ? `<p>${escapeHtml(ACCOUNTLESS_BROWSER_WARNING[locale])}</p>`
+      : "";
 
     const { error: sendErr } = await resend.emails.send({
       from: fromAddress,
@@ -195,6 +203,7 @@ export async function POST(
           <p style="margin: 28px 0;">
             <a href="${acceptUrl}" style="background:#f97316;color:#ffffff;padding:12px 24px;border-radius:9999px;text-decoration:none;font-weight:bold;display:inline-block;">Accept Invitation</a>
           </p>
+          ${accountlessBrowserNotice}
           <p style="color:#6b7280;font-size:13px;">If you were not expecting this invitation, you can safely ignore this email.</p>
         </div>
       `,

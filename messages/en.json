@@ -527,6 +527,8 @@
     "staffAcceptNameLabel": "Confirm your display name",
     "staffAcceptButton": "Accept invitation",
     "staffAccepting": "Accepting…",
+    "staffScannerNoSessionHeading": "This scanner isn't open on this device",
+    "staffScannerNoSessionBody": "Staff access works only in the browser where you accepted your invitation. Open it there, or ask the organizer to send you a new access link.",
     "scannerActivityTitle": "Your scan activity",
     "eventStaff": "Event staff",
     "assignedEntrance": "Assigned entrance",
