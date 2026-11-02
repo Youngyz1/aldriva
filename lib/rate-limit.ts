@@ -259,6 +259,18 @@ export const RATE_LIMITS = {
    */
   invitationRedemption: { limit: 5, windowSeconds: 600 },
   ipInvitationRedemption: { limit: 100, windowSeconds: 3600 },
+
+  /**
+   * Phase 2: scan code issuance for printed receipt barcodes
+   * (POST /api/scan-codes/order and /reservation). Per-token-hash bucket
+   * limits targeted probing of a single tracking/lookup token; per-IP
+   * bucket limits spray across tokens from one source. Both fail-closed,
+   * same posture as event team invitation redemption above.
+   */
+  scanCodeOrderIssue: { limit: 10, windowSeconds: 600 },
+  ipScanCodeOrderIssue: { limit: 60, windowSeconds: 3600 },
+  scanCodeReservationIssue: { limit: 10, windowSeconds: 600 },
+  ipScanCodeReservationIssue: { limit: 60, windowSeconds: 3600 },
 } as const;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

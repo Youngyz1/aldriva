@@ -267,5 +267,9 @@
   "lib/__tests__/checkins-export-manager-gate.test.cjs",
   "lib/__tests__/invite-phone-validation.test.cjs",
   "lib/__tests__/invite-route-event-manager-accountless-reject.test.cjs",
-  "lib/__tests__/team-invite-form-fixes.test.cjs"
+  "lib/__tests__/team-invite-form-fixes.test.cjs",
+  "lib/scan-codes/__tests__/format.test.cjs",
+  "lib/scan-codes/__tests__/migration-212.test.cjs",
+  "lib/scan-codes/__tests__/resolve.test.cjs",
+  "lib/scan-codes/__tests__/routes.test.cjs"
 ]
