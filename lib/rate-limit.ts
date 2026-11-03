@@ -271,6 +271,8 @@ export const RATE_LIMITS = {
   ipScanCodeOrderIssue: { limit: 60, windowSeconds: 3600 },
   scanCodeReservationIssue: { limit: 10, windowSeconds: 600 },
   ipScanCodeReservationIssue: { limit: 60, windowSeconds: 3600 },
+  scanActionIssue: { limit: 30, windowSeconds: 600 },
+  ipScanAction: { limit: 60, windowSeconds: 3600 },
 } as const;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

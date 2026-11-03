@@ -1,5 +1,5 @@
 import type { OrderStatus } from "@/lib/orders/transition-core";
-import type { ReservationStatus } from "@/lib/actions/reservations";
+import type { OrderRowRecord } from "@/lib/orders/transition-core";
 
 export type ScanAction = "pick_up" | "deliver" | "seat" | "no_show" | "refund";
 
@@ -48,7 +48,7 @@ export type Actor = ActorUser | ActorWorker | ActorToken;
 export interface ScanOrderInput {
   admin: ReturnType<typeof import("@/lib/supabase-admin").createSupabaseAdmin>;
   actor: Actor;
-  order: import("@/lib/orders/transition-core").OrderRowRecord;
+  order: OrderRowRecord;
   organizerId: string;
   action: ScanAction;
   cashCollected: boolean;
@@ -92,10 +92,4 @@ export interface ScanRouteInput {
   clientScannedAt?: string | null;
   deviceId?: string | null;
   cashCollected?: boolean;
-}
-
-export interface ScanRejection {
-  reason: string;
-  status: number;
-  body: { error: string; reason?: string };
 }

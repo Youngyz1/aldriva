@@ -6,20 +6,18 @@ import { checkRateLimitFailClosed } from "@/lib/rate-limit";
 import { isScanActionsEnabled } from "@/lib/scan-actions/flag";
 import { runScanAction } from "@/lib/scan-actions/run";
 
-const SCAN_ACTIONS = ["pick_up", "deliver", "seat", "no_show"] as const;
+const SCAN_ACTIONS = ["pick_up", "deliver", "seat", "no_show", "refund"] as const;
 
 const BodySchema = z.object({
   code: z.string().min(1).max(128),
   action: z.enum(SCAN_ACTIONS),
   clientScanId: z.string().max(64).optional().nullable(),
-  clientScannedAt: z.string().datetime().optional().nullable(),
+  clientScannedAt: z.string().datetime({ offset: true }).optional().nullable(),
   deviceId: z.string().max(64).optional().nullable(),
   cashCollected: z.boolean().optional().nullable(),
 });
 
-const NOT_FOUND = { error: "not_found" };
 const INVALID_REQUEST = { error: "invalid_request" };
-const FORBIDDEN = { error: "forbidden" };
 const RATE_LIMITED = { error: "rate_limited" };
 const SERVICE_UNAVAILABLE = { error: "service_unavailable" };
 
@@ -35,10 +33,10 @@ function json(body: unknown, status: number, retryAfter?: number) {
 
 export async function POST(request: NextRequest) {
   if (!isScanActionsEnabled()) {
-    return json(NOT_FOUND, 404);
+    return json({ error: "not_found" }, 404);
   }
 
-  // Same-origin check unless Bearer token is used
+  // Same-origin check unless a scanner Bearer token verifies
   const authHeader = request.headers.get("authorization");
   const hasBearer = authHeader && authHeader.startsWith("Bearer ");
 
@@ -58,9 +56,8 @@ export async function POST(request: NextRequest) {
     return json(SERVICE_UNAVAILABLE, 503);
   }
 
-  const cryptoModule = await import("node:crypto");
-  const ipHash = cryptoModule.createHash("sha256").update(trustedIp).digest("hex");
-  const ipLimit = await checkRateLimitFailClosed("ipScanCodeOrderIssue", `ip:${ipHash}`);
+  const ipHash = (await import("node:crypto")).createHash("sha256").update(trustedIp).digest("hex");
+  const ipLimit = await checkRateLimitFailClosed("ipScanAction", `ip:${ipHash}`);
   if (!ipLimit.allowed) {
     return json(RATE_LIMITED, 429, ipLimit.retryAfter);
   }
@@ -94,6 +91,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (!result.ok) {
+      // Business rejections return HTTP 200 so offline sync can read them
       switch (result.reason) {
         case "forbidden":
           return json({ error: "forbidden", reason: result.reason }, 403);
@@ -101,18 +99,11 @@ export async function POST(request: NextRequest) {
           return json({ error: "not_found", reason: result.reason }, 404);
         case "client_scan_id_reused":
           return json({ error: "conflict", reason: result.reason }, 409);
-        case "payment_required":
-        case "cash_confirmation_required":
-        case "courier_required":
-        case "fulfilment_not_supported":
-        case "too_early":
-        case "action_not_supported":
-          return json({ error: "unprocessable", reason: result.reason }, 422);
-        case "invalid_transition":
-        case "status_changed":
-          return json({ error: "conflict", reason: result.reason }, 409);
         default:
-          return json({ error: "unprocessable", reason: result.reason }, 422);
+          // invalid_transition, payment_required, cash_confirmation_required,
+          // courier_required, fulfilment_not_supported, too_early,
+          // action_not_supported, status_changed
+          return json({ outcome: "rejected", reason: result.reason }, 200);
       }
     }
 

@@ -21,7 +21,6 @@ import { resolveBusinessReadyTime } from "@/lib/orders/ready-time";
 import {
   executeOrderStatusTransitionCore,
   type OrderRowRecord,
-  type OrderStatus,
   type CancellationReasonCode,
   type UpdateOrderStatusInput,
   type UpdateOrderStatusResult,
@@ -31,11 +30,6 @@ import {
   DELIVERY_TRANSITION_GRAPH,
   DINE_IN_TRANSITION_GRAPH,
 } from "@/lib/orders/transition-graphs";
-
-// Transition graphs moved to lib/orders/transition-graphs.ts (pure move).
-// Kept here as text reference for source-level tests:
-//   PICKUP_TRANSITION_GRAPH: ready: ["completed", "cancelled"]
-//   DELIVERY_TRANSITION_GRAPH: ready: ["out_for_delivery", "cancelled"]
 
 
 export type { OrderItemInput, SubmitOrderRequestInput, SubmitOrderResult };

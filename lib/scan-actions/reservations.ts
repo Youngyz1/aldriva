@@ -42,7 +42,7 @@ export async function runReservationScanAction({
     };
   }
 
-  const result = data as {
+  const result = (data as any[])?.[0] as {
     outcome: string;
     from_status: string;
     to_status: string | null;

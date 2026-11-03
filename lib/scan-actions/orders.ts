@@ -1,4 +1,4 @@
-import type { OrderStatus, OrderRowRecord } from "@/lib/orders/transition-core";
+import type { OrderStatus } from "@/lib/orders/transition-core";
 import {
   PICKUP_TRANSITION_GRAPH,
   DELIVERY_TRANSITION_GRAPH,
@@ -8,13 +8,7 @@ import {
   executeOrderStatusTransitionCore,
   type UpdateOrderStatusInput,
 } from "@/lib/orders/transition-core";
-import type { Actor, ScanOrderInput, ScanOrderResult, ScanAction } from "./types";
-
-const ADMIN_ROLES = ["owner", "admin", "manager"];
-
-function isAdminActor(actor: Actor): boolean {
-  return actor.kind === "user";
-}
+import type { Actor, ScanOrderInput, ScanOrderResult } from "./types";
 
 function getCourierActor(actor: Actor): { workerId: string; role: string } | null {
   if (actor.kind === "worker") {
@@ -24,7 +18,7 @@ function getCourierActor(actor: Actor): { workerId: string; role: string } | nul
 }
 
 function paymentGated(nextStatus: OrderStatus): boolean {
-  return ["accepted", "preparing", "ready", "picked_up", "out_for_delivery"].includes(nextStatus as OrderStatus);
+  return ["accepted", "preparing", "ready", "picked_up", "out_for_delivery", "completed", "delivered"].includes(nextStatus as OrderStatus);
 }
 
 function isTerminalSuccess(nextStatus: OrderStatus): boolean {
@@ -54,7 +48,7 @@ function alreadyDoneOrRejected(
 }
 
 export async function runOrderScanAction(input: ScanOrderInput): Promise<ScanOrderResult> {
-  const { admin, actor, order, organizerId, action, cashCollected, scanEventId } = input;
+  const { admin, actor, order, organizerId, action, cashCollected } = input;
   const fromStatus = order.status as OrderStatus;
   const fulfilment_type = order.fulfilment_type as "pickup" | "delivery" | "dine_in";
   const payment_method = order.payment_method;
