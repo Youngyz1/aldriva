@@ -1,55 +1,35 @@
-import type { OrderStatus } from "@/lib/orders/transition-core";
-import type { OrderRowRecord } from "@/lib/orders/transition-core";
+import type { OrderRowRecord, OrderStatus } from "@/lib/orders/transition-core";
 
 export type ScanAction = "pick_up" | "deliver" | "seat" | "no_show" | "refund";
 
-export type ScanOutcome =
-  | "success"
-  | "already_done"
-  | "rejected"
-  | "conflict"
-  | "invalid_transition"
-  | "action_not_supported"
-  | "fulfilment_not_supported";
+export type ScanOutcome = "success" | "already_done" | "rejected" | "conflict" | "error";
 
 export type ScanErrorCode =
   | "payment_required"
   | "cash_confirmation_required"
   | "courier_required"
   | "status_changed"
-  | "payment_collection_required"
-  | "online_payment_required"
-  | "order_already_updated"
-  | "client_scan_id_reused"
+  | "invalid_transition"
+  | "fulfilment_not_supported"
+  | "action_not_supported"
   | "too_early"
   | "reason_required"
   | "not_found"
-  | "forbidden";
+  | "client_scan_id_reused";
 
 export interface ActorUser {
   kind: "user";
   userId: string;
 }
 
-export interface ActorWorker {
-  kind: "worker";
-  workerId: string;
-  role: string;
-  name: string | null;
-}
-
-export interface ActorToken {
-  kind: "token";
-  scope: { tenantId: string; businessId?: string | null; branchId?: string | null };
-}
-
-export type Actor = ActorUser | ActorWorker | ActorToken;
+export type Actor = ActorUser;
 
 export interface ScanOrderInput {
   admin: ReturnType<typeof import("@/lib/supabase-admin").createSupabaseAdmin>;
   actor: Actor;
   order: OrderRowRecord;
   organizerId: string;
+  expectedBusinessId: string | null;
   action: ScanAction;
   cashCollected: boolean;
   scanEventId: string;
@@ -58,32 +38,44 @@ export interface ScanOrderInput {
 export interface ScanOrderResult {
   ok: boolean;
   outcome: ScanOutcome;
-  fromStatus: OrderStatus;
-  toStatus: OrderStatus;
-  reason: string | null;
-  paymentStatus?: string | null;
+  fromStatus: OrderStatus | null;
+  toStatus: OrderStatus | null;
+  reason: ScanErrorCode | null;
+  paymentStatus: string | null;
+  shouldFinalize: boolean;
 }
 
 export interface ScanReservationResult {
   ok: boolean;
-  outcome: string;
-  fromStatus: string;
+  outcome: ScanOutcome;
+  fromStatus: string | null;
   toStatus: string | null;
-  reason: string | null;
-  paymentStatus?: string | null;
-  branchId?: string | null;
+  reason: ScanErrorCode | null;
+  paymentStatus: string | null;
+  branchId: string | null;
+  eventFinalized: boolean | null;
+  shouldFinalize: boolean;
 }
 
-export interface ScanResult {
-  ok: boolean;
-  outcome: ScanOutcome;
-  codeType: "order" | "reservation" | "ticket";
+export interface ScanDoneResult {
+  kind: "done";
+  outcome: Extract<ScanOutcome, "success" | "already_done" | "rejected">;
+  codeType: "order" | "reservation";
   action: ScanAction;
   fromStatus: string | null;
   toStatus: string | null;
-  eventId: string | null;
-  reason?: string | null;
+  eventId: string;
+  reason: string | null;
+  paymentStatus: string | null;
 }
+
+export interface ScanFailureResult {
+  kind: "failure";
+  failure: "unauthorized" | "not_found" | "conflict" | "rate_limited" | "unavailable";
+  retryAfter?: number;
+}
+
+export type ScanResult = ScanDoneResult | ScanFailureResult;
 
 export interface ScanRouteInput {
   code: string;

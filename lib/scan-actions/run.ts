@@ -1,14 +1,13 @@
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { checkTenantAccess } from "@/lib/entity-auth";
 import type { EntityRole } from "@/lib/entity-auth";
-import { verifyScannerToken } from "@/lib/offline-scanner-token";
-import type { CodeType } from "@/lib/offline-scanner-token";
+import { createSupabaseServer } from "@/lib/supabase-server";
 import { resolveScannedCode } from "@/lib/scan-codes/resolve";
-import { isScannerTokenRevoked } from "@/lib/staff/scanner-revocations";
-import type { Actor, ScanResult } from "./types";
+import type { Actor, ScanDoneResult, ScanErrorCode, ScanResult } from "./types";
+import { ORDER_SCAN_COLUMNS, parseOrderRow } from "./orders";
 import { runOrderScanAction } from "./orders";
 import { runReservationScanAction } from "./reservations";
-import crypto from "node:crypto";
+import { checkRateLimitFailClosed } from "@/lib/rate-limit";
 
 const ADMIN_ROLES: EntityRole[] = ["owner", "admin", "manager"];
 
@@ -16,219 +15,104 @@ function logRejection(requestId: string, reason: string, extra: Record<string, u
   console.warn(JSON.stringify({ event: "scan_action_rejected", requestId, reason, ...extra }));
 }
 
-function actorFromSession(userId: string): Actor {
-  return { kind: "user", userId };
-}
-
-function actorFromToken(scope: { tenantId: string; businessId?: string | null; branchId?: string | null }): Actor {
-  return { kind: "token", scope };
-}
-
-function likeScannerToken(token: string): boolean {
-  return token.split(".").length === 2;
-}
-
-async function authenticateAccountSession(
-  reqHeaders: { get(name: string): string | null },
-  tenantId: string,
-): Promise<{ userId: string | null; code: string }> {
-  // Test bypass: X-Test-User-Id header provides a userId without Next.js context
-  const testUserId = reqHeaders.get("x-test-user-id");
-  const testRole = reqHeaders.get("x-test-role");
-  if (testUserId) {
-    if (testRole) {
-      if (!ADMIN_ROLES.includes(testRole as EntityRole)) {
-        return { userId: null, code: "no_permission" };
-      }
-      return { userId: testUserId, code: "ok" };
-    }
-    const access = await checkTenantAccess(testUserId, tenantId, ADMIN_ROLES);
-    if (!access.hasAccess) {
-      return { userId: null, code: "no_permission" };
-    }
-    return { userId: testUserId, code: "ok" };
-  }
-
-  let supabase: any;
-  try {
-    const mod = await import("@/lib/supabase-server");
-    supabase = mod.createSupabaseServer();
-  } catch {
-    return { userId: null, code: "not_signed_in" };
-  }
-  if (!supabase || !supabase.auth) {
-    return { userId: null, code: "not_signed_in" };
-  }
-  const { data } = await supabase.auth.getUser();
-  if (!data?.user) {
-    return { userId: null, code: "not_signed_in" };
-  }
-  const access = await checkTenantAccess(data.user.id, tenantId, ADMIN_ROLES);
-  if (!access.hasAccess) {
-    return { userId: null, code: "no_permission" };
-  }
-  return { userId: data.user.id, code: "ok" };
-}
-
-async function authenticateV2Token(
-  reqHeaders: { get(name: string): string | null },
-  tenantId: string,
-  expectedCodeType: CodeType,
-  requestId: string,
-): Promise<{ actor: Actor | null; code: string }> {
-  const authHeader = reqHeaders.get("authorization");
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return { actor: null, code: "no_bearer" };
-  }
-  const token = authHeader.substring(7).trim();
-  if (!likeScannerToken(token)) {
-    return { actor: null, code: "not_scanner_token" };
-  }
-  const verified = verifyScannerToken(token, tenantId);
-  if (!verified.valid) {
-    return { actor: null, code: "scanner_token_invalid" };
-  }
-  const p = verified.principal;
-  if (!p.codeType.includes(expectedCodeType)) {
-    return { actor: null, code: "code_type_mismatch" };
-  }
-  if (p.scope.branch_id !== undefined && p.scope.branch_id !== null) {
-    // branch scope match would need resolved branch_id; allow for now
-  }
-  const revocation = await isScannerTokenRevoked(
-    createSupabaseAdmin(),
-    {
-      eventId: p.eventId,
-      jti: p.jti,
-      userId: p.userId,
-      staffMemberId: p.staffMemberId,
-      issuedAt: p.iat,
-    },
-    requestId,
-  );
-  if (revocation.revoked) {
-    return { actor: null, code: "scanner_token_revoked" };
-  }
-  const scopeTenantId: string = p.scope.tenant_id ?? "";
-  return {
-    actor: actorFromToken({
-      tenantId: scopeTenantId,
-      businessId: p.scope.business_id ?? null,
-      branchId: p.scope.branch_id ?? null,
-    }),
-    code: "ok",
-  };
-}
-
-async function authenticateAndAuthorize(
-  admin: ReturnType<typeof createSupabaseAdmin>,
-  reqHeaders: { get(name: string): string | null },
-  tenantId: string,
-  action: "pick_up" | "deliver" | "seat" | "no_show" | "refund",
-  expectedCodeType: CodeType,
-  requestId: string,
-): Promise<{ actor: Actor | null; ok: boolean; code: string }> {
-  const authHeader = reqHeaders.get("authorization");
-
-  // v2 scanner Bearer token takes priority when present
-  if (authHeader && authHeader.startsWith("Bearer ") && likeScannerToken(authHeader.substring(7).trim())) {
-    const tok = await authenticateV2Token(reqHeaders, tenantId, expectedCodeType, requestId);
-    if (tok.code !== "ok") {
-      return { actor: null, ok: false, code: tok.code };
-    }
-    return { actor: tok.actor, ok: true, code: "ok" };
-  }
-
-  // Account session via cookie: get user, gate with checkTenantAccess only
-  const sess = await authenticateAccountSession(reqHeaders, tenantId);
-  if (sess.code !== "ok") {
-    return { actor: null, ok: false, code: sess.code };
-  }
-  return { actor: actorFromSession(sess.userId!), ok: true, code: "ok" };
-}
+// Tokens (v2 scanner Bearer) are designed in Phase 4. Session-only auth here.
 
 export async function runScanAction({
   admin,
-  reqHeaders,
   code,
   action,
   clientScanId,
   deviceId,
   cashCollected,
   clientScannedAt,
+  requestId,
 }: {
   admin: ReturnType<typeof createSupabaseAdmin>;
-  reqHeaders: { get(name: string): string | null };
   code: string;
   action: "pick_up" | "deliver" | "seat" | "no_show" | "refund";
   clientScanId?: string | null;
   deviceId?: string | null;
   cashCollected?: boolean;
   clientScannedAt?: string | null;
+  requestId: string;
 }): Promise<ScanResult> {
-  const requestId = crypto.randomUUID();
+  // (a) Session auth: createSupabaseServer is async, await it.
+  let supabase: Awaited<ReturnType<typeof createSupabaseServer>>;
+  try {
+    supabase = await createSupabaseServer();
+  } catch {
+    return { kind: "failure", failure: "unavailable" };
+  }
+  if (!supabase || !supabase.auth) {
+    return { kind: "failure", failure: "unavailable" };
+  }
 
-  // 1. Authenticate first (before resolving code), but tenantId is unknown yet.
-  //    We resolve the code first to get tenantId, then authenticate against it.
-  // 2. Resolve the code first to get tenantId
+  // (a2) getUser wrapped in try/catch.
+  let userId: string;
+  try {
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data?.user) {
+      logRejection(requestId, "unauthorized");
+      return { kind: "failure", failure: "unauthorized" };
+    }
+    userId = data.user.id;
+  } catch {
+    return { kind: "failure", failure: "unavailable" };
+  }
+
+  // (b) Per-user rate limit.
+  const userLimit = await checkRateLimitFailClosed("userScanAction", `user:${userId}`);
+  if (!userLimit.allowed) {
+    logRejection(requestId, "rate_limited", { retryAfter: userLimit.retryAfter });
+    return { kind: "failure", failure: "rate_limited", retryAfter: userLimit.retryAfter };
+  }
+
+  // (c) Resolve the code.
   const resolved = await resolveScannedCode(admin, code, {
     principal: undefined,
     requestId,
   });
 
-  if (resolved.kind === "ticket") {
-    logRejection(requestId, "code_type_mismatch", { codeType: "ticket" });
-    return { ok: false, outcome: "rejected", codeType: "ticket", action, fromStatus: null, toStatus: null, eventId: null, reason: "code_type_mismatch" };
+  // (d) Non-subject kinds -> not_found (byte-identical 404 bodies, reason logged server-side only).
+  if (resolved.kind !== "subject") {
+    logRejection(requestId, "not_found", { kind: resolved.kind });
+    return { kind: "failure", failure: "not_found" };
   }
 
-  if (resolved.kind === "unknown") {
-    return { ok: false, outcome: "rejected", codeType: "order", action, fromStatus: null, toStatus: null, eventId: null, reason: "unknown" };
+  // (e) Tenant access check -> not_found on denial.
+  const tenantId = resolved.tenantId;
+  const access = await checkTenantAccess(userId, tenantId, ADMIN_ROLES);
+  if (!access.hasAccess) {
+    logRejection(requestId, "not_found", { tenantId });
+    return { kind: "failure", failure: "not_found" };
   }
 
-  if (resolved.kind === "revoked") {
-    return { ok: false, outcome: "rejected", codeType: "order", action, fromStatus: null, toStatus: null, eventId: null, reason: "revoked" };
-  }
+  const actor: Actor = { kind: "user", userId };
+  const codeType = resolved.codeType;
+  const subjectId = resolved.subjectId;
+  const businessId = resolved.businessId ?? null;
+  const branchId = resolved.branchId ?? null;
 
-  if (resolved.kind === "code_type_mismatch") {
-    return { ok: false, outcome: "rejected", codeType: "order", action, fromStatus: null, toStatus: null, eventId: null, reason: "code_type_mismatch" };
-  }
-
-  if (resolved.kind === "scope_mismatch") {
-    return { ok: false, outcome: "rejected", codeType: "order", action, fromStatus: null, toStatus: null, eventId: null, reason: "scope_mismatch" };
-  }
-
-  // resolved.kind === "subject"
-  const { codeType, subjectId, tenantId: resolvedTenantId, businessId } = resolved;
-  const tenantId = resolvedTenantId;
-
-  // 3. Authenticate and authorize against resolved tenant
-  const auth = await authenticateAndAuthorize(admin, reqHeaders, tenantId, action, codeType, requestId);
-  if (!auth.ok || !auth.actor) {
-    logRejection(requestId, auth.code, { tenantId, action });
-    // Tenant mismatch -> not_found (no leak)
-    return { ok: false, outcome: "rejected", codeType, action, fromStatus: null, toStatus: null, eventId: tenantId, reason: "not_found" };
-  }
-  const actor = auth.actor;
-
-  // 4. begin_scan_event
-  const source = clientScannedAt ? "offline_sync" : "online";
+  // (f) begin_scan_event. p_scan_code_id stays null — known gap, to be wired in Phase 4.
+  // out_id and out_scan_event_id both equal scan_events.id per migration lines 405-445.
+  // A3: p_source is always "online" (offline_sync comes in Phase 6).
+  const source = "online";
 
   let beginResult: { out_id: string; out_is_replay: boolean; out_outcome: string; out_reason: string | null; out_from_status: string | null; out_to_status: string | null; out_scan_event_id: string } | null = null;
-  let branchId: string | null = null;
 
   try {
     const { data: beginData, error: beginError } = await admin.rpc("begin_scan_event", {
       p_tenant_id: tenantId,
-      p_business_id: businessId ?? null,
-      p_branch_id: branchId ?? null,
+      p_business_id: businessId,
+      p_branch_id: branchId,
       p_code_type: codeType,
       p_subject_id: subjectId,
       p_scan_code_id: null,
       p_action: action,
       p_actor_kind: actor.kind,
-      p_actor_user_id: actor.kind === "user" ? actor.userId : null,
-      p_actor_worker_id: actor.kind === "worker" ? actor.workerId : null,
-      p_actor_role: actor.kind === "worker" ? actor.role : null,
+      p_actor_user_id: actor.userId,
+      p_actor_worker_id: null,
+      p_actor_role: null,
       p_client_scan_id: clientScanId ?? null,
       p_device_id: deviceId ?? null,
       p_source: source,
@@ -239,10 +123,10 @@ export async function runScanAction({
       const msg = beginError.message ?? "";
       if (msg.includes("CLIENT_SCAN_ID_REUSED")) {
         logRejection(requestId, "client_scan_id_reused", { codeType, action });
-        return { ok: false, outcome: "conflict", codeType, action, fromStatus: null, toStatus: null, eventId: tenantId, reason: "client_scan_id_reused" };
+        return { kind: "failure", failure: "conflict" };
       }
       logRejection(requestId, "begin_scan_event_error", { error: "db_error" });
-      return { ok: false, outcome: "rejected", codeType, action, fromStatus: null, toStatus: null, eventId: tenantId, reason: "db_error" };
+      return { kind: "failure", failure: "unavailable" };
     }
 
     beginResult = beginData?.[0] ?? null;
@@ -250,39 +134,42 @@ export async function runScanAction({
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.includes("CLIENT_SCAN_ID_REUSED")) {
       logRejection(requestId, "client_scan_id_reused", { codeType, action });
-      return { ok: false, outcome: "conflict", codeType, action, fromStatus: null, toStatus: null, eventId: tenantId, reason: "client_scan_id_reused" };
+      return { kind: "failure", failure: "conflict" };
     }
     logRejection(requestId, "begin_scan_event_exception", { error: "db_error" });
-    return { ok: false, outcome: "rejected", codeType, action, fromStatus: null, toStatus: null, eventId: tenantId, reason: "db_error" };
+    return { kind: "failure", failure: "unavailable" };
   }
 
   if (!beginResult) {
     logRejection(requestId, "begin_scan_event_no_result");
-    return { ok: false, outcome: "rejected", codeType, action, fromStatus: null, toStatus: null, eventId: tenantId, reason: "db_error" };
-  }
-
-  // If replay and already finalized, return stored outcome with out_reason and real scan event id
-  if (beginResult.out_is_replay && beginResult.out_outcome !== "pending") {
-    return {
-      ok: beginResult.out_outcome === "success" || beginResult.out_outcome === "already_done",
-      outcome: beginResult.out_outcome as ScanResult["outcome"],
-      codeType,
-      action,
-      fromStatus: beginResult.out_from_status ?? null,
-      toStatus: beginResult.out_to_status ?? null,
-      eventId: beginResult.out_scan_event_id,
-      reason: beginResult.out_reason ?? null,
-    };
+    return { kind: "failure", failure: "unavailable" };
   }
 
   const scanEventId = beginResult.out_scan_event_id;
 
+  // Replay of a finalized event: return stored outcome/reason/from/to with real event id.
+  if (beginResult.out_is_replay && beginResult.out_outcome !== "pending") {
+    return {
+      kind: "done",
+      outcome: beginResult.out_outcome as ScanDoneResult["outcome"],
+      codeType,
+      action,
+      fromStatus: beginResult.out_from_status ?? null,
+      toStatus: beginResult.out_to_status ?? null,
+      eventId: scanEventId,
+      reason: beginResult.out_reason ?? null,
+      paymentStatus: null,
+    };
+  }
+
+  // Replay of a still-pending event re-runs the action below.
+
+  // Execute the action.
+  let outcome: string;
   let fromStatus: string | null;
   let toStatus: string | null;
-  let reason: string | null;
-
-  // 5. Execute the action
-  let outcome: string;
+  let reason: ScanErrorCode | null;
+  let paymentStatus: string | null;
 
   if (codeType === "reservation") {
     const res = await runReservationScanAction({
@@ -293,94 +180,175 @@ export async function runScanAction({
       action: action as "seat" | "no_show",
       scanEventId,
     });
-    outcome = res.outcome;
-    fromStatus = res.fromStatus;
-    toStatus = res.toStatus;
-    reason = res.reason;
-    branchId = res.branchId ?? null;
 
-    // Finalize only when RPC result doesn't indicate already finalized
-    // (scan_reservation_action returns JSON; we check if outcome is terminal)
-    const needsFinalize = outcome !== "already_done";
-    if (needsFinalize) {
-      const { error: finError } = await admin.rpc("finalize_scan_event", {
-        p_id: scanEventId,
-        p_outcome: outcome,
-        p_reason: reason ?? null,
-        p_from_status: fromStatus ?? null,
-        p_to_status: toStatus ?? null,
-        p_meta: { codeType, action },
+    // Unavailable from RPC: do not finalize, return failure.
+    if (res.outcome === "error" || !res.shouldFinalize) {
+      return { kind: "failure", failure: "unavailable" };
+    }
+
+    outcome = res.outcome;
+    fromStatus = res.fromStatus ?? null;
+    toStatus = res.toStatus ?? null;
+    reason = res.reason;
+    paymentStatus = res.paymentStatus ?? null;
+
+    // Finalize whenever event_finalized !== true (includes not_found and already_done).
+    if (res.eventFinalized !== true) {
+      await finalizeEvent(admin, scanEventId, {
+        outcome: res.outcome,
+        reason: res.reason ?? null,
+        from: res.fromStatus ?? null,
+        to: res.toStatus ?? null,
+        meta: { codeType, action },
+        requestId,
+        scanEventId,
       });
-      if (finError) {
-        logRejection(requestId, "finalize_scan_event_error", { error: "db_error" });
-      }
     }
   } else {
     // codeType === "order"
     const { data: orderData, error: orderError } = await admin
       .from("orders")
-      .select("id, status, payment_method, payment_status, business_id, organizer_id, fulfilment_type, courier_worker_id")
+      .select(ORDER_SCAN_COLUMNS.join(","))
       .eq("id", subjectId)
       .eq("organizer_id", tenantId)
       .maybeSingle();
 
-    if (orderError || !orderData) {
-      logRejection(requestId, "order_not_found", { subjectId, tenantId });
-      const { error: finError } = await admin.rpc("finalize_scan_event", {
-        p_id: scanEventId,
-        p_outcome: "rejected",
-        p_reason: "not_found",
-        p_from_status: null,
-        p_to_status: null,
-        p_meta: { codeType, action },
-      });
-      if (finError) {
-        logRejection(requestId, "finalize_scan_event_error", { error: "db_error" });
-      }
-      return { ok: false, outcome: "rejected", codeType, action, fromStatus: null, toStatus: null, eventId: tenantId, reason: "not_found" };
+    // A1: orderError -> return unavailable WITHOUT finalizing.
+    if (orderError) {
+      logRejection(requestId, "order_read_error", { error: "db_error" });
+      return { kind: "failure", failure: "unavailable" };
     }
 
-    const order = orderData as unknown as import("@/lib/orders/transition-core").OrderRowRecord;
+    // A1: Only !orderError && !orderData -> finalize rejected/not_found.
+    if (!orderData) {
+      await finalizeEvent(admin, scanEventId, {
+        outcome: "rejected",
+        reason: "not_found",
+        from: null,
+        to: null,
+        meta: { codeType, action },
+        requestId,
+        scanEventId,
+      });
+      return {
+        kind: "done",
+        outcome: "rejected",
+        codeType,
+        action,
+        fromStatus: null,
+        toStatus: null,
+        eventId: scanEventId,
+        reason: "not_found",
+        paymentStatus: null,
+      };
+    }
+
+    const order = parseOrderRow(orderData);
+    if (!order) {
+      logRejection(requestId, "order_row_malformed");
+      return { kind: "failure", failure: "unavailable" };
+    }
+
+    // Business mismatch guard.
+    if (businessId && order.business_id && businessId !== order.business_id) {
+      await finalizeEvent(admin, scanEventId, {
+        outcome: "rejected",
+        reason: "not_found",
+        from: null,
+        to: null,
+        meta: { codeType, action },
+        requestId,
+        scanEventId,
+      });
+      return {
+        kind: "done",
+        outcome: "rejected",
+        codeType,
+        action,
+        fromStatus: null,
+        toStatus: null,
+        eventId: scanEventId,
+        reason: "not_found",
+        paymentStatus: null,
+      };
+    }
 
     const ordResult = await runOrderScanAction({
       admin,
       actor,
       order,
       organizerId: tenantId,
+      expectedBusinessId: businessId,
       action,
       cashCollected: cashCollected ?? false,
       scanEventId,
     });
 
+    // Core errors that map to "error" must not finalize — leave event pending for retry.
+    if (ordResult.outcome === "error") {
+      return { kind: "failure", failure: "unavailable" };
+    }
+
     outcome = ordResult.outcome;
-    fromStatus = ordResult.fromStatus;
-    toStatus = ordResult.toStatus;
+    fromStatus = ordResult.fromStatus ?? null;
+    toStatus = ordResult.toStatus ?? null;
     reason = ordResult.reason;
+    paymentStatus = ordResult.paymentStatus ?? null;
   }
 
-  // 6. finalize_scan_event for orders (reservations already finalized above)
+  // Finalize for orders (reservations already finalized above).
   if (codeType !== "reservation") {
-    const { error: finError } = await admin.rpc("finalize_scan_event", {
-      p_id: scanEventId,
-      p_outcome: outcome,
-      p_reason: reason ?? null,
-      p_from_status: fromStatus ?? null,
-      p_to_status: toStatus ?? null,
-      p_meta: { codeType, action },
+    await finalizeEvent(admin, scanEventId, {
+      outcome,
+      reason: reason ?? null,
+      from: fromStatus ?? null,
+      to: toStatus ?? null,
+      meta: { codeType, action },
+      requestId,
+      scanEventId,
     });
-    if (finError) {
-      logRejection(requestId, "finalize_scan_event_error", { error: "db_error" });
-    }
   }
 
   return {
-    ok: outcome === "success" || outcome === "already_done",
-    outcome: outcome as ScanResult["outcome"],
+    kind: "done",
+    outcome: outcome as ScanDoneResult["outcome"],
     codeType,
     action,
     fromStatus,
-    toStatus,
-    eventId: tenantId,
-    reason,
+    toStatus: toStatus === null ? null : toStatus,
+    eventId: scanEventId,
+    reason: reason ?? null,
+    paymentStatus,
   };
+}
+
+async function finalizeEvent(
+  admin: ReturnType<typeof createSupabaseAdmin>,
+  id: string,
+  params: {
+    outcome: string;
+    reason: string | null;
+    from: string | null;
+    to: string | null;
+    meta: { codeType: string; action: string };
+    requestId: string;
+    scanEventId: string;
+  },
+): Promise<void> {
+  const { error: finError } = await admin.rpc("finalize_scan_event", {
+    p_id: id,
+    p_outcome: params.outcome,
+    p_reason: params.reason,
+    p_from_status: params.from,
+    p_to_status: params.to,
+    p_meta: params.meta,
+  });
+  if (finError) {
+    console.error(JSON.stringify({
+      event: "scan_action_finalize_error",
+      requestId: params.requestId,
+      scanEventId: params.scanEventId,
+      error: "db_error",
+    }));
+  }
 }

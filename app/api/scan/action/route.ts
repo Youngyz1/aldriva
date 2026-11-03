@@ -1,21 +1,12 @@
 import "server-only";
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { checkRateLimitFailClosed } from "@/lib/rate-limit";
+import { trustedEventStaffClientIp } from "@/lib/staff/trusted-client-ip";
 import { isScanActionsEnabled } from "@/lib/scan-actions/flag";
+import { validateBody } from "@/lib/scan-actions/validate-body";
 import { runScanAction } from "@/lib/scan-actions/run";
-
-const SCAN_ACTIONS = ["pick_up", "deliver", "seat", "no_show", "refund"] as const;
-
-const BodySchema = z.object({
-  code: z.string().min(1).max(128),
-  action: z.enum(SCAN_ACTIONS),
-  clientScanId: z.string().max(64).optional().nullable(),
-  clientScannedAt: z.string().datetime({ offset: true }).optional().nullable(),
-  deviceId: z.string().max(64).optional().nullable(),
-  cashCollected: z.boolean().optional().nullable(),
-});
+import crypto from "node:crypto";
 
 const INVALID_REQUEST = { error: "invalid_request" };
 const RATE_LIMITED = { error: "rate_limited" };
@@ -32,37 +23,39 @@ function json(body: unknown, status: number, retryAfter?: number) {
 }
 
 export async function POST(request: NextRequest) {
+  const requestId = crypto.randomUUID();
+
   if (!isScanActionsEnabled()) {
     return json({ error: "not_found" }, 404);
   }
 
-  // Same-origin check unless a scanner Bearer token verifies
+  // Any Authorization header at all -> 401 (session-only auth, tokens designed in Phase 4).
   const authHeader = request.headers.get("authorization");
-  const hasBearer = authHeader && authHeader.startsWith("Bearer ");
-
-  if (!hasBearer) {
-    const origin = request.headers.get("origin");
-    if (!origin || origin !== request.nextUrl.origin) {
-      return json(INVALID_REQUEST, 400);
-    }
+  if (authHeader) {
+    return json({ error: "unauthorized" }, 401);
   }
 
-  // Rate limit by IP
+  // Origin check is always required.
+  const origin = request.headers.get("origin");
+  if (!origin || origin !== request.nextUrl.origin) {
+    return json(INVALID_REQUEST, 400);
+  }
+
+  // Pre-auth IP rate limit.
   const isVercel = process.env.VERCEL === "1";
   const isLocalDevelopment = process.env.NODE_ENV === "development";
-  const { trustedEventStaffClientIp } = await import("@/lib/staff/trusted-client-ip");
   const trustedIp = trustedEventStaffClientIp(request.headers, isVercel, isLocalDevelopment);
   if (!trustedIp) {
     return json(SERVICE_UNAVAILABLE, 503);
   }
 
-  const ipHash = (await import("node:crypto")).createHash("sha256").update(trustedIp).digest("hex");
+  const ipHash = crypto.createHash("sha256").update(trustedIp).digest("hex");
   const ipLimit = await checkRateLimitFailClosed("ipScanAction", `ip:${ipHash}`);
   if (!ipLimit.allowed) {
     return json(RATE_LIMITED, 429, ipLimit.retryAfter);
   }
 
-  // Parse and validate body
+  // Parse and validate body (hand validation, no zod).
   let body: unknown;
   try {
     body = await request.json();
@@ -70,43 +63,42 @@ export async function POST(request: NextRequest) {
     return json(INVALID_REQUEST, 400);
   }
 
-  const parsed = BodySchema.safeParse(body);
-  if (!parsed.success) {
+  const parsed = validateBody(body);
+  if (!parsed) {
     return json(INVALID_REQUEST, 400);
   }
 
-  const { code, action, clientScanId, clientScannedAt, deviceId, cashCollected } = parsed.data;
+  const { code, action, clientScanId, clientScannedAt, deviceId, cashCollected } = parsed;
 
   try {
     const admin = createSupabaseAdmin();
     const result = await runScanAction({
       admin,
-      reqHeaders: request.headers,
       code,
       action,
       clientScanId,
       deviceId,
-      cashCollected: cashCollected ?? false,
+      cashCollected,
       clientScannedAt,
+      requestId,
     });
 
-    if (!result.ok) {
-      // Business rejections return HTTP 200 so offline sync can read them
-      switch (result.reason) {
-        case "forbidden":
-          return json({ error: "forbidden", reason: result.reason }, 403);
+    if (result.kind === "failure") {
+      switch (result.failure) {
+        case "unauthorized":
+          return json({ error: "unauthorized" }, 401);
         case "not_found":
-          return json({ error: "not_found", reason: result.reason }, 404);
-        case "client_scan_id_reused":
-          return json({ error: "conflict", reason: result.reason }, 409);
-        default:
-          // invalid_transition, payment_required, cash_confirmation_required,
-          // courier_required, fulfilment_not_supported, too_early,
-          // action_not_supported, status_changed
-          return json({ outcome: "rejected", reason: result.reason }, 200);
+          return json({ error: "not_found" }, 404);
+        case "conflict":
+          return json({ error: "conflict", reason: "client_scan_id_reused" }, 409);
+        case "rate_limited":
+          return json({ error: "rate_limited" }, 429, result.retryAfter);
+        case "unavailable":
+          return json(SERVICE_UNAVAILABLE, 503);
       }
     }
 
+    // done -> HTTP 200 (including outcome rejected).
     return json({
       ok: true,
       outcome: result.outcome,
@@ -116,8 +108,10 @@ export async function POST(request: NextRequest) {
       toStatus: result.toStatus,
       eventId: result.eventId,
       reason: result.reason ?? null,
+      paymentStatus: result.paymentStatus ?? null,
     }, 200);
   } catch {
+    console.error(JSON.stringify({ event: "scan_action_unhandled", requestId }));
     return json(SERVICE_UNAVAILABLE, 503);
   }
 }

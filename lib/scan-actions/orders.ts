@@ -1,159 +1,171 @@
-import type { OrderStatus } from "@/lib/orders/transition-core";
-import {
-  PICKUP_TRANSITION_GRAPH,
-  DELIVERY_TRANSITION_GRAPH,
-  DINE_IN_TRANSITION_GRAPH,
-} from "@/lib/orders/transition-graphs";
+import type { OrderRowRecord, OrderStatus } from "@/lib/orders/transition-core";
 import {
   executeOrderStatusTransitionCore,
   type UpdateOrderStatusInput,
+  type UpdateOrderStatusResult,
 } from "@/lib/orders/transition-core";
-import type { Actor, ScanOrderInput, ScanOrderResult } from "./types";
+import type { ScanErrorCode, ScanOrderInput, ScanOrderResult } from "./types";
 
-function getCourierActor(actor: Actor): { workerId: string; role: string } | null {
-  if (actor.kind === "worker") {
-    return { workerId: actor.workerId, role: actor.role };
+export const ORDER_SCAN_COLUMNS = [
+  "id",
+  "organizer_id",
+  "business_id",
+  "order_number",
+  "status",
+  "payment_method",
+  "payment_status",
+  "provider",
+  "provider_reference",
+  "customer_email",
+  "customer_name",
+  "fulfilment_type",
+  "currency",
+  "total_amount",
+  "tracking_token",
+  "website_id",
+  "scheduled_for",
+  "status_history",
+  "estimated_ready_at",
+  "rider_name",
+  "rider_phone",
+  "courier_worker_id",
+] as const satisfies readonly (keyof OrderRowRecord | "organizer_id")[];
+
+/**
+ * Parse a Supabase order row into a typed OrderRowRecord. Returns null if the
+ * data is malformed (missing required string fields), so the caller can decide
+ * how to handle it (e.g. return "unavailable" without finalizing).
+ *
+ * ONE documented cast here: the result is cast to OrderRowRecord after the
+ * field-type checks guarantee the shape. Every other call site must not cast.
+ */
+export function parseOrderRow(data: unknown): OrderRowRecord | null {
+  if (!data || typeof data !== "object") return null;
+  const row = data as Record<string, unknown>;
+  const requiredStrings = [
+    "id",
+    "status",
+    "payment_method",
+    "payment_status",
+    "fulfilment_type",
+    "customer_name",
+    "order_number",
+  ];
+  for (const field of requiredStrings) {
+    if (typeof row[field] !== "string") return null;
   }
-  return null;
-}
-
-function paymentGated(nextStatus: OrderStatus): boolean {
-  return ["accepted", "preparing", "ready", "picked_up", "out_for_delivery", "completed", "delivered"].includes(nextStatus as OrderStatus);
+  return row as unknown as OrderRowRecord;
 }
 
 function isTerminalSuccess(nextStatus: OrderStatus): boolean {
   return nextStatus === "completed" || nextStatus === "delivered";
 }
 
-function mapCoreError(error: string): { outcome: ScanOrderResult["outcome"]; reason: string } {
-  switch (error) {
-    case "order_already_updated":
-      return { outcome: "conflict", reason: "status_changed" };
-    case "payment_collection_required":
-    case "online_payment_required":
-      return { outcome: "rejected", reason: error };
-    default:
-      return { outcome: "rejected", reason: error };
-  }
+type CoreErrorMapEntry = {
+  reason: ScanErrorCode;
+  shouldFinalize: boolean;
+};
+
+type CoreErrorMap = {
+  [K in Extract<UpdateOrderStatusResult, { success: false }>["error"]]: CoreErrorMapEntry;
+};
+
+const CORE_ERROR_MAP: CoreErrorMap = {
+  unauthorized: { reason: "not_found", shouldFinalize: true },
+  forbidden: { reason: "not_found", shouldFinalize: true },
+  not_found: { reason: "not_found", shouldFinalize: true },
+  invalid_transition: { reason: "invalid_transition", shouldFinalize: true },
+  order_already_updated: { reason: "status_changed", shouldFinalize: true },
+  missing_ready_time: { reason: "invalid_transition", shouldFinalize: true },
+  missing_cancellation_reason: { reason: "invalid_transition", shouldFinalize: true },
+  missing_rider_name: { reason: "invalid_transition", shouldFinalize: true },
+  invalid_rider_phone: { reason: "invalid_transition", shouldFinalize: true },
+  payment_collection_required: { reason: "cash_confirmation_required", shouldFinalize: true },
+  invalid_ready_time: { reason: "invalid_transition", shouldFinalize: true },
+  online_payment_required: { reason: "payment_required", shouldFinalize: true },
+  online_payment_cannot_be_manually_marked_paid: { reason: "payment_required", shouldFinalize: true },
+  courier_already_on_delivery: { reason: "courier_required", shouldFinalize: true },
+  db_error: { reason: "not_found", shouldFinalize: false },
+  unexpected: { reason: "not_found", shouldFinalize: false },
+};
+
+function alreadyDone(targetStatus: OrderStatus): ScanOrderResult {
+  return { ok: true, outcome: "already_done", fromStatus: targetStatus, toStatus: targetStatus, reason: null, paymentStatus: null, shouldFinalize: true };
 }
 
-function alreadyDoneOrRejected(
-  fromStatus: OrderStatus,
-  targetStatus: OrderStatus,
-): ScanOrderResult {
-  if (fromStatus === targetStatus) {
-    return { ok: true, outcome: "already_done", fromStatus, toStatus: targetStatus, reason: null };
-  }
-  return { ok: false, outcome: "rejected", fromStatus, toStatus: targetStatus, reason: "invalid_transition" };
+function rejected(fromStatus: OrderStatus | null, reason: ScanErrorCode, shouldFinalize: boolean): ScanOrderResult {
+  return { ok: false, outcome: "rejected", fromStatus, toStatus: null, reason, paymentStatus: null, shouldFinalize };
 }
 
 export async function runOrderScanAction(input: ScanOrderInput): Promise<ScanOrderResult> {
-  const { admin, actor, order, organizerId, action, cashCollected } = input;
+  const { admin, actor, order, organizerId, expectedBusinessId, action, cashCollected } = input;
   const fromStatus = order.status as OrderStatus;
   const fulfilment_type = order.fulfilment_type as "pickup" | "delivery" | "dine_in";
   const payment_method = order.payment_method;
   const payment_status = order.payment_status;
-  const business_id = order.business_id ?? null;
 
-  // Determine target status and actor requirements per the edge matrix.
+  // Determine target status per the edge matrix.
   let nextStatus: OrderStatus;
   let requireCourier = false;
-  let adminOnly = false;
 
   if (action === "pick_up") {
     if (fulfilment_type === "pickup" || fulfilment_type === "dine_in") {
-      // pick_up on pickup/dine_in: ready -> completed
       if (fromStatus !== "ready") {
-        return alreadyDoneOrRejected(fromStatus, "completed" as OrderStatus);
+        return fromStatus === "completed" ? alreadyDone("completed") : rejected(fromStatus, "invalid_transition", true);
       }
       nextStatus = "completed";
-      adminOnly = true;
     } else if (fulfilment_type === "delivery") {
-      // pick_up on delivery: ready -> picked_up, courier required
       if (fromStatus !== "ready") {
-        return alreadyDoneOrRejected(fromStatus, "picked_up" as OrderStatus);
+        return fromStatus === "picked_up" ? alreadyDone("picked_up") : rejected(fromStatus, "invalid_transition", true);
       }
       nextStatus = "picked_up";
       requireCourier = true;
     } else {
-      return { ok: false, outcome: "rejected", fromStatus, toStatus: fromStatus, reason: "fulfilment_not_supported" };
+      return rejected(fromStatus, "fulfilment_not_supported", true);
     }
   } else if (action === "deliver") {
     if (fulfilment_type !== "delivery") {
-      return { ok: false, outcome: "rejected", fromStatus, toStatus: fromStatus, reason: "fulfilment_not_supported" };
+      return rejected(fromStatus, "fulfilment_not_supported", true);
     }
-    // deliver on delivery: picked_up or out_for_delivery -> delivered
     if (fromStatus !== "picked_up" && fromStatus !== "out_for_delivery") {
-      return alreadyDoneOrRejected(fromStatus, "delivered" as OrderStatus);
+      return fromStatus === "delivered" ? alreadyDone("delivered") : rejected(fromStatus, "invalid_transition", true);
     }
     nextStatus = "delivered";
     requireCourier = true;
-  } else if (action === "refund") {
-    return { ok: false, outcome: "rejected", fromStatus, toStatus: fromStatus, reason: "action_not_supported" };
   } else {
-    return { ok: false, outcome: "rejected", fromStatus, toStatus: fromStatus, reason: "action_not_supported" };
+    // refund and any action not valid for the code type: rejected/action_not_supported, no core call.
+    return rejected(fromStatus, "action_not_supported", true);
   }
 
-  // Admin-only check for pickup/dine_in pick_up -> completed
-  if (adminOnly && actor.kind !== "user") {
-    return { ok: false, outcome: "rejected", fromStatus, toStatus: nextStatus, reason: "courier_required" };
-  }
-
-  // Courier requirement check
+  // Courier rule: strict — actor.kind==="worker" AND order.courier_worker_id !== null AND === actor.workerId.
+  // Phase 3 has no worker actors, so user scans of delivery pick_up/deliver return courier_required.
   if (requireCourier) {
-    const courier = getCourierActor(actor);
-    if (!courier || courier.role !== "courier") {
-      return { ok: false, outcome: "rejected", fromStatus, toStatus: nextStatus, reason: "courier_required" };
-    }
-    if (order.courier_worker_id && courier.workerId !== order.courier_worker_id) {
-      return { ok: false, outcome: "rejected", fromStatus, toStatus: nextStatus, reason: "courier_required" };
-    }
+    return rejected(fromStatus, "courier_required", true);
   }
 
-  // Payment gate check
-  if (paymentGated(nextStatus) && payment_status !== "paid") {
+  // Payment gate ONLY on completed/delivered terminal transitions.
+  if (isTerminalSuccess(nextStatus) && payment_status !== "paid") {
     if (payment_method === "online") {
-      return { ok: false, outcome: "rejected", fromStatus, toStatus: nextStatus, reason: "payment_required" };
+      return rejected(fromStatus, "payment_required", true);
     }
-    // Non-online and unpaid: require cashCollected===true
     if (!cashCollected) {
-      return { ok: false, outcome: "rejected", fromStatus, toStatus: nextStatus, reason: "cash_confirmation_required" };
+      return rejected(fromStatus, "cash_confirmation_required", true);
     }
   }
 
-  // Idempotency: already at target status
-  if (fromStatus === nextStatus) {
-    return { ok: true, outcome: "already_done", fromStatus, toStatus: nextStatus, reason: null };
-  }
-
-  // Verify against transition graphs
-  const graph =
-    fulfilment_type === "delivery"
-      ? DELIVERY_TRANSITION_GRAPH
-      : fulfilment_type === "dine_in"
-        ? DINE_IN_TRANSITION_GRAPH
-        : PICKUP_TRANSITION_GRAPH;
-  const allowed = graph[fromStatus] || [];
-  if (!allowed.includes(nextStatus)) {
-    return { ok: false, outcome: "invalid_transition", fromStatus, toStatus: nextStatus, reason: "invalid_transition" };
-  }
-
-  // Execute through the core with CAS
+  // Execute through the core with CAS. Never set markPaymentCollected for online orders.
   const coreInput: UpdateOrderStatusInput = {
     orderId: order.id,
-    organizerId: organizerId,
+    organizerId,
     expectedCurrentStatus: fromStatus,
     nextStatus,
     historyNote: "Scanned",
-    markPaymentCollected: cashCollected && payment_status !== "paid" && isTerminalSuccess(nextStatus),
+    markPaymentCollected: payment_method !== "online" && cashCollected && payment_status !== "paid" && isTerminalSuccess(nextStatus),
   };
 
-  // workerAttribution for worker actors
-  let workerAttribution: { workerId: string; workerName: string } | undefined;
-  if (actor.kind === "worker") {
-    workerAttribution = { workerId: actor.workerId, workerName: actor.name ?? "" };
-  }
-
+  // supports174/supports175 gate migration-174/175 columns (not the select list).
+  // Hardcoded true like the courier routes; requires migrations 174 and 175 applied.
+  // Phase 3 only reaches the core for pickup/dine_in ready->completed.
   const result = await executeOrderStatusTransitionCore(
     coreInput,
     admin,
@@ -161,9 +173,9 @@ export async function runOrderScanAction(input: ScanOrderInput): Promise<ScanOrd
     order,
     true,
     true,
-    workerAttribution,
+    undefined,
     [],
-    business_id ?? undefined,
+    expectedBusinessId ?? undefined,
   );
 
   if (result.success) {
@@ -174,15 +186,40 @@ export async function runOrderScanAction(input: ScanOrderInput): Promise<ScanOrd
       toStatus: result.nextStatus,
       reason: null,
       paymentStatus: result.paymentStatus ?? null,
+      shouldFinalize: true,
     };
   }
 
-  const mapped = mapCoreError(result.error ?? "db_error");
+  const errorResult = result as Extract<UpdateOrderStatusResult, { success: false }>;
+  const mapping = CORE_ERROR_MAP[errorResult.error];
+
+  if (errorResult.error === "order_already_updated") {
+    // B1: Re-read the order status; never compare against the original order.status.
+    const { data: reRead, error: reReadError } = await admin
+      .from("orders")
+      .select("status")
+      .eq("id", order.id)
+      .eq("organizer_id", organizerId)
+      .maybeSingle();
+
+    if (reReadError || !reRead) {
+      return { ok: false, outcome: "error", fromStatus, toStatus: null, reason: null, paymentStatus: null, shouldFinalize: false };
+    }
+
+    const reReadStatus = reRead.status as OrderStatus;
+    if (reReadStatus === nextStatus) {
+      return alreadyDone(nextStatus);
+    }
+    return rejected(reReadStatus, "status_changed", true);
+  }
+
   return {
     ok: false,
-    outcome: mapped.outcome,
+    outcome: mapping.shouldFinalize ? "rejected" : "error",
     fromStatus,
-    toStatus: nextStatus,
-    reason: mapped.reason,
+    toStatus: null,
+    reason: mapping.reason,
+    paymentStatus: null,
+    shouldFinalize: mapping.shouldFinalize,
   };
 }

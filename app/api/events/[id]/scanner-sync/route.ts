@@ -3,6 +3,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { resolveScannerPrincipal, type ScannerRequestLike } from "@/lib/scanner/resolve-principal";
 import { isMissingEntranceLabelError, isUuid, normalizeEntrance } from "@/lib/staff/entrance";
+import {
+  recordRejectedTicketScan,
+  type TicketScanRejectionReason,
+} from "@/lib/staff/scan-attempts";
 
 // A scan outside this window is always rejected: offline queues can lag, but
 // a timestamp this far off is a clock problem or a malformed payload, not a
@@ -20,6 +24,36 @@ interface PendingScanItem {
   current_user_id?: string | null;
   entrance_id?: string | null;
   device_id?: string | null;
+}
+
+function databaseUnavailable(stage: string, requestId: string): NextResponse {
+  console.error("[scanner-sync:database-unavailable]", { requestId, stage });
+  return NextResponse.json(
+    { error: "Database temporarily unavailable. Please retry the sync." },
+    { status: 503, headers: { "x-request-id": requestId, "Cache-Control": "no-store" } }
+  );
+}
+
+async function recordRejection(
+  admin: ReturnType<typeof createSupabaseAdmin>,
+  requestId: string,
+  params: {
+    eventId: string;
+    staffMemberId: string | null;
+    scannedByUserId: string | null;
+    delegatingUserId: string | null;
+    ticketInstanceId: string | null;
+    entranceId: string | null;
+    deviceId: string | null;
+    offlineScanId: string | null;
+    reason: TicketScanRejectionReason;
+    attemptedAt: string | undefined;
+    scanSource: "offline_sync";
+  },
+): Promise<void> {
+  void recordRejectedTicketScan(admin, params, requestId).catch(() => {
+    // Audit failures must never change the response seen by scanner clients.
+  });
 }
 
 export async function POST(
@@ -131,6 +165,18 @@ export async function POST(
     let countFailed = 0;
 
     for (const scan of sortedScans) {
+      // Build the audit identity for this scan once. For guest scans, never
+      // populate auth-user identity fields - identity comes solely from the
+      // server-resolved guestStaffMemberId.
+      const isGuest = guestStaffMemberId !== null;
+      const auditIdentity = {
+        staffMemberId: isGuest ? guestStaffMemberId : null,
+        scannedByUserId: isGuest ? null : (scan.current_user_id || requestUserId || null),
+        delegatingUserId: isGuest ? null : (scan.delegating_user_id || delegatingUserId || null),
+      };
+
+      const entrance = normalizeEntrance(scan.entrance_id);
+
       // 0. Validate before any write. A malformed scan can never succeed on
       // retry, so it is rejected as "invalid" (terminal), not "failed"
       // (retryable) - and rejected before the idempotency lookup below,
@@ -158,11 +204,18 @@ export async function POST(
       }
 
       // 1. Idempotency Check: if this offline_scan_id already exists in ticket_checkins
-      const { data: existingCheckinByScanId } = await admin
-        .from("ticket_checkins")
-        .select("id")
-        .eq("offline_scan_id", scan.scan_id)
-        .maybeSingle();
+      let existingCheckinByScanId: { id: string } | null = null;
+      {
+        const { data, error } = await admin
+          .from("ticket_checkins")
+          .select("id")
+          .eq("offline_scan_id", scan.scan_id)
+          .maybeSingle();
+        if (error) {
+          return databaseUnavailable("idempotency_check", requestId);
+        }
+        existingCheckinByScanId = data ?? null;
+      }
 
       if (existingCheckinByScanId) {
         results.push({
@@ -175,48 +228,68 @@ export async function POST(
       }
 
       // 2. Check if conflict was already recorded for this scan_id
-      try {
-        const { data: existingConflict } = await admin
+      let existingConflict: { id: string; conflict_reason: string } | null = null;
+      {
+        const { data, error } = await admin
           .from("offline_scan_conflicts")
           .select("id, conflict_reason")
           .eq("offline_scan_id", scan.scan_id)
           .maybeSingle();
-
-        if (existingConflict) {
-          results.push({
-            scan_id: scan.scan_id,
-            status: "conflict",
-            reason: existingConflict.conflict_reason,
-          });
-          countConflicts++;
-          continue;
+        if (error) {
+          return databaseUnavailable("conflict_lookup", requestId);
         }
-      } catch {
-        // Table may not yet exist in unmigrated environment
+        existingConflict = data ?? null;
+      }
+
+      if (existingConflict) {
+        results.push({
+          scan_id: scan.scan_id,
+          status: "conflict",
+          reason: existingConflict.conflict_reason,
+        });
+        countConflicts++;
+        continue;
       }
 
       // 3. Find ticket instance
-      let ticketInstance: any = null;
+      let ticketInstance: { id: string; event_id: string; order_id: string | null; status: string; checked_in_at: string | null } | null = null;
       if (scan.ticket_instance_id) {
-        const { data: inst } = await admin
+        const { data: inst, error } = await admin
           .from("ticket_instances")
           .select("id, event_id, order_id, status, checked_in_at")
           .eq("id", scan.ticket_instance_id)
           .maybeSingle();
-        ticketInstance = inst;
+        if (error) {
+          return databaseUnavailable("ticket_instance_lookup", requestId);
+        }
+        ticketInstance = inst ?? null;
       }
 
       if (!ticketInstance && scan.qr_code) {
         const cleanCode = scan.qr_code.trim().toUpperCase();
-        const { data: inst } = await admin
+        const { data: inst, error } = await admin
           .from("ticket_instances")
           .select("id, event_id, order_id, status, checked_in_at")
           .eq("qr_code", cleanCode)
           .maybeSingle();
-        ticketInstance = inst;
+        if (error) {
+          return databaseUnavailable("ticket_code_lookup", requestId);
+        }
+        ticketInstance = inst ?? null;
       }
 
       if (!ticketInstance) {
+        await recordRejection(admin, requestId, {
+          eventId,
+          ...auditIdentity,
+          ticketInstanceId: null,
+          entranceId: entrance.id,
+          deviceId: scan.device_id ?? null,
+          offlineScanId: scan.scan_id,
+          reason: "ticket_not_found",
+          attemptedAt: scan.scanned_at ?? null,
+          scanSource: "offline_sync",
+        });
         results.push({
           scan_id: scan.scan_id,
           status: "failed",
@@ -227,6 +300,18 @@ export async function POST(
       }
 
       if (ticketInstance.event_id !== eventId) {
+        const expectedConflict = "WRONG_EVENT";
+        await recordRejection(admin, requestId, {
+          eventId,
+          ...auditIdentity,
+          ticketInstanceId: expectedConflict === "WRONG_EVENT" ? null : ticketInstance.id,
+          entranceId: entrance.id,
+          deviceId: scan.device_id ?? null,
+          offlineScanId: scan.scan_id,
+          reason: "wrong_event",
+          attemptedAt: scan.scanned_at ?? null,
+          scanSource: "offline_sync",
+        });
         results.push({
           scan_id: scan.scan_id,
           status: "failed",
@@ -250,19 +335,21 @@ export async function POST(
           .select("id, event_id, order_id")
           .maybeSingle();
 
-        if (!updateErr && updated) {
-          // A free-text gate name must never reach the uuid entrance_id column:
-          // the label goes to entrance_label (migration 208) and the uuid stays.
-          const entrance = normalizeEntrance(scan.entrance_id);
+        if (updateErr) {
+          // Do not silently ignore a database error on the ticket status
+          // update path. Fail closed.
+          return databaseUnavailable("winning_checkin_lookup", requestId);
+        }
 
+        if (!updateErr && updated) {
           // Successfully claimed check-in
           const checkinPayload: any = {
             ticket_instance_id: updated.id,
             ticket_order_id: updated.order_id,
             event_id: updated.event_id,
-            scanned_by_user_id: guestStaffMemberId ? null : (scan.current_user_id || requestUserId || null),
-            delegating_user_id: guestStaffMemberId ? null : (scan.delegating_user_id || delegatingUserId || null),
-            scanned_by_staff_member_id: guestStaffMemberId,
+            scanned_by_user_id: auditIdentity.scannedByUserId,
+            delegating_user_id: auditIdentity.delegatingUserId,
+            scanned_by_staff_member_id: auditIdentity.staffMemberId,
             device_id: scan.device_id || null,
             entrance_id: entrance.id,
             entrance_label: entrance.label,
@@ -279,7 +366,7 @@ export async function POST(
           // schema mismatch. A guest insert error instead falls straight
           // through to the half-applied-write handling below, which reports
           // the scan as "failed" (retryable) and logs it with the request id.
-          if (!guestStaffMemberId) {
+          if (!isGuest) {
             // Graceful fallback if delegating_user_id / offline_scanned_at are not yet in the DB schema
             if (insertErr && (insertErr.message?.includes("delegating_user_id") || insertErr.message?.includes("offline_scanned_at"))) {
               delete checkinPayload.delegating_user_id;
@@ -319,10 +406,32 @@ export async function POST(
             errorCode: insertErr.code || "UNKNOWN",
           });
 
-          const [{ data: checkinByInstance }, { data: checkinByScanId }] = await Promise.all([
-            admin.from("ticket_checkins").select("id").eq("ticket_instance_id", updated.id).maybeSingle(),
-            admin.from("ticket_checkins").select("id").eq("offline_scan_id", scan.scan_id).maybeSingle(),
-          ]);
+          // Look up whether any checkin actually landed (revert decision needs
+          // DB reads; treat read errors as database-unavailable).
+          let checkinByInstance: { id: string } | null = null;
+          let checkinByScanId: { id: string } | null = null;
+          {
+            const { data: c1, error: e1 } = await admin
+              .from("ticket_checkins")
+              .select("id")
+              .eq("ticket_instance_id", updated.id)
+              .maybeSingle();
+            if (e1) {
+              return databaseUnavailable("existing_checkin_lookup", requestId);
+            }
+            checkinByInstance = c1 ?? null;
+          }
+          {
+            const { data: c2, error: e2 } = await admin
+              .from("ticket_checkins")
+              .select("id")
+              .eq("offline_scan_id", scan.scan_id)
+              .maybeSingle();
+            if (e2) {
+              return databaseUnavailable("existing_checkin_lookup", requestId);
+            }
+            checkinByScanId = c2 ?? null;
+          }
 
           // Only revert if nothing actually landed for this ticket or this
           // scan - a concurrent scanner may have legitimately won in the
@@ -359,11 +468,18 @@ export async function POST(
 
       // 5. If ticket is already 'used' -> Conflict Resolution (First-Timestamp-Wins)
       if (ticketInstance.status === "used" || ticketInstance.status === "valid") {
-        const { data: existingCheckin } = await admin
-          .from("ticket_checkins")
-          .select("id, checked_in_at, scanned_by_user_id, device_id, entrance_id")
-          .eq("ticket_instance_id", ticketInstance.id)
-          .maybeSingle();
+        let existingCheckin: { id: string; checked_in_at: string | null; scanned_by_user_id: string | null; device_id: string | null; entrance_id: string | null } | null = null;
+        {
+          const { data, error } = await admin
+            .from("ticket_checkins")
+            .select("id, checked_in_at, scanned_by_user_id, device_id, entrance_id")
+            .eq("ticket_instance_id", ticketInstance.id)
+            .maybeSingle();
+          if (error) {
+            return databaseUnavailable("existing_checkin_lookup", requestId);
+          }
+          existingCheckin = data ?? null;
+        }
 
         const existingTime =
           existingCheckin?.checked_in_at ||
@@ -379,39 +495,47 @@ export async function POST(
           : "already_checked_in";
 
         // Try recording conflict audit entry
-        try {
-          const { error: conflictErr } = await admin.from("offline_scan_conflicts").insert({
+        const conflictInsertError = await (async () => {
+          const { error } = await admin.from("offline_scan_conflicts").insert({
             event_id: eventId,
             ticket_instance_id: ticketInstance.id,
             ticket_order_id: ticketInstance.order_id || null,
             offline_scan_id: scan.scan_id,
             device_id: scan.device_id || null,
-            entrance_id: normalizeEntrance(scan.entrance_id).id,
-            delegating_user_id: guestStaffMemberId ? null : (scan.delegating_user_id || delegatingUserId || null),
-            scanned_by_user_id: guestStaffMemberId ? null : (scan.current_user_id || requestUserId || null),
-            scanned_by_staff_member_id: guestStaffMemberId,
+            entrance_id: entrance.id,
+            delegating_user_id: auditIdentity.delegatingUserId,
+            scanned_by_user_id: auditIdentity.scannedByUserId,
+            scanned_by_staff_member_id: auditIdentity.staffMemberId,
             offline_scanned_at: scan.scanned_at,
             conflict_reason: conflictReason,
             winning_checkin_id: existingCheckin?.id || null,
             raw_payload: scan,
           });
-          if (conflictErr) {
-            console.error("[scanner-sync:conflict-insert-failed]", {
-              requestId,
-              scanId: scan.scan_id,
-              errorCode: conflictErr.code || "UNKNOWN",
-            });
-          }
-        } catch (err: unknown) {
-          // Table not yet present (pre-migration) or another unexpected
-          // failure: the conflict is still reported in the response, but the
-          // failure itself must not vanish silently.
+          return error;
+        })();
+
+        // Duplicate-key (23505) means another scanner already recorded this
+        // conflict idempotently - that's fine. Any other insert error is logged
+        // but must not change the response - the conflict is still reported.
+        if (conflictInsertError && conflictInsertError.code !== "23505") {
           console.error("[scanner-sync:conflict-insert-failed]", {
             requestId,
             scanId: scan.scan_id,
-            errorCode: (err as { code?: string })?.code || "UNKNOWN",
+            errorCode: conflictInsertError.code || "UNKNOWN",
           });
         }
+
+        await recordRejection(admin, requestId, {
+          eventId,
+          ...auditIdentity,
+          ticketInstanceId: ticketInstance.id,
+          entranceId: entrance.id,
+          deviceId: scan.device_id ?? null,
+          offlineScanId: scan.scan_id,
+          reason: "already_checked_in",
+          attemptedAt: scan.scanned_at ?? null,
+          scanSource: "offline_sync",
+        });
 
         results.push({
           scan_id: scan.scan_id,
@@ -424,36 +548,46 @@ export async function POST(
 
       // 6. Handle Cancelled or Refunded Tickets
       if (ticketInstance.status === "cancelled" || ticketInstance.status === "refunded") {
-        try {
-          const { error: conflictErr } = await admin.from("offline_scan_conflicts").insert({
+        const conflictReason = `ticket_${ticketInstance.status}`;
+
+        const conflictInsertError = await (async () => {
+          const { error } = await admin.from("offline_scan_conflicts").insert({
             event_id: eventId,
             ticket_instance_id: ticketInstance.id,
             ticket_order_id: ticketInstance.order_id || null,
             offline_scan_id: scan.scan_id,
             device_id: scan.device_id || null,
-            entrance_id: normalizeEntrance(scan.entrance_id).id,
-            delegating_user_id: guestStaffMemberId ? null : (scan.delegating_user_id || delegatingUserId || null),
-            scanned_by_user_id: guestStaffMemberId ? null : (scan.current_user_id || requestUserId || null),
-            scanned_by_staff_member_id: guestStaffMemberId,
+            entrance_id: entrance.id,
+            delegating_user_id: auditIdentity.delegatingUserId,
+            scanned_by_user_id: auditIdentity.scannedByUserId,
+            scanned_by_staff_member_id: auditIdentity.staffMemberId,
             offline_scanned_at: scan.scanned_at,
-            conflict_reason: `ticket_${ticketInstance.status}`,
+            conflict_reason: conflictReason,
             winning_checkin_id: null,
             raw_payload: scan,
           });
-          if (conflictErr) {
-            console.error("[scanner-sync:conflict-insert-failed]", {
-              requestId,
-              scanId: scan.scan_id,
-              errorCode: conflictErr.code || "UNKNOWN",
-            });
-          }
-        } catch (err: unknown) {
+          return error;
+        })();
+
+        if (conflictInsertError && conflictInsertError.code !== "23505") {
           console.error("[scanner-sync:conflict-insert-failed]", {
             requestId,
             scanId: scan.scan_id,
-            errorCode: (err as { code?: string })?.code || "UNKNOWN",
+            errorCode: conflictInsertError.code || "UNKNOWN",
           });
         }
+
+        await recordRejection(admin, requestId, {
+          eventId,
+          ...auditIdentity,
+          ticketInstanceId: ticketInstance.id,
+          entranceId: entrance.id,
+          deviceId: scan.device_id ?? null,
+          offlineScanId: scan.scan_id,
+          reason: ticketInstance.status === "cancelled" ? "ticket_cancelled" : "ticket_refunded",
+          attemptedAt: scan.scanned_at ?? null,
+          scanSource: "offline_sync",
+        });
 
         results.push({
           scan_id: scan.scan_id,
@@ -464,7 +598,18 @@ export async function POST(
         continue;
       }
 
-      // Fallback
+      // Fallback - unknown status
+      await recordRejection(admin, requestId, {
+        eventId,
+        ...auditIdentity,
+        ticketInstanceId: ticketInstance.id,
+        entranceId: entrance.id,
+        deviceId: scan.device_id ?? null,
+        offlineScanId: scan.scan_id,
+        reason: "unknown_status",
+        attemptedAt: scan.scanned_at ?? null,
+        scanSource: "offline_sync",
+      });
       results.push({
         scan_id: scan.scan_id,
         status: "failed",
