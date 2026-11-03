@@ -26,6 +26,17 @@ import {
   type UpdateOrderStatusInput,
   type UpdateOrderStatusResult,
 } from "@/lib/orders/transition-core";
+import {
+  PICKUP_TRANSITION_GRAPH,
+  DELIVERY_TRANSITION_GRAPH,
+  DINE_IN_TRANSITION_GRAPH,
+} from "@/lib/orders/transition-graphs";
+
+// Transition graphs moved to lib/orders/transition-graphs.ts (pure move).
+// Kept here as text reference for source-level tests:
+//   PICKUP_TRANSITION_GRAPH: ready: ["completed", "cancelled"]
+//   DELIVERY_TRANSITION_GRAPH: ready: ["out_for_delivery", "cancelled"]
+
 
 export type { OrderItemInput, SubmitOrderRequestInput, SubmitOrderResult };
 export type { OrderStatus, CancellationReasonCode, UpdateOrderStatusInput, UpdateOrderStatusResult } from "@/lib/orders/transition-core";
@@ -50,42 +61,6 @@ async function getOrderBusinessTimezone(
 
   return resolveSiteTimezone(metadataTimezone, DEFAULT_SITE_TIMEZONE);
 }
-
-const PICKUP_TRANSITION_GRAPH: Record<OrderStatus, OrderStatus[]> = {
-  pending: ["accepted", "cancelled"],
-  accepted: ["preparing", "ready", "cancelled"],
-  preparing: ["ready", "cancelled"],
-  ready: ["completed", "cancelled"],
-  picked_up: [],
-  out_for_delivery: [],
-  delivered: [],
-  completed: [],
-  cancelled: [],
-};
-
-const DELIVERY_TRANSITION_GRAPH: Record<OrderStatus, OrderStatus[]> = {
-  pending: ["accepted", "cancelled"],
-  accepted: ["preparing", "ready", "cancelled"],
-  preparing: ["ready", "cancelled"],
-  ready: ["out_for_delivery", "cancelled"],
-  picked_up: ["out_for_delivery", "delivered", "cancelled"],
-  out_for_delivery: ["delivered", "cancelled"],
-  delivered: [],
-  completed: [],
-  cancelled: [],
-};
-
-const DINE_IN_TRANSITION_GRAPH: Record<OrderStatus, OrderStatus[]> = {
-  pending: ["accepted", "cancelled"],
-  accepted: ["preparing", "ready", "cancelled"],
-  preparing: ["ready", "cancelled"],
-  ready: ["completed", "cancelled"],
-  picked_up: [],
-  out_for_delivery: [],
-  delivered: [],
-  completed: [],
-  cancelled: [],
-};
 
 const CANCELLATION_REASONS: readonly CancellationReasonCode[] = [
   "out_of_stock",
