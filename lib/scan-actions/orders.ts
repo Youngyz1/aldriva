@@ -1,4 +1,4 @@
-import type { OrderRowRecord, OrderStatus } from "@/lib/orders/transition-core";
+import type { OrderRowRecord, OrderStatus, WorkerHistoryAttribution } from "@/lib/orders/transition-core";
 import {
   executeOrderStatusTransitionCore,
   type UpdateOrderStatusInput,
@@ -138,9 +138,16 @@ export async function runOrderScanAction(input: ScanOrderInput): Promise<ScanOrd
   }
 
   // Courier rule: strict — actor.kind==="worker" AND order.courier_worker_id !== null AND === actor.workerId.
-  // Phase 3 has no worker actors, so user scans of delivery pick_up/deliver return courier_required.
+  // Business must also match: order.business_id === actor.businessId.
   if (requireCourier) {
-    return rejected(fromStatus, "courier_required", true);
+    if (
+      actor.kind !== "worker" ||
+      !order.courier_worker_id ||
+      order.courier_worker_id !== actor.workerId ||
+      (order.business_id && actor.businessId && order.business_id !== actor.businessId)
+    ) {
+      return rejected(fromStatus, "courier_required", true);
+    }
   }
 
   // Payment gate ONLY on completed/delivered terminal transitions.
@@ -163,9 +170,11 @@ export async function runOrderScanAction(input: ScanOrderInput): Promise<ScanOrd
     markPaymentCollected: payment_method !== "online" && cashCollected && payment_status !== "paid" && isTerminalSuccess(nextStatus),
   };
 
+  const workerAttribution: WorkerHistoryAttribution | undefined =
+    actor.kind === "worker" ? { workerId: actor.workerId, workerName: actor.workerName } : undefined;
+
   // supports174/supports175 gate migration-174/175 columns (not the select list).
   // Hardcoded true like the courier routes; requires migrations 174 and 175 applied.
-  // Phase 3 only reaches the core for pickup/dine_in ready->completed.
   const result = await executeOrderStatusTransitionCore(
     coreInput,
     admin,
@@ -173,7 +182,7 @@ export async function runOrderScanAction(input: ScanOrderInput): Promise<ScanOrd
     order,
     true,
     true,
-    undefined,
+    workerAttribution,
     [],
     expectedBusinessId ?? undefined,
   );

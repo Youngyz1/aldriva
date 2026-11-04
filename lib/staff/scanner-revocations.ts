@@ -28,6 +28,7 @@ export async function isScannerTokenRevoked(
   admin: RevocationClient,
   payload: { eventId: string; jti?: string; userId?: string; staffMemberId?: string; issuedAt?: number; iat?: number },
   requestId: string,
+  failClosed: boolean = false,
 ): Promise<RevocationCheck> {
   const issuedAtMs = typeof payload.issuedAt === "number" ? payload.issuedAt : (typeof payload.iat === "number" ? payload.iat * 1000 : 0);
   const subjectFilters: string[] = [];
@@ -71,6 +72,7 @@ export async function isScannerTokenRevoked(
 
     return { revoked: false };
   } catch (error) {
+    if (failClosed) throw error;
     // The scanner must keep working at a door when this lookup is unavailable
     // (or when migration 208 has not been applied yet). Log and fail open; the
     // 8-hour expiry still bounds the exposure.

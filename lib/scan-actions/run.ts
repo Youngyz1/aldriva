@@ -8,6 +8,7 @@ import { ORDER_SCAN_COLUMNS, parseOrderRow } from "./orders";
 import { runOrderScanAction } from "./orders";
 import { runReservationScanAction } from "./reservations";
 import { checkRateLimitFailClosed } from "@/lib/rate-limit";
+import type { ScannerScope } from "@/lib/offline-scanner-token";
 
 const ADMIN_ROLES: EntityRole[] = ["owner", "admin", "manager"];
 
@@ -15,7 +16,22 @@ function logRejection(requestId: string, reason: string, extra: Record<string, u
   console.warn(JSON.stringify({ event: "scan_action_rejected", requestId, reason, ...extra }));
 }
 
-// Tokens (v2 scanner Bearer) are designed in Phase 4. Session-only auth here.
+// Tokens (v2 scanner Bearer) are designed in Phase 4.
+
+interface AuthContextUser {
+  kind: "user";
+  userId: string;
+}
+
+interface AuthContextWorker {
+  kind: "worker";
+  workerId: string;
+  businessId: string;
+  workerName: string;
+  tokenScope: ScannerScope;
+}
+
+type AuthContext = AuthContextUser | AuthContextWorker;
 
 export async function runScanAction({
   admin,
@@ -26,6 +42,7 @@ export async function runScanAction({
   cashCollected,
   clientScannedAt,
   requestId,
+  authContext,
 }: {
   admin: ReturnType<typeof createSupabaseAdmin>;
   code: string;
@@ -35,36 +52,63 @@ export async function runScanAction({
   cashCollected?: boolean;
   clientScannedAt?: string | null;
   requestId: string;
+  authContext?: AuthContext;
 }): Promise<ScanResult> {
-  // (a) Session auth: createSupabaseServer is async, await it.
-  let supabase: Awaited<ReturnType<typeof createSupabaseServer>>;
-  try {
-    supabase = await createSupabaseServer();
-  } catch {
-    return { kind: "failure", failure: "unavailable" };
-  }
-  if (!supabase || !supabase.auth) {
-    return { kind: "failure", failure: "unavailable" };
-  }
+  let actor: Actor;
+  let rateLimitKey: string;
+  let tokenScope: ScannerScope | null;
+  let actorRole: string | null;
 
-  // (a2) getUser wrapped in try/catch.
-  let userId: string;
-  try {
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data?.user) {
-      logRejection(requestId, "unauthorized");
-      return { kind: "failure", failure: "unauthorized" };
+  if (authContext) {
+    // Token-based auth (worker or user token) — session auth is skipped.
+    actor = authContext;
+    rateLimitKey = authContext.kind === "worker" ? `worker:${authContext.workerId}` : `user:${authContext.userId}`;
+    tokenScope = authContext.kind === "worker" ? authContext.tokenScope : null;
+    actorRole = authContext.kind === "worker" ? "courier" : null;
+  } else {
+    // (a) Session auth: createSupabaseServer is async, await it.
+    let supabase: Awaited<ReturnType<typeof createSupabaseServer>>;
+    try {
+      supabase = await createSupabaseServer();
+    } catch {
+      return { kind: "failure", failure: "unavailable" };
     }
-    userId = data.user.id;
-  } catch {
-    return { kind: "failure", failure: "unavailable" };
+    if (!supabase || !supabase.auth) {
+      return { kind: "failure", failure: "unavailable" };
+    }
+
+    // (a2) getUser wrapped in try/catch.
+    let userId: string;
+    try {
+      const { data, error } = await supabase.auth.getUser();
+      if (error || !data?.user) {
+        logRejection(requestId, "unauthorized");
+        return { kind: "failure", failure: "unauthorized" };
+      }
+      userId = data.user.id;
+    } catch {
+      return { kind: "failure", failure: "unavailable" };
+    }
+
+    actor = { kind: "user", userId };
+    rateLimitKey = `user:${userId}`;
+    tokenScope = null;
+    actorRole = null;
   }
 
-  // (b) Per-user rate limit.
-  const userLimit = await checkRateLimitFailClosed("userScanAction", `user:${userId}`);
-  if (!userLimit.allowed) {
-    logRejection(requestId, "rate_limited", { retryAfter: userLimit.retryAfter });
-    return { kind: "failure", failure: "rate_limited", retryAfter: userLimit.retryAfter };
+  // Fix 1: Worker actors may only perform pick_up and deliver.
+  // Reject seat, no_show, refund, and any other action before any DB writes
+  // or side effects (code resolution, begin_scan_event, order mutation).
+  if (actor.kind === "worker" && action !== "pick_up" && action !== "deliver") {
+    logRejection(requestId, "action_not_supported", { actorKind: actor.kind, action });
+    return { kind: "failure", failure: "not_found" };
+  }
+
+  // (b) Per-user/per-worker rate limit.
+  const limit = await checkRateLimitFailClosed("userScanAction", rateLimitKey);
+  if (!limit.allowed) {
+    logRejection(requestId, "rate_limited", { retryAfter: limit.retryAfter });
+    return { kind: "failure", failure: "rate_limited", retryAfter: limit.retryAfter };
   }
 
   // (c) Resolve the code.
@@ -79,40 +123,80 @@ export async function runScanAction({
     return { kind: "failure", failure: "not_found" };
   }
 
-  // (e) Tenant access check -> not_found on denial.
-  const tenantId = resolved.tenantId;
-  const access = await checkTenantAccess(userId, tenantId, ADMIN_ROLES);
-  if (!access.hasAccess) {
-    logRejection(requestId, "not_found", { tenantId });
-    return { kind: "failure", failure: "not_found" };
+  // (e) Scope enforcement: compare token scope against resolved subject.
+  // Fail closed on missing or mismatched scoped values.
+  //
+  // Note on event_id: V2 tokens require scope.event_id, but LookedUpScanCode
+  // (lib/scan-codes/issue.ts) does not return event_id for order/reservation
+  // subjects — those entities are business-scoped, not event-scoped. There is
+  // no genuine event association to compare against at the scan-code level,
+  // so event_id is not enforced here. This preserves backward compatibility
+  // with existing event ticket scanner tokens (which use event_id in their
+  // own scope path) while allowing business-scoped worker tokens to operate
+  // on orders/reservations within their tenant/business/branch.
+  if (tokenScope) {
+    if (tokenScope.tenant_id !== undefined && tokenScope.tenant_id !== resolved.tenantId) {
+      logRejection(requestId, "scope_mismatch", { expected: tokenScope.tenant_id, actual: resolved.tenantId });
+      return { kind: "failure", failure: "not_found" };
+    }
+    if (tokenScope.business_id !== undefined && tokenScope.business_id !== resolved.businessId) {
+      logRejection(requestId, "scope_mismatch", { expected: tokenScope.business_id, actual: resolved.businessId });
+      return { kind: "failure", failure: "not_found" };
+    }
+    if (tokenScope.branch_id !== undefined && tokenScope.branch_id !== resolved.branchId) {
+      logRejection(requestId, "scope_mismatch", { expected: tokenScope.branch_id, actual: resolved.branchId });
+      return { kind: "failure", failure: "not_found" };
+    }
   }
 
-  const actor: Actor = { kind: "user", userId };
+  const tenantId = resolved.tenantId;
+
+  // (f) Tenant access check for user actors -> not_found on denial.
+  if (actor.kind === "user") {
+    const access = await checkTenantAccess(actor.userId, tenantId, ADMIN_ROLES);
+    if (!access.hasAccess) {
+      logRejection(requestId, "not_found", { tenantId });
+      return { kind: "failure", failure: "not_found" };
+    }
+  }
+
+  // For worker actors, verify business association matches the scanned subject.
+  if (actor.kind === "worker") {
+    const businessId = resolved.businessId ?? null;
+    if (actor.businessId && businessId && actor.businessId !== businessId) {
+      logRejection(requestId, "not_found", { expectedBusiness: actor.businessId, actualBusiness: businessId });
+      return { kind: "failure", failure: "not_found" };
+    }
+  }
+
   const codeType = resolved.codeType;
   const subjectId = resolved.subjectId;
-  const businessId = resolved.businessId ?? null;
   const branchId = resolved.branchId ?? null;
 
-  // (f) begin_scan_event. p_scan_code_id stays null — known gap, to be wired in Phase 4.
+  // (g) begin_scan_event. p_scan_code_id stays null — known gap, to be wired in Phase 4.
   // out_id and out_scan_event_id both equal scan_events.id per migration lines 405-445.
-  // A3: p_source is always "online" (offline_sync comes in Phase 6).
+  // p_source is always "online" (offline_sync comes in Phase 6).
   const source = "online";
+
+  const actorKind = actor.kind;
+  const actorUserId = actor.kind === "user" ? actor.userId : null;
+  const actorWorkerId = actor.kind === "worker" ? actor.workerId : null;
 
   let beginResult: { out_id: string; out_is_replay: boolean; out_outcome: string; out_reason: string | null; out_from_status: string | null; out_to_status: string | null; out_scan_event_id: string } | null = null;
 
   try {
     const { data: beginData, error: beginError } = await admin.rpc("begin_scan_event", {
       p_tenant_id: tenantId,
-      p_business_id: businessId,
+      p_business_id: resolved.businessId ?? null,
       p_branch_id: branchId,
       p_code_type: codeType,
       p_subject_id: subjectId,
       p_scan_code_id: null,
       p_action: action,
-      p_actor_kind: actor.kind,
-      p_actor_user_id: actor.userId,
-      p_actor_worker_id: null,
-      p_actor_role: null,
+      p_actor_kind: actorKind,
+      p_actor_user_id: actorUserId,
+      p_actor_worker_id: actorWorkerId,
+      p_actor_role: actorRole,
       p_client_scan_id: clientScanId ?? null,
       p_device_id: deviceId ?? null,
       p_source: source,
@@ -250,7 +334,8 @@ export async function runScanAction({
     }
 
     // Business mismatch guard.
-    if (businessId && order.business_id && businessId !== order.business_id) {
+    const resolvedBusinessId = resolved.businessId ?? null;
+    if (resolvedBusinessId && order.business_id && resolvedBusinessId !== order.business_id) {
       await finalizeEvent(admin, scanEventId, {
         outcome: "rejected",
         reason: "not_found",
@@ -278,7 +363,7 @@ export async function runScanAction({
       actor,
       order,
       organizerId: tenantId,
-      expectedBusinessId: businessId,
+      expectedBusinessId: resolvedBusinessId,
       action,
       cashCollected: cashCollected ?? false,
       scanEventId,

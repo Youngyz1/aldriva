@@ -22,7 +22,14 @@ export interface ActorUser {
   userId: string;
 }
 
-export type Actor = ActorUser;
+export interface ActorWorker {
+  kind: "worker";
+  workerId: string;
+  businessId: string;
+  workerName: string;
+}
+
+export type Actor = ActorUser | ActorWorker;
 
 export interface ScanOrderInput {
   admin: ReturnType<typeof import("@/lib/supabase-admin").createSupabaseAdmin>;
