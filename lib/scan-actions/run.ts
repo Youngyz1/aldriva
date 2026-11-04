@@ -12,8 +12,38 @@ import type { ScannerScope } from "@/lib/offline-scanner-token";
 
 const ADMIN_ROLES: EntityRole[] = ["owner", "admin", "manager"];
 
-function logRejection(requestId: string, reason: string, extra: Record<string, unknown> = {}) {
-  console.warn(JSON.stringify({ event: "scan_action_rejected", requestId, reason, ...extra }));
+function enforceTokenScope(
+  tokenScope: ScannerScope | null,
+  resolved: { tenantId: string; businessId: string | null; branchId: string | null },
+  requestId: string,
+): { ok: true } | { ok: false; failure: "not_found" } {
+  if (!tokenScope) return { ok: true };
+  if (tokenScope.tenant_id !== undefined && tokenScope.tenant_id !== resolved.tenantId) {
+    logRejection(requestId, "scope_mismatch", { expected: tokenScope.tenant_id, actual: resolved.tenantId });
+    return { ok: false, failure: "not_found" };
+  }
+  if (tokenScope.business_id !== undefined && tokenScope.business_id !== resolved.businessId) {
+    logRejection(requestId, "scope_mismatch", { expected: tokenScope.business_id, actual: resolved.businessId });
+    return { ok: false, failure: "not_found" };
+  }
+  if (tokenScope.branch_id !== undefined && tokenScope.branch_id !== resolved.branchId) {
+    logRejection(requestId, "scope_mismatch", { expected: tokenScope.branch_id, actual: resolved.branchId });
+    return { ok: false, failure: "not_found" };
+  }
+  return { ok: true };
+}
+
+function enforceActorBusinessMatch(
+  actor: Actor,
+  resolvedBusinessId: string | null,
+  requestId: string,
+): { ok: true } | { ok: false; failure: "not_found" } {
+  if (actor.kind !== "worker") return { ok: true };
+  if (actor.businessId && resolvedBusinessId && actor.businessId !== resolvedBusinessId) {
+    logRejection(requestId, "not_found", { expectedBusiness: actor.businessId, actualBusiness: resolvedBusinessId });
+    return { ok: false, failure: "not_found" };
+  }
+  return { ok: true };
 }
 
 // Tokens (v2 scanner Bearer) are designed in Phase 4.
@@ -134,19 +164,9 @@ export async function runScanAction({
   // with existing event ticket scanner tokens (which use event_id in their
   // own scope path) while allowing business-scoped worker tokens to operate
   // on orders/reservations within their tenant/business/branch.
-  if (tokenScope) {
-    if (tokenScope.tenant_id !== undefined && tokenScope.tenant_id !== resolved.tenantId) {
-      logRejection(requestId, "scope_mismatch", { expected: tokenScope.tenant_id, actual: resolved.tenantId });
-      return { kind: "failure", failure: "not_found" };
-    }
-    if (tokenScope.business_id !== undefined && tokenScope.business_id !== resolved.businessId) {
-      logRejection(requestId, "scope_mismatch", { expected: tokenScope.business_id, actual: resolved.businessId });
-      return { kind: "failure", failure: "not_found" };
-    }
-    if (tokenScope.branch_id !== undefined && tokenScope.branch_id !== resolved.branchId) {
-      logRejection(requestId, "scope_mismatch", { expected: tokenScope.branch_id, actual: resolved.branchId });
-      return { kind: "failure", failure: "not_found" };
-    }
+  const scopeCheck = enforceTokenScope(tokenScope, { tenantId: resolved.tenantId, businessId: resolved.businessId, branchId: resolved.branchId }, requestId);
+  if (!scopeCheck.ok) {
+    return { kind: "failure", failure: scopeCheck.failure };
   }
 
   const tenantId = resolved.tenantId;
@@ -161,12 +181,9 @@ export async function runScanAction({
   }
 
   // For worker actors, verify business association matches the scanned subject.
-  if (actor.kind === "worker") {
-    const businessId = resolved.businessId ?? null;
-    if (actor.businessId && businessId && actor.businessId !== businessId) {
-      logRejection(requestId, "not_found", { expectedBusiness: actor.businessId, actualBusiness: businessId });
-      return { kind: "failure", failure: "not_found" };
-    }
+  const workerBusinessCheck = enforceActorBusinessMatch(actor, resolved.businessId, requestId);
+  if (!workerBusinessCheck.ok) {
+    return { kind: "failure", failure: workerBusinessCheck.failure };
   }
 
   const codeType = resolved.codeType;
