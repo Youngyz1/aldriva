@@ -1117,7 +1117,15 @@
     "reservationTooManyOpen": "Vous avez déjà 3 demandes en cours. Veuillez attendre la réponse du restaurant.",
     "reservationInvalidParty": "Veuillez choisir un nombre de convives dans la limite autorisée.",
     "reservationFailed": "Impossible d'envoyer votre demande. Veuillez réessayer.",
-    "reservationFullyBooked": "Ce créneau est complet. Veuillez choisir un autre horaire ou appeler le restaurant."
+    "reservationFullyBooked": "Ce créneau est complet. Veuillez choisir un autre horaire ou appeler le restaurant.",
+    "reservationSectionGuest": "Informations du client",
+    "reservationSectionDetails": "Détails de la réservation",
+    "reservationSectionNotes": "Notes du client",
+    "reservationDuration": "Durée",
+    "reservationTime": "Heure de réservation",
+    "reservationErrorName": "Veuillez saisir votre nom complet.",
+    "reservationErrorPhone": "Veuillez saisir un numéro de téléphone valide.",
+    "reservationErrorTime": "Veuillez choisir un horaire."
   },
   "Orders": {
     "title": "Commandes",

@@ -2593,9 +2593,13 @@ async function MenuEmbedBlockRenderer({
 async function ReservationFormBlockRenderer({
   reservationConfig,
   siteSlug,
+  businessName,
+  coverImageUrl,
 }: {
   reservationConfig?: StorefrontReservationConfig;
   siteSlug?: string;
+  businessName?: string;
+  coverImageUrl?: string | null;
 }) {
   const t = await getTranslations("Storefront");
   if (!reservationConfig?.enabled || !reservationConfig.settings.enabled) {
@@ -2633,10 +2637,24 @@ async function ReservationFormBlockRenderer({
     invalidPartySize: t("reservationInvalidParty"),
     requestFailed: t("reservationFailed"),
     fullyBooked: t("reservationFullyBooked"),
+    guestInformation: t("reservationSectionGuest"),
+    reservationDetails: t("reservationSectionDetails"),
+    guestNotes: t("reservationSectionNotes"),
+    duration: t("reservationDuration"),
+    reservationTime: t("reservationTime"),
+    errorName: t("reservationErrorName"),
+    errorPhone: t("reservationErrorPhone"),
+    errorTime: t("reservationErrorTime"),
   };
   return (
     <section className="w-full">
-      <ReservationRequestForm config={reservationConfig} labels={labels} siteSlug={siteSlug ?? reservationConfig.slug} />
+      <ReservationRequestForm
+        config={reservationConfig}
+        labels={labels}
+        siteSlug={siteSlug ?? reservationConfig.slug}
+        businessName={businessName}
+        coverImageUrl={coverImageUrl}
+      />
     </section>
   );
 }
@@ -2861,6 +2879,7 @@ export async function BlockRenderer({
   sectionAlign,
   businessName,
   businessLogo,
+  coverImageUrl,
 }: {
   block: unknown;
   tenantId?: string;
@@ -2881,6 +2900,7 @@ export async function BlockRenderer({
   sectionAlign?: "left" | "center";
   businessName?: string;
   businessLogo?: string;
+  coverImageUrl?: string | null;
 }) {
   if (!block || typeof block !== "object" || !("type" in block)) {
     return null;
@@ -3018,6 +3038,8 @@ export async function BlockRenderer({
         <ReservationFormBlockRenderer
           reservationConfig={reservationConfig}
           siteSlug={siteSlug}
+          businessName={businessName}
+          coverImageUrl={coverImageUrl}
         />
       );
       break;

@@ -61,6 +61,7 @@ import { V2SiteHeader } from "@/components/site/v2/V2SiteHeader";
 import { V2SiteFooter } from "@/components/site/v2/V2SiteFooter";
 import { DraftPreviewBanner } from "@/components/site/DraftPreviewBanner";
 import { TABLE_CONTEXT_COOKIE, type TableContextPayload } from "@/lib/table-qr";
+import { safeImageSrc } from "@/lib/image-url";
 
 interface Props {
   params: Promise<{
@@ -826,6 +827,7 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
               sectionAlign={v2Template?.sectionAlign}
               businessName={typeof v2Content?.content.business_name === "string" ? v2Content.content.business_name : website.site_title}
               businessLogo={typeof v2Content?.content.logo_url === "string" ? v2Content.content.logo_url : undefined}
+              coverImageUrl={safeImageSrc(website.seo_og_image)}
             />
           ))
         )}
