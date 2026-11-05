@@ -41,6 +41,13 @@
   overflow-x: clip;
 }
 
+/* Close gap between site header and hero on reservation pages.
+   SectionEnvelopeWrapper applies py-10 (40px top padding on mobile) via
+   getSpacingClass("default") — zero it only when .rsv-root exists. */
+.public-site:has(.rsv-root) main > div[class*="py-10"] {
+  padding-top: 0;
+}
+
 /* Inner container shared by hero content and form body. */
 .rsv-form.rsv-root .rsv-inner {
   max-width: 880px;
@@ -207,6 +214,7 @@
   letter-spacing: -0.01em;
   color: var(--rsv-accent-fg);
   margin: 0;
+  text-wrap: balance;
 }
 @media (min-width: 768px) {
   .rsv-form.rsv-root .rsv-hero__title {
