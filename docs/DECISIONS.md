@@ -617,3 +617,27 @@ Decisions:
 Consequences: `public.scan_codes` is service_role-only (RLS enabled, no policies, REVOKE ALL from PUBLIC/anon/authenticated). Both RPCs are SECURITY DEFINER with a fixed search_path and an explicit `auth.role() = 'service_role'` guard, matching the migration 196 precedent. The rollback refuses to run while any row exists, since a deleted code would make an already-printed barcode permanently unscannable.
 
 Open items: branch-scoped issuance/resolution (Phase 3), wiring `resolveScannedCode` into the live scanner routes so a scanned O1-/R1- code can drive pick-up/deliver/seat actions (Phase 3+).
+
+## DEC-0064 — Service categories for public.services
+
+Context: `db/migration_136_services_and_menus.sql:4` notes service categories were "intentionally omitted per DEC-0018." DEC-0018 (above) is about business category vs. website template family (`organizers.org_type` / `businesses.category` vs. `WebsiteCategory`) and does not forbid a taxonomy for individual services — it was never a decision against service categories specifically. The owner has since decided services should get their own category grouping, for the Fresh Home template and every business that uses the Services dashboard.
+
+Decisions:
+1. New table, not a reuse of the product-category design: `public.service_categories` is tenant-scoped to `organizers.id`, with the same scope column, ordering column (`position`), and visibility column (`is_active`) as `public.services`, and its own slug uniqueness scope (`UNIQUE (organizer_id, slug)`). It does not reuse or alter the product catalogue's category tables.
+2. `services.category_id` is a nullable FK with `ON DELETE SET NULL`: deleting a category never deletes or orphans a service, and every existing service with no category keeps working unchanged (`category_id` defaults to NULL).
+3. RLS on `service_categories` mirrors the existing `services` policies exactly (public read of active rows, tenant members view, tenant editors insert/update, tenant managers delete) — see `db/migration_220_service_categories.sql`.
+4. `services` also gains `summary`, `includes` (jsonb array, app-enforced max 12 items / 80 chars each, same convention as the bounded arrays in migration 136), and `hero_image_url` — all nullable/defaulted, additive only.
+
+Scope — what this does NOT change: products, menus, restaurants, or any booking table. `public.reservations.service_id` (migration 216) already exists and references `reservation_service_catalog`, an unrelated booking-assignment table; this migration does not touch `reservations`, `reservation_service_catalog`, or `lib/actions/general-booking.ts`/`lib/actions/reservations.ts` — booking's free-text `service_type` is unaffected.
+
+Consequences: `db/migration_220_service_categories.sql` is additive and idempotent; its rollback is fail-closed (refuses to run while any category exists or any service uses the new fields). Dashboard CRUD for categories and the richer service fields ships in the same change; public-site rendering of categories (services_embed card links, category grouping) is diagnosed but explicitly out of scope for this change.
+
+Open items: wiring the new category/summary/includes/hero_image_url fields into `services_embed` and a real service-detail route on public sites (see the separate Fresh Home gap audit).
+
+## DEC-0065 — Invitation builder preview column needs a vertical floor in single-column mode
+
+Context: On `/dashboard/events/<id>/invitation-page` (logged in), the live preview card rendered crushed (~100px tall, phone ~20px wide) at single-column widths between `lg` (1024px) and `xl` (1280px), e.g. 870px/1100px, and stayed crushed for several seconds. Root cause: the preview column (`invitation-builder-preview-column`, classes `w-full min-w-0 max-w-full …`) had no vertical floor in single-column mode, so `grid … items-start` sizing collapsed its height. `InvitationPreviewPanel` then measured a tiny `containerHeight`, `calculatePreviewFitScale` returned a tiny scale, and the `InvitationDevicePreviewFrame` crushed. A small positive measured value also bypassed the fallback (`containerDimensions.width || fallbackWidth`), letting the stale small value persist.
+
+Decision: give the preview column a `min-h-[500px]` floor at non-`xl` breakpoints so `containerHeight` never collapses below a readable device frame. At `xl`, the existing `xl:h-full xl:min-h-0 xl:max-h-[calc(100dvh-2rem)]` already governs. Verified at 1100px post-fix: panel 744px, frame scale 0.762 (full size). Regression test: `e2e/invitation-preview-widths.spec.ts`.
+
+Scope — what this does NOT change: the `xl` split layout (already full size, unchanged); edit mode at widths <1024 (preview column correctly hidden via `hidden lg:block`); `InvitationPreviewPanel`/`InvitationDevicePreviewFrame`/`calculatePreviewFitScale` themselves (no JS/measurement change — the column floor is sufficient).

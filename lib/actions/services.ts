@@ -6,6 +6,16 @@ import { requireTenantContext } from "@/lib/tenant-context";
 import { createSlug } from "@/lib/slug";
 import { safeImageSrc } from "@/lib/image-url";
 import { revalidatePath } from "next/cache";
+import { clampSummary, sanitizeIncludes } from "@/lib/validation/service-catalog";
+
+/** Mirrors the pattern in lib/actions/general-booking.ts: treat a missing table/column (migration 220 not yet applied) as "feature not migrated yet", never a crash. */
+function isMissingTableError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const code = (err as { code?: unknown }).code;
+  if (code === "42P01" || code === "42703") return true;
+  const message = (err as { message?: unknown }).message;
+  return typeof message === "string" && (message.includes("does not exist") || message.includes("schema cache"));
+}
 
 const TITLE_MAX = 120;
 const DESC_MAX = 2000;
@@ -58,6 +68,25 @@ function validatePosition(v: unknown): string | null {
   return null;
 }
 
+/**
+ * category_id is the one new optional field that is NOT a "clamp, never
+ * reject" field: an id that doesn't resolve to this tenant's own category is
+ * a tenant-isolation concern, not a cosmetic input, so it is rejected rather
+ * than silently dropped. Caller must only invoke this when categoryId !==
+ * undefined (i.e. the field was actually supplied).
+ */
+async function resolveCategoryId(
+  admin: ReturnType<typeof createSupabaseAdmin>,
+  organizerId: string,
+  categoryId: string | null
+): Promise<{ value: string | null; error?: string }> {
+  if (categoryId === null || categoryId === "") return { value: null };
+  const { data, error } = await admin.from("service_categories").select("id").eq("id", categoryId).eq("organizer_id", organizerId).maybeSingle();
+  if (error && isMissingTableError(error)) return { value: null };
+  if (!data) return { value: null, error: "Category not found" };
+  return { value: categoryId };
+}
+
 async function assertTenant(organizerId: string, roles: ("owner" | "admin" | "manager" | "editor")[]) {
   const supabase = await createSupabaseServer();
   const { data: { user } } = await supabase.auth.getUser();
@@ -97,7 +126,7 @@ export async function getServiceById(serviceId: string, organizerId: string) {
   return { success: true, data: { service: data, tiers: tiers || [] } };
 }
 
-export async function createService(organizerId: string, input: { title: string; description?: string; duration_minutes?: number | null; price?: number | null; image_url?: string | null; position?: number; is_active?: boolean }) {
+export async function createService(organizerId: string, input: { title: string; slug?: string; description?: string; duration_minutes?: number | null; price?: number | null; image_url?: string | null; position?: number; is_active?: boolean; category_id?: string | null; summary?: string | null; includes?: unknown; hero_image_url?: string | null }) {
   try {
     await assertTenant(organizerId, ["owner", "admin", "manager", "editor"]);
   } catch {
@@ -115,9 +144,22 @@ export async function createService(organizerId: string, input: { title: string;
   if (imgErr) return { success: false, error: imgErr };
   const posErr = validatePosition(input.position);
   if (posErr) return { success: false, error: posErr };
+  const heroErr = validateImageUrl(input.hero_image_url);
+  if (heroErr) return { success: false, error: heroErr };
 
   const admin = createSupabaseAdmin();
-  let base = createSlug(input.title);
+
+  let categoryId: string | null = null;
+  if (input.category_id !== undefined) {
+    const resolved = await resolveCategoryId(admin, organizerId, input.category_id);
+    if (resolved.error) return { success: false, error: resolved.error };
+    categoryId = resolved.value;
+  }
+  const summary = clampSummary(input.summary);
+  const includes = sanitizeIncludes(input.includes);
+  const sanitizedHeroImage = input.hero_image_url ? safeImageSrc(input.hero_image_url) || null : null;
+
+  let base = createSlug((input.slug && input.slug.trim()) || input.title);
   if (!SLUG_REGEX.test(base)) base = "service";
   base = base.slice(0, SLUG_MAX - 6).replace(/-+$/, "");
   if (!base) base = "service";
@@ -143,7 +185,7 @@ export async function createService(organizerId: string, input: { title: string;
       candidate = `${base}-${suffix}`;
     }
     // candidate already <= SLUG_MAX and matches SLUG_REGEX by construction
-    const { data: inserted, error } = await admin.from("services").insert({
+    const basePayload = {
       organizer_id: organizerId,
       title: input.title.trim(),
       slug: candidate,
@@ -153,7 +195,20 @@ export async function createService(organizerId: string, input: { title: string;
       image_url: sanitizedImage,
       position: Number(position),
       is_active: input.is_active ?? true,
+    };
+    let { data: inserted, error } = await admin.from("services").insert({
+      ...basePayload,
+      category_id: categoryId,
+      summary,
+      includes,
+      hero_image_url: sanitizedHeroImage,
     }).select("*").single();
+
+    if (error && isMissingTableError(error)) {
+      // migration 220 not applied yet: fall back to the pre-category columns
+      // so core service CRUD keeps working unchanged.
+      ({ data: inserted, error } = await admin.from("services").insert(basePayload).select("*").single());
+    }
 
     if (!error && inserted) {
       data = inserted;
@@ -176,7 +231,7 @@ export async function createService(organizerId: string, input: { title: string;
   return { success: true, data };
 }
 
-export async function updateService(serviceId: string, organizerId: string, input: { title?: string; description?: string | null; duration_minutes?: number | null; price?: number | null; image_url?: string | null; position?: number; is_active?: boolean }) {
+export async function updateService(serviceId: string, organizerId: string, input: { title?: string; slug?: string; description?: string | null; duration_minutes?: number | null; price?: number | null; image_url?: string | null; position?: number; is_active?: boolean; category_id?: string | null; summary?: string | null; includes?: unknown; hero_image_url?: string | null }) {
   try {
     await assertTenant(organizerId, ["owner", "admin", "manager", "editor"]);
   } catch {
@@ -192,6 +247,12 @@ export async function updateService(serviceId: string, organizerId: string, inpu
     if (e) return { success: false, error: e };
     updates.title = input.title.trim();
     // keep slug stable unless explicitly changed; do not auto-regenerate to avoid breaking URLs
+  }
+  if (input.slug !== undefined && input.slug.trim()) {
+    let candidate = createSlug(input.slug);
+    if (!SLUG_REGEX.test(candidate)) candidate = existing.slug;
+    candidate = candidate.slice(0, SLUG_MAX).replace(/-+$/, "") || existing.slug;
+    updates.slug = candidate;
   }
   if (input.description !== undefined) {
     const e = validateDesc(input.description);
@@ -220,8 +281,30 @@ export async function updateService(serviceId: string, organizerId: string, inpu
   }
   if (input.is_active !== undefined) updates.is_active = Boolean(input.is_active);
 
-  const { data, error } = await admin.from("services").update(updates).eq("id", serviceId).eq("organizer_id", organizerId).select("*").single();
-  if (error) return { success: false, error: "Failed to update service" };
+  const newFieldUpdates: Record<string, unknown> = {};
+  if (input.category_id !== undefined) {
+    const resolved = await resolveCategoryId(admin, organizerId, input.category_id);
+    if (resolved.error) return { success: false, error: resolved.error };
+    newFieldUpdates.category_id = resolved.value;
+  }
+  if (input.summary !== undefined) newFieldUpdates.summary = clampSummary(input.summary);
+  if (input.includes !== undefined) newFieldUpdates.includes = sanitizeIncludes(input.includes);
+  if (input.hero_image_url !== undefined) {
+    const e = validateImageUrl(input.hero_image_url);
+    if (e) return { success: false, error: e };
+    newFieldUpdates.hero_image_url = input.hero_image_url ? safeImageSrc(input.hero_image_url) || null : null;
+  }
+
+  let { data, error } = await admin.from("services").update({ ...updates, ...newFieldUpdates }).eq("id", serviceId).eq("organizer_id", organizerId).select("*").single();
+  if (error && isMissingTableError(error) && Object.keys(newFieldUpdates).length > 0) {
+    // migration 220 not applied yet: retry without the new optional columns
+    // so core service CRUD keeps working unchanged.
+    ({ data, error } = await admin.from("services").update(updates).eq("id", serviceId).eq("organizer_id", organizerId).select("*").single());
+  }
+  if (error) {
+    if ((error as any).code === "23505") return { success: false, error: "Slug already in use" };
+    return { success: false, error: "Failed to update service" };
+  }
   revalidatePath(`/dashboard/org/${organizerId}/services`);
   return { success: true, data };
 }
