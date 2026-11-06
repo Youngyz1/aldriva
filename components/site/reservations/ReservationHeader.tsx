@@ -6,6 +6,7 @@ export interface ReservationHeaderProps {
   businessName?: string;
   title: string;
   coverImageUrl: string | null;
+  heroVariant?: "table" | "navy";
 }
 
 /**
@@ -23,7 +24,7 @@ export interface ReservationHeaderProps {
  * intentionally omitted from the hero. Nothing business-specific is
  * hardcoded. Reused by the Service and General Booking forms.
  */
-export function ReservationHeader({ businessName, title, coverImageUrl }: ReservationHeaderProps) {
+export function ReservationHeader({ businessName, title, coverImageUrl, heroVariant = "table" }: ReservationHeaderProps) {
   return (
     <div className="rsv-hero relative w-full">
       {/* Gradient base — always present */}
@@ -36,7 +37,7 @@ export function ReservationHeader({ businessName, title, coverImageUrl }: Reserv
           <div className="rsv-hero__overlay absolute inset-0" />
         </>
       ) : (
-        <ReservationHeroArt variant="table" />
+        <ReservationHeroArt variant={heroVariant} />
       )}
 
       <div className="rsv-hero__content rsv-inner">

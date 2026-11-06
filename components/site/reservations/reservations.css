@@ -141,6 +141,23 @@
   margin-bottom: var(--rsv-field-gap);
 }
 
+/* ---- checkbox labels ---- */
+.rsv-form.rsv-root .rsv-checkbox-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--rsv-text);
+  cursor: pointer;
+}
+.rsv-form.rsv-root .rsv-checkbox-label input[type="checkbox"] {
+  margin-top: 2px;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--rsv-accent);
+}
+
 /* ---- hero band (full-bleed, escapes .rsv-body constraints) ---- */
 .rsv-form.rsv-root .rsv-hero {
   position: relative;
@@ -237,6 +254,17 @@
 @media (max-width: 767px) {
   .rsv-form.rsv-root .rsv-hero__art {
     opacity: 0.12;
+  }
+}
+
+/* ---- hero art navy variant ---- */
+.rsv-form.rsv-root .rsv-hero__art--navy {
+  color: #ffffff;
+  opacity: 0.15;
+}
+@media (max-width: 767px) {
+  .rsv-form.rsv-root .rsv-hero__art--navy {
+    opacity: 0.10;
   }
 }
 

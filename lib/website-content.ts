@@ -61,6 +61,13 @@ export const OPTIONAL_CONTENT_KEYS = [
   "about_headline",
   "about_subtitle",
   "promo",
+  "benefits",
+  "areas",
+  "values",
+  "team",
+  "services_heading",
+  "services_limit",
+  "services_layout",
 ] as const;
 
 export type OptionalContentKey = (typeof OPTIONAL_CONTENT_KEYS)[number];
@@ -405,6 +412,26 @@ export function normalizeContent(input: unknown): ContentDoc {
   if (addons) out.addons = addons;
   const locations = normalizeKeyedItems(input.locations, BLOCK_LIMITS.ADDRESS_MAX_LENGTH);
   if (locations) out.locations = locations;
+
+  const servicesHeading = text(input.services_heading, BLOCK_LIMITS.HEADING_MAX_LENGTH);
+  if (servicesHeading) out.services_heading = servicesHeading;
+  const servicesLimitRaw = input.services_limit;
+  const servicesLimit =
+    typeof servicesLimitRaw === "number" && Number.isFinite(servicesLimitRaw)
+      ? Math.min(12, Math.max(1, Math.floor(servicesLimitRaw)))
+      : undefined;
+  if (servicesLimit) out.services_limit = servicesLimit;
+  const servicesLayout = clampText(input.services_layout, BLOCK_LIMITS.LABEL_MAX_LENGTH);
+  if (servicesLayout && (servicesLayout === "grid" || servicesLayout === "list"))
+    out.services_layout = servicesLayout;
+  const benefits = normalizeKeyedItems(input.benefits, BLOCK_LIMITS.SUBHEADING_MAX_LENGTH)?.slice(0, 6);
+  if (benefits) out.benefits = benefits;
+  const areas = normalizeKeyedItems(input.areas, BLOCK_LIMITS.ADDRESS_MAX_LENGTH)?.slice(0, 6);
+  if (areas) out.areas = areas;
+  const values = normalizeKeyedItems(input.values, BLOCK_LIMITS.SUBHEADING_MAX_LENGTH)?.slice(0, 4);
+  if (values) out.values = values;
+  const team = normalizeKeyedItems(input.team, BLOCK_LIMITS.SUBHEADING_MAX_LENGTH)?.slice(0, 4);
+  if (team) out.team = team;
 
   if (isPlainObject(input.featured)) {
     const featured: ContentFeatured = {};

@@ -274,6 +274,16 @@ export const RATE_LIMITS = {
   scanActionIssue: { limit: 30, windowSeconds: 600 },
   ipScanAction: { limit: 300, windowSeconds: 600 },
   userScanAction: { limit: 120, windowSeconds: 60 },
+
+  /**
+   * General booking form submissions per IP.
+   */
+  generalBookingRequestIp: { limit: 20, windowSeconds: 3600 },
+
+  /**
+   * General booking form submissions per phone number.
+   */
+  generalBookingRequestPhone: { limit: 10, windowSeconds: 3600 },
 } as const;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

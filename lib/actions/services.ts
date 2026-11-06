@@ -39,7 +39,7 @@ function validateDuration(v: unknown): string | null {
   return null;
 }
 function validatePrice(v: unknown): string | null {
-  if (v === undefined || v === null || v === "") return "Price is required";
+  if (v === undefined || v === null || v === "") return null;
   const n = Number(v);
   if (!Number.isFinite(n) || n < PRICE_MIN || n > PRICE_MAX) return `Price must be ${PRICE_MIN}–${PRICE_MAX}`;
   return null;
@@ -97,7 +97,7 @@ export async function getServiceById(serviceId: string, organizerId: string) {
   return { success: true, data: { service: data, tiers: tiers || [] } };
 }
 
-export async function createService(organizerId: string, input: { title: string; description?: string; duration_minutes?: number | null; price: number; image_url?: string | null; position?: number; is_active?: boolean }) {
+export async function createService(organizerId: string, input: { title: string; description?: string; duration_minutes?: number | null; price?: number | null; image_url?: string | null; position?: number; is_active?: boolean }) {
   try {
     await assertTenant(organizerId, ["owner", "admin", "manager", "editor"]);
   } catch {
@@ -149,7 +149,7 @@ export async function createService(organizerId: string, input: { title: string;
       slug: candidate,
       description: input.description?.trim() || null,
       duration_minutes: input.duration_minutes ?? null,
-      price: Number(input.price),
+      price: input.price === null || input.price === undefined ? null : Number(input.price),
       image_url: sanitizedImage,
       position: Number(position),
       is_active: input.is_active ?? true,
@@ -176,7 +176,7 @@ export async function createService(organizerId: string, input: { title: string;
   return { success: true, data };
 }
 
-export async function updateService(serviceId: string, organizerId: string, input: { title?: string; description?: string | null; duration_minutes?: number | null; price?: number; image_url?: string | null; position?: number; is_active?: boolean }) {
+export async function updateService(serviceId: string, organizerId: string, input: { title?: string; description?: string | null; duration_minutes?: number | null; price?: number | null; image_url?: string | null; position?: number; is_active?: boolean }) {
   try {
     await assertTenant(organizerId, ["owner", "admin", "manager", "editor"]);
   } catch {
@@ -206,7 +206,7 @@ export async function updateService(serviceId: string, organizerId: string, inpu
   if (input.price !== undefined) {
     const e = validatePrice(input.price);
     if (e) return { success: false, error: e };
-    updates.price = Number(input.price);
+    updates.price = input.price === null || input.price === undefined ? null : Number(input.price);
   }
   if (input.image_url !== undefined) {
     const e = validateImageUrl(input.image_url);
@@ -330,7 +330,7 @@ export async function updateServiceTier(tierId: string, serviceId: string, organ
   if (input.price !== undefined) {
     const e = validatePrice(input.price);
     if (e) return { success: false, error: e };
-    updates.price = Number(input.price);
+    updates.price = input.price === null || input.price === undefined ? null : Number(input.price);
   }
   if (input.position !== undefined) {
     const e = validatePosition(input.position);

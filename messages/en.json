@@ -929,7 +929,9 @@
     "foodOrderEditorItem": "Step {number}",
     "foodOrderEditorClearItem": "Remove step",
     "foodOrderEditorAddStep": "Add step",
-    "foodOrderEditorClearSteps": "Clear steps"
+    "foodOrderEditorClearSteps": "Clear steps",
+    "cleaningFreshTemplateName": "Fresh Home",
+    "cleaningFreshTemplateDescription": "A light, service-led site for home cleaning businesses, built around a visible services catalogue and simple booking."
   },
   "Storefront": {
     "categories": "Categories",
@@ -1125,7 +1127,18 @@
     "reservationTime": "Reservation time",
     "reservationErrorName": "Please enter your full name.",
     "reservationErrorPhone": "Please enter a valid phone number.",
-    "reservationErrorTime": "Please choose a time."
+    "reservationErrorTime": "Please choose a time.",
+    "generalBookingTitle": "Book an appointment",
+    "generalBookingSubtext": "Select your service and preferred time. We will confirm by phone or email.",
+    "serviceType": "Service type",
+    "alternativeDate": "Alternative date & time (optional)",
+    "termsCheckbox": "I agree to the terms of service",
+    "marketingCheckbox": "I would like to receive offers and news",
+    "generalBookingErrorService": "Please enter a service type.",
+    "generalBookingErrorCheckboxes": "Please accept the terms of service to continue.",
+    "generalBookingSectionDetails": "Booking details",
+    "generalBookingBlockLabel": "General Booking Form",
+    "generalBookingBlockDescription": "Appointment request form for service businesses (salons, clinics, rentals)."
   },
   "Orders": {
     "title": "Orders",

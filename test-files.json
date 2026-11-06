@@ -79,6 +79,7 @@
   "lib/__tests__/website-builder-h1j.test.cjs",
   "lib/__tests__/i18n.test.cjs",
   "lib/__tests__/services-and-menus.test.cjs",
+  "lib/__tests__/services-price-optional.test.cjs",
   "lib/__tests__/business-screening.test.cjs",
   "lib/ai/__tests__/agent-runtime.test.cjs",
   "lib/ai/__tests__/sentinel-events.test.cjs",
@@ -196,6 +197,7 @@
   "lib/__tests__/data-consistency.test.cjs",
   "lib/__tests__/operational-settings.test.cjs",
   "lib/__tests__/website-template-switch.test.cjs",
+  "lib/__tests__/website-template-cleaning-fresh.test.cjs",
   "lib/__tests__/builder-offerings-panel.test.cjs",
   "lib/__tests__/store-product-carousel.test.cjs",
   "lib/__tests__/store-products-embed-validation.test.cjs",
@@ -271,5 +273,8 @@
   "lib/scan-codes/__tests__/format.test.cjs",
   "lib/scan-codes/__tests__/migration-212.test.cjs",
   "lib/scan-codes/__tests__/resolve.test.cjs",
-  "lib/scan-codes/__tests__/routes.test.cjs"
+  "lib/scan-codes/__tests__/routes.test.cjs",
+  "lib/__tests__/general-booking.test.cjs",
+"lib/__tests__/general-booking-form-registration.test.cjs",
+"lib/__tests__/migration-218-reservation-capacity-booking-type.test.cjs"
 ]

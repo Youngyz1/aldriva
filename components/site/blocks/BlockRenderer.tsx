@@ -66,6 +66,7 @@ import type { TemplateSourceMapEntry } from "@/lib/website-template-resolver";
 import { StorefrontBrowse, type StorefrontOrderConfig } from "./StorefrontBrowse";
 import { ProductCarousel } from "./ProductCarousel";
 import { ReservationRequestForm, type StorefrontReservationConfig, type ReservationFormLabels } from "./ReservationForm";
+import { GeneralBookingForm, type StorefrontGeneralBookingConfig, type GeneralBookingFormLabels } from "../reservations/GeneralBookingForm";
 import { hasBrowseableItems, type BrowseGroup } from "@/lib/storefront-browse";
 import { getStoreProductStockState } from "@/lib/store-product-detail";
 import {
@@ -2088,7 +2089,7 @@ async function ServicesEmbedBlockRenderer({
                     {svc.duration_minutes && <p className="text-xs text-[var(--ps-muted)]">{svc.duration_minutes} min</p>}
                   </div>
                 </div>
-                <div className="text-sm font-semibold text-[var(--ps-text)]">{formatCurrency(svc.price, displayCurrency, locale)}</div>
+                <div className="text-sm font-semibold text-[var(--ps-text)]">{svc.price === null ? "Price on request" : formatCurrency(svc.price, displayCurrency, locale)}</div>
               </div>
             );
           })}
@@ -2112,7 +2113,7 @@ async function ServicesEmbedBlockRenderer({
                   <h3 className="text-base font-bold text-[var(--ps-text)]">{svc.title}</h3>
                   {svc.description && <p className="mt-[var(--ps-space-1)] text-xs text-[var(--ps-muted)] line-clamp-2">{svc.description}</p>}
                   <div className="mt-[var(--ps-space-3)] flex items-center justify-between">
-                    <span className="text-sm font-bold">{formatCurrency(svc.price, displayCurrency, locale)}</span>
+                    <span className="text-sm font-bold">{svc.price === null ? "Price on request" : formatCurrency(svc.price, displayCurrency, locale)}</span>
                     {svc.duration_minutes && <span className="text-xs text-[var(--ps-muted)]">{svc.duration_minutes} min</span>}
                   </div>
                 </div>
@@ -2659,6 +2660,76 @@ async function ReservationFormBlockRenderer({
   );
 }
 
+// ── General Booking Form Block ───────────────────────────────────────────────
+
+async function GeneralBookingFormBlockRenderer({
+  reservationConfig,
+  siteSlug,
+  businessName,
+  coverImageUrl,
+}: {
+  reservationConfig?: StorefrontGeneralBookingConfig;
+  siteSlug?: string;
+  businessName?: string;
+  coverImageUrl?: string | null;
+}) {
+  const t = await getTranslations("Storefront");
+  if (!reservationConfig?.enabled || !reservationConfig.settings.enabled) {
+    return (
+      <section className="w-full">
+        <p className="py-[var(--ps-space-4)] text-center text-sm text-[var(--ps-muted)]">{t("requestNotAvailable")}</p>
+      </section>
+    );
+  }
+  const labels: GeneralBookingFormLabels = {
+    title: t("generalBookingTitle"),
+    subtext: t("generalBookingSubtext"),
+    fullName: t("fullName"),
+    phone: t("phone"),
+    email: t("email"),
+    serviceType: t("serviceType"),
+    chooseDate: t("chooseDate"),
+    chooseTime: t("chooseTime"),
+    specialRequest: t("specialRequest"),
+    alternativeDate: t("alternativeDate"),
+    termsCheckbox: t("termsCheckbox"),
+    marketingCheckbox: t("marketingCheckbox"),
+    requestTable: t("requestTable"),
+    requestingTable: t("requestingTable"),
+    requestReceived: t("requestReceived"),
+    requestReceivedSubtext: t("requestReceivedSubtext"),
+    requestReference: t("requestReference"),
+    trackRequest: t("trackRequest"),
+    copyTrackingLink: t("copyTrackingLink"),
+    trackingLinkCopied: t("trackingLinkCopied"),
+    backToSite: t("backToSite"),
+    closedThatDay: t("closedThatDay"),
+    checkDetails: t("reservationCheckDetails"),
+    rateLimited: t("reservationRateLimited"),
+    tooManyOpenRequests: t("reservationTooManyOpen"),
+    requestFailed: t("reservationFailed"),
+    errorName: t("reservationErrorName"),
+    errorPhone: t("reservationErrorPhone"),
+    errorService: t("generalBookingErrorService"),
+    errorTime: t("reservationErrorTime"),
+    errorCheckboxes: t("generalBookingErrorCheckboxes"),
+    guestInformation: t("reservationSectionGuest"),
+    bookingDetails: t("generalBookingSectionDetails"),
+    guestNotes: t("reservationSectionNotes"),
+  };
+  return (
+    <section className="w-full">
+      <GeneralBookingForm
+        config={reservationConfig}
+        labels={labels}
+        siteSlug={siteSlug ?? reservationConfig.slug}
+        businessName={businessName}
+        coverImageUrl={coverImageUrl}
+      />
+    </section>
+  );
+}
+
 // ── 13. Legacy Rich Text Block ───────────────────────────────────────────────
 
 function RichTextBlockRenderer({ block }: { block: RichTextBlock }) {
@@ -3036,6 +3107,16 @@ export async function BlockRenderer({
     case "reservation_form":
       content = (
         <ReservationFormBlockRenderer
+          reservationConfig={reservationConfig}
+          siteSlug={siteSlug}
+          businessName={businessName}
+          coverImageUrl={coverImageUrl}
+        />
+      );
+      break;
+    case "general_booking_form":
+      content = (
+        <GeneralBookingFormBlockRenderer
           reservationConfig={reservationConfig}
           siteSlug={siteSlug}
           businessName={businessName}

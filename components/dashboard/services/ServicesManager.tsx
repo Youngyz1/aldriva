@@ -41,7 +41,7 @@ export function ServicesManager({ organizerId, services, canEdit, canDelete }: {
             <Link href={`/dashboard/org/${organizerId}/services/${s.id}`} className="block">
               <div className="font-medium">{s.title}</div>
               <div className="text-sm text-zinc-500 truncate">{s.description || "—"}</div>
-              <div className="mt-2 text-sm font-mono">${Number(s.price).toFixed(2)} {s.duration_minutes ? `· ${s.duration_minutes} min` : ""}</div>
+              <div className="mt-2 text-sm font-mono">{s.price === null ? "Price on request" : `$${Number(s.price).toFixed(2)}`} {s.duration_minutes ? `· ${s.duration_minutes} min` : ""}</div>
               <div className="mt-1 text-xs">{s.is_active ? "Active" : "Inactive"} · {s.slug}</div>
             </Link>
             <div className="mt-3 flex gap-1">

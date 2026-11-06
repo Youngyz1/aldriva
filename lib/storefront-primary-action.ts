@@ -111,9 +111,7 @@ export function resolvePrimaryAction({
     : undefined;
 
   const bookingsLive = Boolean(
-    features.bookings?.selected &&
-    features.bookings.built &&
-    (capabilities.includes("BOOKINGS") || capabilities.includes("RESERVATIONS"))
+    capabilities.includes("BOOKINGS") || capabilities.includes("APPOINTMENTS")
   );
   const candidates: Array<{ live: boolean; page: string; action: PrimaryActionLabelKey }> = [
     { live: catalogPageSlug === "menu" && storefront.ordering, page: pages.has("order") ? "order" : "menu", action: "orderNow" },

@@ -1,8 +1,21 @@
 # Aldriva — Current Implementation State & Living Status
 
-## Phase 7 Stage D — Guest cancellation cutoff + change requests (migration 206, local, unapplied) — 2026-10-30
+## Migration 217 — Reservation booking_details column (applied by owner, pending verification) — 2026-11-05
 
-- **Migration 206** authored: `db/migration_206_reservation_change_requests.sql` (forward), `db/migration_206_reservation_change_requests_rollback.sql` (fail-closed), and `supabase/migrations/20261030120000_migration_206_reservation_change_requests.sql` (byte-identical mirror). Not yet applied to staging.
+- **Migration 217**: `db/migration_217_reservation_booking_details.sql` (forward), `db/migration_217_reservation_booking_details_rollback.sql` (fail-closed), and `supabase/migrations/20261105000001_migration_217_reservation_booking_details.sql` (byte-identical mirror). Adds `public.reservations.booking_details jsonb NOT NULL DEFAULT '{}'::jsonb` with column comment listing keys: `service_type`, `alt_starts_at`, `terms_accepted_at`, `marketing_opt_in`. Independent of migration 216; only needs the public.reservations table; no index. Applied by owner; status: applied by owner, pending verification.
+- OPEN ITEM (capacity / v_current_covers): `confirm_reservation_with_capacity` (migration 204, applied) and `approve_reservation_change_with_capacity` (migration 206, applied) sum covers inline without filtering `booking_type`, so appointment rows are capacity-checked and consume table seats. The fix is migration 218. Unapplied migration 216 redefines both functions and must include the same fix before it is ever applied. The `general_booking_form` block must not be enabled for any live business until migration 218 is applied.
+- **General Booking form** (`components/site/reservations/GeneralBookingForm.tsx`): service type is a free-text input (required, trimmed, max 100); marketing opt-in checkbox is optional (terms checkbox still required); marketing_opt_in stored in booking_details.
+- **General Booking action** (`lib/actions/general-booking.ts`): `submitGeneralBookingRequest` writes `booking_type = 'appointment'`, `party_size = 1`, `duration_minutes = settings.default_stay_minutes` (fallback 60), `booking_details = { service_type, alt_starts_at, terms_accepted_at, marketing_opt_in }`.
+- **Capacity pollution fix** (`lib/actions/reservations.ts:285`): the table seat-capacity query now filters `booking_type = 'table'` so appointment rows never count against table seating. The two uncommitted `console.error` logging lines were left intact.
+- **Tests:** `lib/__tests__/general-booking.test.cjs` (8 tests) added to `test-files.json`. Verification: ESLint clean, `tsc --noEmit` clean for changed files, all reservation tests pass.
+
+## Migration 219 — Services price nullable (written; owner applies by hand) — 2026-11-05
+
+- **Migration 219**: `db/migration_219_services_price_nullable.sql` (forward), `db/migration_219_services_price_nullable_rollback.sql` (fail-closed), and `supabase/migrations/20261105000003_migration_219_services_price_nullable.sql` (byte-identical mirror). Makes `services.price` nullable (NULL = no listed price / "Price on request"). Independent of migration 216/218; only needs the public.services table. Written; owner applies by hand.
+
+## Phase 7 Stage D — Guest cancellation cutoff + change requests (migration 206, applied per owner confirmation) — 2026-10-30
+
+- **Migration 206** authored: `db/migration_206_reservation_change_requests.sql` (forward), `db/migration_206_reservation_change_requests_rollback.sql` (fail-closed), and `supabase/migrations/20261030120000_migration_206_reservation_change_requests.sql` (byte-identical mirror). **Applied to staging per owner confirmation 2026-11-05** (owner-confirmed migration history; current live schema not independently verified by AI agent — older `staging_schema.sql` dump is outdated for this determination).
 - New table `public.reservation_change_requests`: UUID PK, RLS enabled (no policies — service-role only), unique partial index on pending per reservation, index on `(organizer_id, status, created_at desc)`.
 - RPC `approve_reservation_change_with_capacity`: `SECURITY DEFINER`, `SET search_path = public, pg_temp`, advisory lock on business, capacity check for confirmed reservations, append status_history, REVOKE from PUBLIC/anon/authenticated, GRANT to service_role only.
 - **Cancellation cutoff** (`cancellation_cutoff_minutes`): code-only setting stored in `tenant_websites.metadata` alongside `allowed_stay_minutes`. No DB column. Owner sets it in ReservationSettingsDialog; validated 0–10080. Guest cancel action enforces the cutoff; owner cancellations are unaffected.
@@ -17,7 +30,7 @@
 - **HANDOFF.md**: migration 206 registered, deploy-order rule added, cutoff setting noted.
 - **Concurrency script**: `docs/stage-d-concurrency-check.sql` (manual two-session advisory-lock test, not executed).
 - Verification: ESLint clean, `tsc --noEmit` clean, 32/32 Stage D tests pass, baseline 2 event-scan-activity failures unchanged.
-- **Not yet applied**: migration 206 must be applied before any code calling `approve_reservation_change_with_capacity` is deployed.
+- **Applied per owner confirmation**: migration 206 has been applied per owner confirmation 2026-11-05. Code calling `approve_reservation_change_with_capacity` can be deployed once the owner-confirmed migration is in place.
 
 ## Table settlement, payment tracking, and online courier gate — 2026-10-29
 
@@ -214,6 +227,19 @@
 - **Step 5 Header/CTA band:** Hidden header CTA uses `invisible` (visibility:hidden, keeps space, not focusable) instead of `opacity-0 pointer-events-none`. Extracted pure `computeV2HeaderStyle` from `V2SiteHeader` for two-state computed-value test. Savannah CTA band unlocked (`locked: true` removed), editable `cta.heading`/`cta.button_label`/`cta.button_link` via `template_extras` (`ctaBandHeading`/`ctaBandButtonLabel`/`ctaBandButtonLink`). Defaults: `ctx.viewMenuLabel` → `/menu`.
 - **Step 6 Isolation diff:** Fixture-render script run in main repo and `git worktree add` of a634f04 with NODE_PATH to main node_modules. `fc` reports **zero differences** for Table & Flame, Food Order, Store, DriveLine (header, footer, all sections, theme style). Worktree removed.
 - **Verification:** `npx eslint` clean (0 errors, 0 warnings) on all changed/new files; `npx tsc --noEmit` 0 errors; new tests 28/28 pass; affected existing suites 138/138 pass (0 failures). Full `npm test` command line too long for Windows; affected suites verified individually.
+
+## Phase 5.1 — Scan event replay/retry safety (design decision) — 2026-11-04
+
+- **Investigation CLOSED — DESIGN DECISION RECORDED.**
+- **Migration 215 applied and verified on staging.** `db/migration_215_atomic_scan_order_and_harden_reservation.sql` and rollback exist; migration 215 was applied successfully to staging/development.
+- **Reservation mutation and event finalization are atomic.** `scan_reservation_action` (migration 215) performs mutation and event finalization in the same transaction, validates actor/scope/subject strictly, handles zero-row updates by re-reading status, and raises if finalization does not affect exactly one row.
+- **Orders continue using executeOrderStatusTransitionCore.** The application order flow (`lib/scan-actions/run.ts` → `lib/scan-actions/orders.ts` → `lib/orders/transition-core.ts`) remains unchanged. `scan_order_action` exists in migration 215 but is **not integrated** into the application order flow because it does not preserve all existing behavior (emails/revalidation/dine-in pay-online-first rules, rider details/history richness, PostgREST fallbacks, cancellation flows, etc.).
+- **Pending event replay and concurrency remain known limitations.** `begin_scan_event` returns existing pending events without locking them across separate RPC calls; run.ts re-executes actions for pending replays; concurrent requests can proceed on the same pending event. Finalized events are replayed without re-execution.
+- **Locking inside begin_scan_event does not protect the execution window after its RPC transaction commits.** Any design relying solely on locks inside `begin_scan_event` is insufficient; serialization must span the full execution window across separate calls.
+- **Future robust order solution requires claim enforcement and order mutation within one database transaction.** Smallest defensible approach: durable claim/lease with fencing token on `scan_events`, enforce ownership in finalize; for orders, record `scan_event_id` atomically in `status_history` and reconcile on retry using business state. This requires moving order mutation+finalization into a single RPC (or equivalent) to enforce claim ownership atomically.
+- **Email delivery can be missed or duplicated; exactly-once external side effects are not guaranteed.** `dispatchCustomerOrderStatusEmail` and `revalidatePath` are async/non-transactional; DB mutations can be made at-most-once with reconciliation, but external side effects remain at-least-once/uncoordinated. No solution in current architecture guarantees exactly-once.
+- **Worker order/reservation scanning remains disabled.** Route-level and DB-level protections remain in place.
+- **No additional implementation or migration is authorized by this design decision.** No application code, SQL migrations, database changes, tests/builds/lint, or Git operations were performed as part of recording this decision.
 
 ## Active Worktree Update — Platform design spec and theme foundation (2026-10-17)
 

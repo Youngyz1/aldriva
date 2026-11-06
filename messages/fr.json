@@ -929,7 +929,9 @@
     "foodOrderEditorItem": "Étape {number}",
     "foodOrderEditorClearItem": "Supprimer l'étape",
     "foodOrderEditorAddStep": "Ajouter une étape",
-    "foodOrderEditorClearSteps": "Effacer les étapes"
+    "foodOrderEditorClearSteps": "Effacer les étapes",
+    "cleaningFreshTemplateName": "Foyer Frais",
+    "cleaningFreshTemplateDescription": "Un site léger axé sur les services pour les entreprises de nettoyage à domicile, construit autour d’un catalogue de services visible et d’une réservation simple."
   },
   "Storefront": {
     "categories": "Catégories",
@@ -1125,7 +1127,18 @@
     "reservationTime": "Heure de réservation",
     "reservationErrorName": "Veuillez saisir votre nom complet.",
     "reservationErrorPhone": "Veuillez saisir un numéro de téléphone valide.",
-    "reservationErrorTime": "Veuillez choisir un horaire."
+    "reservationErrorTime": "Veuillez choisir un horaire.",
+    "generalBookingTitle": "Prendre rendez-vous",
+    "generalBookingSubtext": "Sélectionnez votre service et l'heure souhaitée. Nous vous confirmerons par téléphone ou par e-mail.",
+    "serviceType": "Type de service",
+    "alternativeDate": "Date et heure alternatives (facultatif)",
+    "termsCheckbox": "J'accepte les conditions générales",
+    "marketingCheckbox": "Je souhaite recevoir des offres et des actualités",
+    "generalBookingErrorService": "Veuillez saisir un type de service.",
+    "generalBookingErrorCheckboxes": "Veuillez accepter les conditions générales pour continuer.",
+    "generalBookingSectionDetails": "Détails de la réservation",
+    "generalBookingBlockLabel": "Formulaire de réservation générale",
+    "generalBookingBlockDescription": "Formulaire de demande de rendez-vous pour les entreprises de services (salons, cliniques, locations)."
   },
   "Orders": {
     "title": "Commandes",

@@ -282,6 +282,7 @@ export async function submitReservationRequestWithClient(
         .from("reservations")
         .select("party_size")
         .eq("business_id", (business as { id: string }).id)
+        .eq("booking_type", "table")
         .in("status", ["confirmed", "seated"])
         .lt("starts_at", endsAtIso)
         .gt("ends_at", startsAtIso);
@@ -1346,6 +1347,7 @@ export async function submitChangeRequestWithClient(
       .maybeSingle();
 
     if (insertErr || !inserted) {
+      console.error("[submitChangeRequest] insert_error", insertErr ? { code: insertErr.code, message: insertErr.message, details: insertErr.details, hint: insertErr.hint } : "no row returned");
       return { success: false, error: "db_error", message: "Could not submit change request." };
     }
 
@@ -1354,6 +1356,7 @@ export async function submitChangeRequestWithClient(
       requestId: (inserted as { id: string }).id,
     };
   } catch (err) {
+    console.error("[submitChangeRequest] unexpected", err);
     console.error("[submitChangeRequest] Unexpected:", err instanceof Error ? err.name : "unknown");
     return { success: false, error: "unexpected", message: "An unexpected error occurred." };
   }

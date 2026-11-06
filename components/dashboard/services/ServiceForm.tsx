@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
@@ -19,18 +19,25 @@ export function ServiceForm({ organizerId, service, tenantId, onSaved }: { organ
   const [isActive, setIsActive] = useState(service?.is_active ?? true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const submittingRef = useRef(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setSaving(true);
     setError(null);
-    const payload: any = { title, description, price: Number(price), duration_minutes: duration ? Number(duration) : null, image_url: imageUrl || null, is_active: isActive };
-    const res = service ? await updateService(service.id, organizerId, payload) : await createService(organizerId, payload);
-    setSaving(false);
-    if (!res.success) { setError(res.error || "Failed"); return; }
-    router.push(`/dashboard/org/${organizerId}/services`);
-    router.refresh();
-    onSaved?.();
+    try {
+      const payload: any = { title, description, price: price === "" || price === null || price === undefined ? null : Number(price), duration_minutes: duration ? Number(duration) : null, image_url: imageUrl || null, is_active: isActive };
+      const res = service ? await updateService(service.id, organizerId, payload) : await createService(organizerId, payload);
+      if (!res.success) { setError(res.error || "Failed"); return; }
+      router.push(`/dashboard/org/${organizerId}/services`);
+      router.refresh();
+      onSaved?.();
+    } finally {
+      submittingRef.current = false;
+      setSaving(false);
+    }
   }
 
   return (
@@ -45,8 +52,8 @@ export function ServiceForm({ organizerId, service, tenantId, onSaved }: { organ
       </div>
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
-          <Label htmlFor="price">Price *</Label>
-          <Input id="price" type="number" step="0.01" min={0} max={999999.99} value={price} onChange={(e) => setPrice(e.target.value)} required />
+          <Label htmlFor="price">Price</Label>
+          <Input id="price" type="number" step="0.01" min={0} max={999999.99} value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Optional" />
         </div>
         <div className="space-y-2">
           <Label htmlFor="duration">Duration (min)</Label>

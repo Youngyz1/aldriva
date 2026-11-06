@@ -424,7 +424,7 @@ export function getBuiltStorefrontFeatures(
     ordering,
     pickup: ordering,
     delivery: ["delivery_selector", "delivery_checkout", "menu_order"].some((block) => blocks.has(block)),
-    reservations: ["reservation_form", "table_reservations", "reservations"].some((block) => blocks.has(block)),
+    reservations: ["reservation_form", "table_reservations", "reservations", "general_booking_form"].some((block) => blocks.has(block)),
     // Online payment renders inside the ordering checkout surface, so it is
     // built wherever ordering is built. Currency support is resolved per
     // site at call time, not from the manifest.
@@ -449,4 +449,21 @@ export function storefrontFeatureForOffering(key: string): StorefrontFeature | u
   if (key === "pickup") return "pickup";
   if (key === "table_reservations") return "reservations";
   return undefined;
+}
+
+/**
+ * General bookings (appointments) are live when the business has the BOOKINGS
+ * or APPOINTMENTS capability, booking settings are enabled, and approval is
+ * not explicitly false. Table reservations keep their own condition exactly.
+ */
+export function isGeneralBookingsLive(
+  capabilities: readonly string[],
+  settingsEnabled: boolean,
+  reservationsApproved: boolean | null | undefined
+): boolean {
+  const caps = new Set(capabilities);
+  if (!caps.has("BOOKINGS") && !caps.has("APPOINTMENTS")) return false;
+  if (!settingsEnabled) return false;
+  if (reservationsApproved === false) return false;
+  return true;
 }

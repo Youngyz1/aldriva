@@ -18,6 +18,8 @@ import { ReservationsClient } from "@/components/dashboard/reservations/Reservat
 import type { DashboardReservationRow } from "@/components/dashboard/reservations/ReservationCard";
 import { extractReservationSettings } from "@/lib/reservation-settings";
 import { resolveWebsiteTimezone } from "@/lib/date-timezone";
+import { isGeneralBookingsLive } from "@/lib/storefront-features";
+import { getCapabilitiesForBusiness } from "@/lib/business-taxonomy";
 
 const ALLOWED_ROLES = ["owner", "admin", "manager", "editor", "finance"] as const;
 const MANAGE_ROLES: EntityRole[] = ["owner", "admin", "manager"];
@@ -128,7 +130,7 @@ export default async function ReservationsPage({
       .maybeSingle(),
     admin
       .from("businesses")
-      .select("id, offerings, country, seat_capacity, default_stay_minutes, max_stay_minutes, booking_model")
+      .select("id, offerings, country, industry, category, business_type, seat_capacity, default_stay_minutes, max_stay_minutes, booking_model")
       .eq("organizer_id", organizerId)
       .order("created_at", { ascending: true })
       .limit(1)
@@ -140,6 +142,9 @@ export default async function ReservationsPage({
     id?: string;
     offerings?: unknown;
     country?: unknown;
+    industry?: string | null;
+    category?: string | null;
+    business_type?: string | null;
     seat_capacity?: number | null;
     default_stay_minutes?: number;
     max_stay_minutes?: number;
@@ -165,7 +170,18 @@ export default async function ReservationsPage({
     allowed_stay_minutes: allowedStays,
   };
   const offerings = Array.isArray(businessRow?.offerings) ? (businessRow.offerings as string[]) : [];
-  const hasReservationOffering = offerings.includes("table_reservations");
+  const bookingCaps = getCapabilitiesForBusiness(
+    businessRow?.industry ?? "",
+    businessRow?.category ?? "",
+    businessRow?.business_type ?? ""
+  );
+  const reservationSettings = extractReservationSettings(websiteRow?.metadata);
+  const generalBookingsLive = isGeneralBookingsLive(
+    bookingCaps,
+    reservationSettings.enabled,
+    true
+  );
+  const hasReservationOffering = offerings.includes("table_reservations") || generalBookingsLive;
 
   const siteTimezone = resolveWebsiteTimezone(websiteRow?.metadata);
 

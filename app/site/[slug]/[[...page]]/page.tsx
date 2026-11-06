@@ -46,6 +46,8 @@ import type { WebsiteTemplateV2 } from "@/lib/website-template-v2";
 import { resolveOrderSchedule } from "@/lib/website-hours";
 import { resolveWebsiteTimezone } from "@/lib/date-timezone";
 import { resolveAcceptOrdersWhenClosed } from "@/lib/storefront-settings";
+import { isGeneralBookingsLive } from "@/lib/storefront-features";
+import { getCapabilitiesForBusiness } from "@/lib/business-taxonomy";
 import type { StorefrontOrderConfig } from "@/components/site/blocks/StorefrontBrowse";
 import type { StorefrontReservationConfig } from "@/components/site/blocks/ReservationForm";
 import { extractDeliverySettings } from "@/lib/delivery-settings";
@@ -696,9 +698,23 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
   }
 
   let reservationConfig: StorefrontReservationConfig | undefined;
-  if (v2Content?.resolved.storefrontFeatures.reservations) {
+  const bookingCaps = getCapabilitiesForBusiness(
+    linkedBusiness?.industry ?? "",
+    linkedBusiness?.category ?? "",
+    linkedBusiness?.business_type ?? ""
+  );
+  const reservationSettings = extractReservationSettings(website.metadata);
+  const pageReservationsApproved = canTakeOrders(await getOrgApproval(website.tenant_id));
+  const generalBookingsLive = isGeneralBookingsLive(
+    bookingCaps,
+    reservationSettings.enabled,
+    pageReservationsApproved
+  );
+  if (
+    (v2Content && v2Content.resolved.storefrontFeatures.reservations) ||
+    generalBookingsLive
+  ) {
     const timeZone = resolveWebsiteTimezone(website.metadata);
-    const reservationSettings = extractReservationSettings(website.metadata);
     // Render follows the feature gate (like ordering); the submit action
     // re-checks approval, settings, and slots authoritatively.
     reservationConfig = {
@@ -706,7 +722,7 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
       slug: website.slug,
       settings: reservationSettings,
       timeZone,
-      hours: v2Content.content.hours ?? null,
+      hours: v2Content?.content.hours ?? null,
     };
   }
 
