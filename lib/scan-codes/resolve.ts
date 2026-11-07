@@ -24,7 +24,7 @@ export type ResolvedScanTarget =
   | { kind: "code_type_mismatch" }
   | { kind: "scope_mismatch" };
 
-function logRejection(requestId: string, reason: string, extra: Record<string, unknown> = {}) {
+export function logRejection(requestId: string, reason: string, extra: Record<string, unknown> = {}) {
   console.warn(JSON.stringify({ event: "scan_code_rejected", requestId, reason, ...extra }));
 }
 

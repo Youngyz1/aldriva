@@ -2,7 +2,7 @@ import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { checkTenantAccess } from "@/lib/entity-auth";
 import type { EntityRole } from "@/lib/entity-auth";
 import { createSupabaseServer } from "@/lib/supabase-server";
-import { resolveScannedCode } from "@/lib/scan-codes/resolve";
+import { resolveScannedCode, logRejection } from "@/lib/scan-codes/resolve";
 import type { Actor, ScanDoneResult, ScanErrorCode, ScanResult } from "./types";
 import { ORDER_SCAN_COLUMNS, parseOrderRow } from "./orders";
 import { runOrderScanAction } from "./orders";
