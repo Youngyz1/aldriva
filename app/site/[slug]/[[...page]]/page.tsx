@@ -55,8 +55,14 @@ import { isOnlinePaymentCurrencySupported } from "@/lib/storefront-features";
 import { extractReservationSettings } from "@/lib/reservation-settings";
 import { getOrgApproval } from "@/lib/server-approval";
 import { canTakeOrders } from "@/lib/business-approval";
-import { resolveSiteHref } from "@/lib/site-paths";
+import { resolveSiteHref, getSiteSegmentsHref } from "@/lib/site-paths";
 import { BlockRenderer } from "@/components/site/blocks/BlockRenderer";
+import type { CtaBannerBlock } from "@/lib/website-blocks";
+import { getPublicServicesCatalog, type PublicServicesCatalog } from "@/lib/services-public-data";
+import { resolveServicesVirtualRoute, getCachedServicesVirtualRouteSeo, type ServicesVirtualRoute } from "@/lib/services-virtual-route";
+import { ServiceCategoryPage } from "@/components/site/services/ServiceCategoryPage";
+import { ServiceDetailPage } from "@/components/site/services/ServiceDetailPage";
+import { ServicesIndexSection } from "@/components/site/services/ServicesIndexSection";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { V2SiteHeader } from "@/components/site/v2/V2SiteHeader";
@@ -87,6 +93,8 @@ interface V2RouteContent {
   samples: ContentDoc;
   resolved: ResolvedTemplate;
   availablePageSlugs: string[];
+  servicesRoute?: ServicesVirtualRoute;
+  servicesCatalog: PublicServicesCatalog | null;
 }
 
 function applyTableFlameSectionBands(
@@ -357,6 +365,14 @@ export async function resolveWebsiteAndPage(
       }));
     const routeResolved = { ...resolved, navigation: routeNavigation };
 
+    // Public /services virtual route tree (categories + service detail
+    // pages): only fetched when the real Services page is visible to this
+    // viewer — if they can't see /services, they can't see its children.
+    const servicesCatalog = visibleV2Slugs.has("services")
+      ? await getPublicServicesCatalog(website.tenant_id, isTeamMember)
+      : null;
+    const servicesRoute = resolveServicesVirtualRoute(pageSlugArr, servicesCatalog);
+
     return {
       website,
       targetPage,
@@ -371,6 +387,8 @@ export async function resolveWebsiteAndPage(
         samples: FLAGSHIP_SAMPLES[v2Template.id] ?? {},
         resolved: routeResolved,
         availablePageSlugs: routeSelection.availablePageSlugs,
+        servicesRoute,
+        servicesCatalog,
       },
       linkedBusiness,
     };
@@ -502,7 +520,27 @@ async function getCachedPublicPageSeo(slug: string, requestedPageSlug: string | 
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug, page: pageSlugArr } = await params;
-  const seo = await getCachedPublicPageSeo(slug, pageSlugArr?.[0] ?? null);
+  const requestedPageSlug = pageSlugArr?.[0] ?? null;
+
+  if (requestedPageSlug === "services" && pageSlugArr && pageSlugArr.length > 1) {
+    const virtualSeo = await getCachedServicesVirtualRouteSeo(slug, pageSlugArr.slice(1));
+    if (!virtualSeo) {
+      return { title: "Page Not Found", robots: { index: false, follow: false } };
+    }
+    const servicesSeo = await getCachedPublicPageSeo(slug, "services");
+    const siteTitle = servicesSeo?.website.site_title ?? slug;
+    const title = `${virtualSeo.title} | ${siteTitle}`;
+    const description = virtualSeo.description ?? undefined;
+    return {
+      title,
+      description,
+      robots: { index: true, follow: true },
+      openGraph: { title, description, siteName: siteTitle, type: "website" },
+      twitter: { card: "summary_large_image", title, description },
+    };
+  }
+
+  const seo = await getCachedPublicPageSeo(slug, requestedPageSlug);
 
   if (!seo) {
     return {
@@ -564,7 +602,14 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
   const { website, targetPage, navItems, isTeamMember, v2Content, currency, currencyLocale, hasPublishedMenuPage, linkedBusiness } =
     await resolveWebsiteAndPage(slug, pageSlugArr);
 
-  if (!website || !targetPage) {
+  if (!website) {
+    notFound();
+  }
+  const servicesRoute = v2Content?.servicesRoute;
+  if (servicesRoute?.kind === "notFound") {
+    notFound();
+  }
+  if (!targetPage) {
     notFound();
   }
 
@@ -750,6 +795,28 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
     firstResolvedBlock.variant === "full-bleed" && firstResolvedBlock.scrim === true
   );
 
+  // Virtual /services/<category|service> pages reuse the real Services
+  // page's cta_banner block (same resolved content, no separate CMS field).
+  const servicesCtaBlock = (v2Content?.resolved.pages
+    .find((p) => p.slug === "services")
+    ?.blocks.find((b) => (b as { type?: string }).type === "cta_banner") as CtaBannerBlock | undefined) ?? null;
+
+  let bookHref: string | null = null;
+  let bookLabel = "";
+  if (servicesRoute?.kind === "service") {
+    const storeT = await getTranslations("Storefront");
+    const primary = v2Content?.resolved.primaryAction.primary;
+    const bookPagePath = getSiteSegmentsHref(website.slug, ["book"]);
+    bookHref = primary
+      ? primary.href === bookPagePath
+        ? `${primary.href}?service=${encodeURIComponent(servicesRoute.service.id)}`
+        : primary.href
+      : null;
+    bookLabel = primary ? storeT(primary.labelKey) : storeT("contact");
+  }
+
+  const isServicesIndexPage = Boolean(v2Content?.servicesCatalog) && targetPage.slug === "services" && !servicesRoute;
+
   return (
     <div
       style={themeStyle}
@@ -810,7 +877,27 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
 
       {/* Page Body / Block Renderer */}
       <main className="flex-1">
-        {blocks.length === 0 ? (
+        {servicesRoute?.kind === "category" ? (
+          <ServiceCategoryPage
+            category={servicesRoute.category}
+            services={servicesRoute.services}
+            ctaBlock={servicesCtaBlock}
+            siteSlug={website.slug}
+            currency={currency}
+            currencyLocale={currencyLocale}
+          />
+        ) : servicesRoute?.kind === "service" ? (
+          <ServiceDetailPage
+            service={servicesRoute.service}
+            related={servicesRoute.related}
+            relatedCategoriesById={servicesRoute.categoriesById}
+            bookHref={bookHref}
+            bookLabel={bookLabel}
+            siteSlug={website.slug}
+            currency={currency}
+            currencyLocale={currencyLocale}
+          />
+        ) : blocks.length === 0 ? (
           <div className="mx-auto max-w-4xl px-[var(--ps-space-6)] py-[var(--ps-space-16)] text-center text-[var(--ps-muted)]">
             <h2 className="text-xl font-semibold text-[var(--ps-text)]">
               {targetPage.title}
@@ -820,32 +907,51 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
             </p>
           </div>
         ) : (
-          blocks.map((block, idx) => (
-            <BlockRenderer
-              key={typeof block === "object" && block !== null && "id" in block ? String(block.id) : idx}
-              block={block}
-              tenantId={website.tenant_id}
-              isTeamMember={isTeamMember}
-              editMode={Boolean(v2Content && isTeamMember)}
-              scopeInternalLinks={Boolean(v2Content)}
-              sourceMap={v2Content?.resolved.sourceMap}
-              currency={currency}
-              currencyLocale={currencyLocale}
-              orderConfig={orderConfig}
-              reservationConfig={reservationConfig}
-              siteSlug={website.slug}
-              hasPublishedMenuPage={hasPublishedMenuPage}
-              hasMenuEmbedOnPage={hasMenuEmbedOnPage}
-              accentColor={v2Template
-                ? v2ThemeStyle(v2Template, website.metadata)["--ps-accent"]
-                : (typeof website.theme_config?.primaryColor === "string" ? website.theme_config.primaryColor : undefined)}
-              siteTemplateId={v2Template?.id}
-              sectionAlign={v2Template?.sectionAlign}
-              businessName={typeof v2Content?.content.business_name === "string" ? v2Content.content.business_name : website.site_title}
-              businessLogo={typeof v2Content?.content.logo_url === "string" ? v2Content.content.logo_url : undefined}
-              coverImageUrl={safeImageSrc(website.seo_og_image)}
-            />
-          ))
+          blocks.map((block, idx) => {
+            const key = typeof block === "object" && block !== null && "id" in block ? String(block.id) : idx;
+            const isServicesEmbed = typeof block === "object" && block !== null && (block as { type?: string }).type === "services_embed";
+            if (isServicesIndexPage && isServicesEmbed && v2Content?.servicesCatalog) {
+              const b = block as { heading?: string; subheading?: string };
+              return (
+                <ServicesIndexSection
+                  key={key}
+                  heading={b.heading}
+                  subheading={b.subheading}
+                  siteSlug={website.slug}
+                  categories={v2Content.servicesCatalog.categories}
+                  uncategorizedServices={v2Content.servicesCatalog.services.filter((s) => s.category_id === null)}
+                  currency={currency}
+                  currencyLocale={currencyLocale}
+                />
+              );
+            }
+            return (
+              <BlockRenderer
+                key={key}
+                block={block}
+                tenantId={website.tenant_id}
+                isTeamMember={isTeamMember}
+                editMode={Boolean(v2Content && isTeamMember)}
+                scopeInternalLinks={Boolean(v2Content)}
+                sourceMap={v2Content?.resolved.sourceMap}
+                currency={currency}
+                currencyLocale={currencyLocale}
+                orderConfig={orderConfig}
+                reservationConfig={reservationConfig}
+                siteSlug={website.slug}
+                hasPublishedMenuPage={hasPublishedMenuPage}
+                hasMenuEmbedOnPage={hasMenuEmbedOnPage}
+                accentColor={v2Template
+                  ? v2ThemeStyle(v2Template, website.metadata)["--ps-accent"]
+                  : (typeof website.theme_config?.primaryColor === "string" ? website.theme_config.primaryColor : undefined)}
+                siteTemplateId={v2Template?.id}
+                sectionAlign={v2Template?.sectionAlign}
+                businessName={typeof v2Content?.content.business_name === "string" ? v2Content.content.business_name : website.site_title}
+                businessLogo={typeof v2Content?.content.logo_url === "string" ? v2Content.content.logo_url : undefined}
+                coverImageUrl={safeImageSrc(website.seo_og_image)}
+              />
+            );
+          })
         )}
       </main>
 

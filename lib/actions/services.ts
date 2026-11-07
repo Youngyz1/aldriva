@@ -87,6 +87,26 @@ async function resolveCategoryId(
   return { value: categoryId };
 }
 
+/**
+ * Phase 3 virtual-route collision guard: an uncategorized service's slug
+ * (category_id null) is reachable at /services/<slug>, the same path shape
+ * as a category page, so the two must never share a slug for one organizer.
+ */
+async function findCategoryWithSlug(
+  admin: ReturnType<typeof createSupabaseAdmin>,
+  organizerId: string,
+  slug: string
+): Promise<boolean> {
+  const { data, error } = await admin
+    .from("service_categories")
+    .select("id")
+    .eq("organizer_id", organizerId)
+    .eq("slug", slug)
+    .maybeSingle();
+  if (error) return false; // migration 220 not applied, or other error: no collision possible
+  return Boolean(data);
+}
+
 async function assertTenant(organizerId: string, roles: ("owner" | "admin" | "manager" | "editor")[]) {
   const supabase = await createSupabaseServer();
   const { data: { user } } = await supabase.auth.getUser();
@@ -163,6 +183,10 @@ export async function createService(organizerId: string, input: { title: string;
   if (!SLUG_REGEX.test(base)) base = "service";
   base = base.slice(0, SLUG_MAX - 6).replace(/-+$/, "");
   if (!base) base = "service";
+
+  if (categoryId === null && (await findCategoryWithSlug(admin, organizerId, base))) {
+    return { success: false, error: "Slug is already used by a service category. Choose a different slug." };
+  }
 
   const sanitizedImage = input.image_url ? safeImageSrc(input.image_url) || null : null;
 
@@ -293,6 +317,12 @@ export async function updateService(serviceId: string, organizerId: string, inpu
     const e = validateImageUrl(input.hero_image_url);
     if (e) return { success: false, error: e };
     newFieldUpdates.hero_image_url = input.hero_image_url ? safeImageSrc(input.hero_image_url) || null : null;
+  }
+
+  const effectiveCategoryId = "category_id" in newFieldUpdates ? (newFieldUpdates.category_id as string | null) : (existing.category_id ?? null);
+  const effectiveSlug = (updates.slug as string | undefined) ?? existing.slug;
+  if (effectiveCategoryId === null && (await findCategoryWithSlug(admin, organizerId, effectiveSlug))) {
+    return { success: false, error: "Slug is already used by a service category. Choose a different slug." };
   }
 
   let { data, error } = await admin.from("services").update({ ...updates, ...newFieldUpdates }).eq("id", serviceId).eq("organizer_id", organizerId).select("*").single();

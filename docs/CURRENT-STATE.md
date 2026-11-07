@@ -1,5 +1,23 @@
 # Aldriva — Current Implementation State & Living Status
 
+## Run 2A — Public /services virtual routes (Fresh Home) — 2026-11-07
+
+- **Resolver**: `lib/services-route-resolver.ts` (pure, no "server-only") resolves `/services`, `/services/<category|uncategorized-service>`, `/services/<category>/<service>` against an in-memory catalog — category wins over a same-slug uncategorized service, >2 segments or any inactive/unknown slug is `notFound`, slugs matched case-insensitively.
+- **Public data**: `lib/services-public-data.ts` fetches `service_categories` + `services` for public rendering, degrading gracefully to pre-migration-220 columns if that migration isn't applied (same `isMissingTableError` convention as the dashboard actions).
+- **Routes wired**: `app/site/[slug]/[[...page]]/page.tsx` renders the virtual tree only for v2 sites whose real "Services" page is visible to the viewer (draft/published + team-member gating reused as-is). `/services` groups by category when categories exist; category/service detail pages are new (`components/site/services/{ServiceCategoryPage,ServiceDetailPage}.tsx`), reusing the Services page's existing `cta_banner` block for the category CTA. `generateMetadata` covers both with the existing noindex-for-drafts behavior.
+- **Known limitation, not fixed this run**: `lib/storefront-primary-action.ts`'s `bookNow` candidate is hardcoded to page slug `"booking"`; Fresh Home's booking page is slugged `"book"`. No template defines a page slugged `"booking"`, so the Book button (reusing `resolvePrimaryAction`'s actual output, per instruction) likely falls through to the Contact action rather than `/book` until that resolver bug is fixed separately.
+- **Known limitation, documented not fixed**: deleting a category with "move services to Uncategorized" can re-introduce a slug collision the Phase 3 guard (`lib/actions/services.ts`, `lib/actions/service-categories.ts`) otherwise blocks at create/update time.
+- **Tests**: `lib/__tests__/services-route-resolver.test.cjs` (19), `lib/__tests__/service-catalog-slug-collision.test.cjs` (7), both in `test-files.json`.
+- **Verification**: `tsc --noEmit` unchanged at 16 pre-existing errors (`lib/scan-actions/run.ts` only); ESLint clean; 103/103 targeted tests pass. `builder-offerings-panel.test.cjs` passes standalone (not actually broken). `website-template-v2.test.cjs` fails pre-existing/unrelated (its own mock chain requires a `.css` file as JS at module-load time) — confirmed untouched by this run.
+
+## Service catalogue categories (migration 220, written locally; application status not confirmed) — 2026-11-07
+
+- **Migration 220**: `db/migration_220_service_categories.sql` (forward, idempotent, additive-only), `db/migration_220_service_categories_rollback.sql` (fail-closed), byte-identical Supabase mirror. Not yet registered in `docs/HANDOFF.md` §6; application status not confirmed either way.
+- New `public.service_categories` table (tenant-scoped, `UNIQUE(organizer_id, slug)`, RLS mirroring `public.services`); `public.services` extended additively with nullable `category_id`, `summary`, `includes` (jsonb), `hero_image_url` — no existing row or unselecting query is affected.
+- `lib/actions/services.ts` / `lib/actions/service-categories.ts`: new optional fields + full category CRUD, role-gated, gracefully degrading to the pre-220 column set when the migration isn't applied.
+- `ServiceForm.tsx` / `ServicesManager.tsx` updated with the new fields and category grouping; fixed a blank-form bug via explicit `key="new"` / `key={service.id}`.
+- Tests: `lib/__tests__/service-catalog-validation.test.cjs`, `lib/__tests__/service-categories.test.cjs`.
+
 ## Migration 217 — Reservation booking_details column (applied by owner, pending verification) — 2026-11-05
 
 - **Migration 217**: `db/migration_217_reservation_booking_details.sql` (forward), `db/migration_217_reservation_booking_details_rollback.sql` (fail-closed), and `supabase/migrations/20261105000001_migration_217_reservation_booking_details.sql` (byte-identical mirror). Adds `public.reservations.booking_details jsonb NOT NULL DEFAULT '{}'::jsonb` with column comment listing keys: `service_type`, `alt_starts_at`, `terms_accepted_at`, `marketing_opt_in`. Independent of migration 216; only needs the public.reservations table; no index. Applied by owner; status: applied by owner, pending verification.

@@ -82,6 +82,8 @@
   "lib/__tests__/services-price-optional.test.cjs",
   "lib/__tests__/service-catalog-validation.test.cjs",
   "lib/__tests__/service-categories.test.cjs",
+  "lib/__tests__/services-route-resolver.test.cjs",
+  "lib/__tests__/service-catalog-slug-collision.test.cjs",
   "lib/__tests__/business-screening.test.cjs",
   "lib/ai/__tests__/agent-runtime.test.cjs",
   "lib/ai/__tests__/sentinel-events.test.cjs",

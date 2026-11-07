@@ -28,6 +28,13 @@ export function resolveSiteHref(siteSlug: string | undefined, href: string): str
   return `${base}/${value}`;
 }
 
+/** Scope a multi-segment path (each segment encoded individually) to its tenant site. */
+export function getSiteSegmentsHref(siteSlug: string, segments: readonly string[]): string {
+  const base = getSiteBasePath(siteSlug);
+  if (segments.length === 0) return base;
+  return `${base}/${segments.map((segment) => encodeURIComponent(segment)).join("/")}`;
+}
+
 /** Return the tenant page slug represented by an already scoped internal href. */
 export function getSitePageSlug(siteSlug: string, href: string): string | undefined {
   const resolved = resolveSiteHref(siteSlug, href);
