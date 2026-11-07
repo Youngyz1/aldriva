@@ -26,6 +26,7 @@ import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { isValidPhoneNumber, normalizePhone } from "@/lib/order-phone";
 import { extractReservationSettings } from "@/lib/reservation-settings";
+import { resolveBookingHours } from "@/lib/website-content";
 import { validateReservationInterval } from "@/lib/reservation-slots";
 import { getOrgApproval } from "@/lib/server-approval";
 import { canTakeOrders } from "@/lib/business-approval";
@@ -215,7 +216,10 @@ export async function submitGeneralBookingRequestWithClient(
       .eq("website_id", website.id)
       .maybeSingle();
     const contentDoc = (contentRow as { content?: unknown } | null)?.content ?? {};
-    const hoursValue = (contentDoc as { hours?: unknown })?.hours ?? {};
+    // Single source of truth with the form (page.tsx): resolve saved hours, else
+    // null. A business with no saved hours has no bookable times — the server
+    // rejects every slot the form might have offered, matching the form.
+    const hoursValue = resolveBookingHours((contentDoc as { hours?: unknown })?.hours);
 
     // 8. Preferred time validation: opening hours + lead time + horizon
     const timeZone = resolveWebsiteTimezone(website.metadata);

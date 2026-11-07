@@ -31,7 +31,7 @@ import {
   resolveStorefrontCurrency,
   v2ThemeStyle,
 } from "@/lib/website-v2-theme";
-import { normalizeContent, type ContentDoc } from "@/lib/website-content";
+import { normalizeContent, resolveBookingHours, type ContentDoc } from "@/lib/website-content";
 import { getBusinessOfferings } from "@/lib/business-offerings";
 import { buildWebsiteTemplateResolverInputs } from "@/lib/website-template-site-inputs";
 import { getWebsiteCatalogAvailability } from "@/lib/website-catalog-adapter";
@@ -49,7 +49,7 @@ import { resolveAcceptOrdersWhenClosed } from "@/lib/storefront-settings";
 import { isGeneralBookingsLive } from "@/lib/storefront-features";
 import { getCapabilitiesForBusiness } from "@/lib/business-taxonomy";
 import type { StorefrontOrderConfig } from "@/components/site/blocks/StorefrontBrowse";
-import type { StorefrontReservationConfig } from "@/components/site/blocks/ReservationForm";
+import type { StorefrontGeneralBookingConfig } from "@/components/site/reservations/GeneralBookingForm";
 import { extractDeliverySettings } from "@/lib/delivery-settings";
 import { isOnlinePaymentCurrencySupported } from "@/lib/storefront-features";
 import { extractReservationSettings } from "@/lib/reservation-settings";
@@ -742,7 +742,7 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
     };
   }
 
-  let reservationConfig: StorefrontReservationConfig | undefined;
+  let reservationConfig: StorefrontGeneralBookingConfig | undefined;
   const bookingCaps = getCapabilitiesForBusiness(
     linkedBusiness?.industry ?? "",
     linkedBusiness?.category ?? "",
@@ -767,7 +767,11 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
       slug: website.slug,
       settings: reservationSettings,
       timeZone,
-      hours: v2Content?.content.hours ?? null,
+      hours: resolveBookingHours(v2Content?.content.hours),
+      phone:
+        typeof v2Content?.content?.phone === "string" ? v2Content.content.phone : null,
+      email:
+        typeof v2Content?.content?.email === "string" ? v2Content.content.email : null,
     };
   }
 

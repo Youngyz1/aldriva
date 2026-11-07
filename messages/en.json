@@ -1466,7 +1466,9 @@
     "declineChangeTitle": "Decline change request",
     "decisionNote": "Note to guest (optional)",
     "declineNote": "Restaurant note",
-    "declineNotePlaceholder": "e.g. Sorry, we are fully booked at that time."
+    "declineNotePlaceholder": "e.g. Sorry, we are fully booked at that time.",
+    "hoursNotSetYet": "This business has not set its opening hours yet.",
+    "noTimesAvailable": "No times available in the next {days} days."
   },
   "Bookings": {
     "title": "Bookings",

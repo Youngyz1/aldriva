@@ -1466,7 +1466,9 @@
     "declineChangeTitle": "Refuser la modification",
     "decisionNote": "Message pour le convive (facultatif)",
     "declineNote": "Note du restaurant",
-    "declineNotePlaceholder": "ex. Désolé, nous sommes complets à cet horaire."
+    "declineNotePlaceholder": "ex. Désolé, nous sommes complets à cet horaire.",
+    "hoursNotSetYet": "Cet établissement n'a pas encore défini ses horaires d'ouverture.",
+    "noTimesAvailable": "Aucun créneau disponible dans les {days} prochains jours."
   },
   "Bookings": {
     "title": "Rendez-vous",

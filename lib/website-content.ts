@@ -252,6 +252,21 @@ export function normalizeHours(value: unknown): ContentHours | undefined {
   return filled ? out : undefined;
 }
 
+/**
+ * Resolve the booking hours a site presents/validates against: the owner's
+ * saved hours (normalized) when present and non-empty, else null.
+ * PRODUCT RULE: hours come only from what the owner saved. Never invent
+ * opening hours — a business with no saved hours has no bookable times.
+ * Single source of truth shared by the form props (page.tsx) and
+ * submitGeneralBookingRequest so the server always validates against the
+ * identical slot grid the form offered.
+ */
+export function resolveBookingHours(savedHours: unknown): ContentHours | null {
+  const normalized = normalizeHours(savedHours);
+  if (normalized) return normalized;
+  return null;
+}
+
 function normalizeSocials(value: unknown): ContentSocials | undefined {
   if (!isPlainObject(value)) return undefined;
   const out: ContentSocials = {};

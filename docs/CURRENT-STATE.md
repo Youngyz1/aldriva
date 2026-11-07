@@ -1,5 +1,31 @@
 # Aldriva — Current Implementation State & Living Status
 
+## Run 2D-2a — Booking hours single source of truth + submit rejection fix — 2026-11-07
+
+- **Diagnosed**: reported `/site/micheal-clinic/book?service=<id>` rejection ("Please choose one of the available time slots" / `off_slot`, `lib/reservation-slots.ts:342`). Owner's database confirmed: `website_content.content` has NO `hours` key (`hours_anywhere = []`), yet the `/book` form offered slots. Root cause: the earlier flawed attempt introduced `DEFAULT_WEBSITE_HOURS` + `resolveWebsiteHours()` in `lib/website-content.ts` that INVENTED opening hours (mon–fri 09:00–17:00, sat 09:00–14:00) when none were saved — the client form offered phantom slots and the server correctly rejected them as `off_slot`.
+- **Fix** (product rule locked: hours come only from what the owner saved; never invent opening hours):
+  - Removed `DEFAULT_WEBSITE_HOURS` from `lib/website-content.ts`.
+  - Replaced `resolveWebsiteHours` with `resolveBookingHours(savedHours)` in `lib/website-content.ts:264` — returns normalized saved hours if present and non-empty, else `null`.
+  - `app/site/[slug]/[[...page]]/page.tsx:770`: form props now `hours: resolveBookingHours(v2Content?.content.hours)` (null when not saved → no slots rendered, submit disabled).
+  - `lib/actions/general-booking.ts:222`: server validation now `hoursValue = resolveBookingHours(...)` (null when not saved → rejects every slot, matching the form).
+  - `components/site/reservations/GeneralBookingForm.tsx`: when `hours === null`, renders "This business has not set its opening hours yet." + business phone/email when available, submit stays disabled, no date/time pickers imply availability. When hours exist but no slot falls in horizon, renders existing "No times available in the next N days" message. Default selected date = first date inside horizon with ≥1 slot.
+  - `messages/en.json` + `messages/fr.json`: added dot-free keys `hoursNotSetYet` and `noTimesAvailable` under the Storefront namespace.
+- **Currency (S5)**: `resolveStorefrontCurrency` → explicit `tenant_websites.metadata.storefront.currency` wins, else "USD". Owner-settable in dashboard. "USD" for micheal-clinic is by design → not a bug.
+- **Home `$0.00` (S6)**: not proven — all `services_embed` price renderings guard null → "Price on request"; no unguarded null-price call site on home services_embed path.
+- **Restaurant flow unchanged**: no edits to `lib/actions/reservations.ts`; proven via existing tests + `git diff` showing no `reservations.ts` changes.
+- **Tests**: new `general-booking-hours-source-of-truth.test.cjs` (11 tests) registered in `test-files.json`; updated `general-booking.test.cjs` mock to provide `resolveBookingHours`. Removed the flawed attempt's test that asserted default hours.
+- **Verification**: `tsc --noEmit` unchanged at 16 pre-existing errors (`lib/scan-actions/run.ts` only); ESLint clean; 56/56 tests pass across hours-source-of-truth, messages-key-validity, general-booking, general-booking-slot-validation, bookings-actions, bookings-page. No changes to `lib/actions/reservations.ts` or migrations 215/216.
+
+## Run 2D-1 — General booking submit rejection diagnosis + slot validation lock-in — 2026-11-07
+
+- **Diagnosed**: reported `/site/micheal-clinic/book?service=<id>` rejection ("Please choose one of the available time slots" / `off_slot`, `lib/reservation-slots.ts:342`, via `lib/actions/general-booking.ts` `validateReservationInterval → validateReservationStartsAt`).
+- **Proven**: client `getReservationSlotsForDate` and server `validateReservationStartsAt` always agree with matching `hours`/`settings`/`timeZone` (fixture test, UTC + America/New_York). Both share `getRawReservationSlotsForDate` ("same function for both sides" already satisfied), so a slot the form offers is already always accepted — no code fix required, existing code is correct.
+- **Proven mechanism**: a client/server `hours` mismatch yields exactly the reported `off_slot` (fixture test: valid server hours → accept; divergent/empty server hours → off_slot). Production divergence not directly observable (no DB access).
+- **Currency (S5)**: `resolveStorefrontCurrency` → explicit `tenant_websites.metadata.storefront.currency` wins, else "USD" (CI→XOF fallback in `page.tsx:202` comment not implemented). Owner-settable in dashboard. "USD" for micheal-clinic is by design → not a bug.
+- **Home `$0.00` (S6)**: not proven — all `services_embed` price renderings guard null → "Price on request"; no unguarded null-price call site found on the home services_embed path. `formatMoney(null)` → "$0.00" coercion exists (`lib/money.ts:96`) but is unreached on the services_embed path.
+- **Tests**: new `general-booking-slot-validation.test.cjs` (9 tests) registered in `test-files.json`.
+- **Verification**: `tsc --noEmit` unchanged at 16 pre-existing errors (`lib/scan-actions/run.ts` only); ESLint clean; all new/changed tests pass (45/45 across slot-validation, messages-key-validity, general-booking, bookings-actions, bookings-page). No changes to `lib/actions/reservations.ts` or migrations 215/216.
+
 ## Run 2C — Bookings dashboard page for service businesses — 2026-11-07
 
 - **New**: `/dashboard/org/[id]/bookings` page + "Bookings" nav entry (`lib/org-dashboard-modules.ts`'s previously-reserved module, now `routeExists: true`). Visible on BOOKINGS/APPOINTMENTS capability OR ≥1 **active** service, regardless of booking-enabled state; restaurants unaffected; a business with both sees both Reservations and Bookings.

@@ -38,6 +38,8 @@ export interface StorefrontGeneralBookingConfig {
   settings: ReservationSettings;
   timeZone: string;
   hours: unknown;
+  phone?: string | null;
+  email?: string | null;
 }
 
 export interface GeneralBookingFormLabels {
@@ -76,6 +78,8 @@ export interface GeneralBookingFormLabels {
   guestInformation: string;
   bookingDetails: string;
   guestNotes: string;
+  noTimesAvailableLabel: string;
+  hoursNotSetLabel: string;
 }
 
 export interface GeneralBookingFormProps {
@@ -111,7 +115,6 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
   );
 
   const todayYmd = useMemo(() => ymdInTimeZone(new Date(), timeZone), [timeZone]);
-  const [dateYmd, setDateYmd] = useState<string>(todayYmd);
   const [slot, setSlot] = useState<string | null>(null);
 
   const minYmd = todayYmd;
@@ -134,6 +137,10 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
     }
     return out;
   }, [todayYmd, hours, settings, timeZone]);
+
+  // Default to the first date inside the horizon that has at least one slot.
+  const firstAvailableYmd = quickDates.length > 0 ? quickDates[0].ymd : null;
+  const [dateYmd, setDateYmd] = useState<string>(firstAvailableYmd ?? todayYmd);
 
   const daySlots = useMemo(() => {
     const requestNow = new Date();
@@ -307,7 +314,23 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
           title={labels.title}
           coverImageUrl={coverImageUrl ?? null}
         />
-        <form onSubmit={handleSubmit} className="rsv-card space-y-[var(--ps-space-6)]">
+        {hours === null ? (
+          // Product rule: hours come only from what the owner saved. Never invent
+          // times — a business with no saved hours has no bookable times.
+          <section className="rounded-xl border border-dashed border-[var(--ps-border)] p-[var(--ps-space-8)] text-center text-sm text-[var(--ps-muted)]">
+            {labels.hoursNotSetLabel}
+            {(config.phone || config.email) && (
+              <p className="mt-[var(--ps-space-2)] text-xs text-[var(--ps-muted)]">
+                Contact:{config.phone ? ` ${config.phone}` : ""}{config.phone && config.email ? " ·" : ""}{config.email ? ` ${config.email}` : ""}
+              </p>
+            )}
+          </section>
+        ) : !firstAvailableYmd ? (
+          <section className="rounded-xl border border-dashed border-[var(--ps-border)] p-[var(--ps-space-8)] text-center text-sm text-[var(--ps-muted)]">
+            {labels.noTimesAvailableLabel.replace("{days}", String(settings.max_days_ahead))}
+          </section>
+        ) : (
+          <form onSubmit={handleSubmit} className="rsv-card space-y-[var(--ps-space-6)]">
           <ReservationSection heading={labels.guestInformation}>
             <div className="rsv-grid">
               <ReservationField id="general-booking-name" label={labels.fullName} required error={fieldErrors.name}>
@@ -461,7 +484,8 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
           >
             {isSubmitting ? labels.submittingLabel : labels.submitLabel}
           </button>
-        </form>
+          </form>
+        )}
       </div>
     </div>
   );

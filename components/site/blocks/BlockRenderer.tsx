@@ -2719,6 +2719,8 @@ async function GeneralBookingFormBlockRenderer({
     guestInformation: t("reservationSectionGuest"),
     bookingDetails: t("generalBookingSectionDetails"),
     guestNotes: t("reservationSectionNotes"),
+    hoursNotSetLabel: (t as (key: string, values?: Record<string, string | number>) => string)("hoursNotSetYet"),
+    noTimesAvailableLabel: (t as (key: string, values?: Record<string, string | number>) => string)("noTimesAvailable", { days: reservationConfig.settings.max_days_ahead }),
   };
   return (
     <section className="w-full">
