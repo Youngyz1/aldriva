@@ -3,6 +3,15 @@
 > **Status**: Verified Historical Record  
 > **Format**: Chronological reverse order (Newest first)
 
+## [2026-11-06] — All invitation templates removed (working tree, unverified deploy)
+
+- **Removed every invitation template and template card** from the codebase for a fresh start. Deleted 9 page template components, 2 card renderer variants, the unified picker, template dropdown, template registry/catalog, sample data/media, all template images/SVGs, the pure lib template modules (registry, templates, preview-data, unified-invitation-templates), the unified-invitation-template action, and 18 test files (unit + e2e). Removed all deleted test entries from `test-files.json`.
+- **Kept shared builder infrastructure:** `InvitationPreviewPanel`, `InvitationDevicePreviewFrame`, `InvitationPageBuilder`, `calculatePreviewFitScale`, and the `min-h-[500px]` preview column fix — all untouched.
+- **Builder/picker/guest pages handle "no templates" cleanly:** template picker shows an empty state (no crash, no 404 loops); published guest pages for removed/orphaned template IDs render a neutral RSVP-only view; `card.png` route returns a clean 404 error.
+- **DB/data untouched:** no migrations edited, no `invitation_templates` table rows deleted, no `template_id` column values altered. Orphaned data (e.g. `boho-floral-brown`) left as-is per owner decision.
+- **Verification:** changed-file ESLint clean; `tsc --noEmit` clean for changed files (only pre-existing errors in unrelated `lib/scan-actions/run.ts`); full `npm test`: 2945 passed, 5 failed — all 5 are pre-existing failures in savannah/website-template test files (untouched).
+- **Not committed** — working tree only, awaiting owner review.
+
 ## [2026-11-06] — Invitation builder preview card crush fix (local, unverified deploy)
 
 - Bug: on `/dashboard/events/<id>/invitation-page` (logged in), the live preview card rendered crushed (~100px tall, phone ~20px wide) at single-column widths between `lg` (1024px) and `xl` (1280px), e.g. 870px/1100px, and stayed crushed for several seconds. Reproduced in Playwright at 1100px: preview panel fell from ~400px to ~173px and the device-frame scale dropped to ~0.065, getting worse over time; a dispatched `resize` event restored it (~677px panel). Root cause: the preview column (`invitation-builder-preview-column`) had no vertical floor in single-column mode, so `items-start` grid sizing collapsed its height; `InvitationPreviewPanel` then measured a tiny `containerHeight`, `calculatePreviewFitScale` returned a tiny scale, and the frame crushed. A small positive measured value also bypassed the width/height fallback (`containerDimensions.width || fallbackWidth`), letting the stale small value persist.

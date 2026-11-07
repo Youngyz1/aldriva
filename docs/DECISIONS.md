@@ -641,3 +641,30 @@ Context: On `/dashboard/events/<id>/invitation-page` (logged in), the live previ
 Decision: give the preview column a `min-h-[500px]` floor at non-`xl` breakpoints so `containerHeight` never collapses below a readable device frame. At `xl`, the existing `xl:h-full xl:min-h-0 xl:max-h-[calc(100dvh-2rem)]` already governs. Verified at 1100px post-fix: panel 744px, frame scale 0.762 (full size). Regression test: `e2e/invitation-preview-widths.spec.ts`.
 
 Scope — what this does NOT change: the `xl` split layout (already full size, unchanged); edit mode at widths <1024 (preview column correctly hidden via `hidden lg:block`); `InvitationPreviewPanel`/`InvitationDevicePreviewFrame`/`calculatePreviewFitScale` themselves (no JS/measurement change — the column floor is sufficient).
+
+## DEC-0066 — All invitation templates removed from codebase
+
+Context: The platform shipped 9 invitation page templates (gala-editorial, black-tie, wedding-romantic, romantic-envelope, botanical-reverie, evergreen-envelope, birthday-bold, cover, luxe-editorial) plus 8 invitation card templates, a unified card/page picker, template registries, sample data, template-specific JSX renderers, and template-specific branches throughout the builder, guest pages, card PNG route, actions, schema, layout, and type-fields modules.
+
+Decision: Remove every invitation template and template card from the codebase for a fresh start. New templates will be added later as a separate initiative.
+
+What was deleted:
+- 9 page template TSX components + CSS/module + Gate components under `components/invitation/templates/`
+- `InvitationCardRenderer.tsx`, `UnifiedTemplatePicker.tsx`, `InvitationTemplateSelect.tsx`, `InvitationPageComponentRegistry.tsx`, `LuxeEditorialInvitationCard.tsx`, `BotanicalStationeryCard.tsx`
+- `lib/unified-invitation-templates.ts`, `lib/invitation-templates.ts`, `lib/invitation-template-preview-data.ts`, `lib/actions/unified-invitation-template.ts`
+- All 12 template image JPG + 7 template SVG assets under `public/images/invitations/`
+- `app/invitation/preview/PreviewSandboxClient.tsx`; `app/api/invitation/[token]/card.png/route.tsx` (now returns clean 404)
+- 18 test files (unit + e2e) and their `test-files.json` entries
+
+What was simplified (kept, template-specific branches removed):
+- `lib/invitation-template-registry.ts` → empty minimal registry for new templates to plug into
+- `lib/invitation-page-schema.ts`, `lib/invitation-page-layout.ts`, `lib/page-composition.ts`, `lib/invitation-type-fields.ts`, `lib/actions/invitation-page.ts`, `lib/invitation-types.ts`
+- `InvitationPageBuilder.tsx`, `InvitationPageDashboardClient.tsx`, `app/dashboard/events/[id]/invitation-page/page.tsx`, `GallerySection.tsx`, `DesignSection.tsx`, `PublishSection.tsx`, `DetailsSection.tsx`, `ExtrasSection.tsx`, `InvitationBlocksLayoutClient.tsx`, `LivePreviewFrame.tsx`
+- `app/invitation/[token]/page.tsx` (neutral fallback), `app/invitation/[token]/InvitationClient.tsx`
+
+What was NOT changed (per owner decision):
+- No DB rows or migrations deleted or altered. `invitation_templates` table, `events.invitation_template_id`, `event_invitation_pages.template_id` all left as-is. Orphaned DB data (e.g. `boho-floral-brown`) remains.
+- Savannah/website templates untouched.
+- `tsconfig.json` not touched.
+
+Verification: changed-file ESLint clean; `tsc --noEmit` clean for changed files; full `npm test`: 2945 passed, 5 failed (all pre-existing, unrelated to this change).
