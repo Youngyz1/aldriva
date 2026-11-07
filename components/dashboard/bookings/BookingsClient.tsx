@@ -109,10 +109,10 @@ export function BookingsClient({
                 >
                   {step.done ? "✓" : ""}
                 </span>
-                <span className="flex-1 text-sm text-zinc-700">{tDynamic(`checklistStep.${step.key}`)}</span>
+                <span className="flex-1 text-sm text-zinc-700">{tDynamic(`checklistStep${step.key.charAt(0).toUpperCase() + step.key.slice(1)}`)}</span>
                 {step.href ? (
                   <a href={step.href} className="text-xs font-semibold text-[var(--primary,#c2410c)] hover:underline">
-                    {tDynamic(`checklistCta.${step.key}`)}
+                    {tDynamic(`checklistCta${step.key.charAt(0).toUpperCase() + step.key.slice(1)}`)}
                   </a>
                 ) : null}
               </li>
