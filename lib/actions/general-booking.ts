@@ -32,6 +32,7 @@ import { canTakeOrders } from "@/lib/business-approval";
 import { resolveWebsiteTimezone } from "@/lib/date-timezone";
 import { getCapabilitiesForBusiness } from "@/lib/business-taxonomy";
 import { validatePublicServiceId } from "@/lib/services-public-data";
+import { dispatchGeneralBookingNotifications } from "@/lib/general-booking-notifications";
 
 const NOT_AVAILABLE_MESSAGE = "Bookings are not available yet.";
 
@@ -364,6 +365,31 @@ export async function submitGeneralBookingRequestWithClient(
 
     if (!inserted) {
       return { success: false, error: "db_error", message: "Could not create booking request." };
+    }
+
+    // Owner notification: never blocks or fails the booking request, even if
+    // the dispatcher itself misbehaves (it already catches everything
+    // internally; this is a second, independent safety net).
+    try {
+      await dispatchGeneralBookingNotifications({
+        id: `${organizerId}:${inserted.reservation_number}`,
+        organizer_id: organizerId,
+        reservation_number: inserted.reservation_number,
+        customer_name: customerName,
+        customer_phone: cleanPhone,
+        customer_email: customerEmail,
+        service_type: serviceType,
+        starts_at: startsAtIso,
+        duration_minutes: durationMinutes,
+        ends_at: endsAtIso,
+        siteTimezone: timeZone,
+        customer_note: customerNote,
+      });
+    } catch (notifyErr) {
+      console.error(
+        "[submitGeneralBookingRequest] Owner notification dispatch failed: code=notify_failed",
+        notifyErr instanceof Error ? notifyErr.name : "unknown"
+      );
     }
 
     return {

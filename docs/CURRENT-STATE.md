@@ -1,5 +1,16 @@
 # Aldriva — Current Implementation State & Living Status
 
+## Run 2C — Bookings dashboard page for service businesses — 2026-11-07
+
+- **New**: `/dashboard/org/[id]/bookings` page + "Bookings" nav entry (`lib/org-dashboard-modules.ts`'s previously-reserved module, now `routeExists: true`). Visible on BOOKINGS/APPOINTMENTS capability OR ≥1 **active** service, regardless of booking-enabled state; restaurants unaffected; a business with both sees both Reservations and Bookings.
+- **Fixed**: `booking_type='table'` filter added to the Reservations nav row-existence count (`layout.tsx`), the overview Reservations widget (`overview/page.tsx`), and the Reservations list query (`reservations/page.tsx`) — previously none filtered by `booking_type`, so a service business's first appointment booking would have falsely lit up the restaurant Reservations surfaces. Zero behavior change for restaurants.
+- **Switch**: "Accept online bookings" reuses the existing `tenant_websites.metadata.storefront.reservations.enabled` storage and `lib/actions/reservations.ts`'s `saveReservationSettingsWithClient` (called via a new `lib/actions/bookings.ts`, not edited). No migration. Off: 3-step checklist (turn on / set hours / review services) with completion checkmarks and links. On: the booking list.
+- **Hours**: not contractually mandatory (`lib/website-hours.ts:284-292` treats unconfigured hours as always-open), but practically required — the slot picker returns zero times without them. Not relaxed this run.
+- **New**: `lib/actions/bookings.ts` (confirm/decline/cancel, double-scoped `organizer_id` + `booking_type='appointment'` — can never touch a restaurant row even given its id), `lib/general-booking-notifications.ts` (owner bell+email, none existed before; reuses `reservation_placed` notification type, no migration), `components/dashboard/bookings/{BookingsClient,BookingCard}.tsx` (no table/party-size field).
+- **Tests**: `bookings-actions.test.cjs` (8), `bookings-page.test.cjs` (10), 6 new rows in `org-dashboard-modules.test.cjs`, 2 new rows in `general-booking.test.cjs`. All registered in `test-files.json`.
+- **Known limitation, not fixed this run**: a separate, pre-existing "Bookings" nav declaration in the `/dashboard/businesses/[id]/*` shell (different URL namespace, out of this run's scope) still points at a non-existent route.
+- **Verification**: `tsc --noEmit` unchanged at 16 pre-existing errors; ESLint clean; full suite 3351/3356 passed — same 5 pre-existing/unrelated failures as Run 2A/2B, zero new ones.
+
 ## Run 2B — Primary action fix + service-aware general booking (Fresh Home) — 2026-11-07
 
 - **Fixed**: `lib/storefront-primary-action.ts`'s `bookNow` candidate was hardcoded to page slug `"booking"`; Fresh Home's booking page is slugged `"book"`. Added `bookingPageSlug` param (default `"booking"`, same pattern as the existing `catalogPageSlug`); `website-template-resolver.ts` passes `bookingPageSlug: "book"` for `template.id === "cleaning-fresh"`. Restaurants unaffected.

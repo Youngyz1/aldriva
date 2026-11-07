@@ -25,7 +25,7 @@
  * Orders/Reservations/Fleet/Bookings are reserved: defined with their
  * capabilities but `routeExists: false`, so they never render until the
  * pages exist under `app/dashboard/org/[id]/`. (Reservations shipped in
- * Phase 7; fleet/bookings remain reserved.)
+ * Phase 7; Bookings shipped in Run 2C; fleet remains reserved.)
  */
 
 import type { Capability } from "./business-taxonomy";
@@ -36,7 +36,7 @@ export type OrgNavVisibility =
   | { kind: "always" }
   | { kind: "count"; flag: "products" }
   | { kind: "organizer-type"; flag: "events" | "fundraisers" | "business" | "any" }
-  | { kind: "capability"; capabilities: Capability[]; existence: "menuRows" | "serviceRows" | "reservationRows" };
+  | { kind: "capability"; capabilities: Capability[]; existence: "menuRows" | "serviceRows" | "reservationRows" | "activeServiceRows" };
 
 export interface OrgNavModule {
   /** Stable id; also the `Organizer` i18n key and English fallback lowercased. */
@@ -61,7 +61,10 @@ export const ORG_NAV_MODULES: readonly OrgNavModule[] = [
   { key: "orders", label: "Orders", hrefSuffix: "orders", icon: "Store", visibility: { kind: "capability", capabilities: ["ORDERS", "ONLINE_ORDERING"], existence: "menuRows" }, routeExists: true },
   { key: "reservations", label: "Reservations", hrefSuffix: "reservations", icon: "CalendarCheck", visibility: { kind: "capability", capabilities: ["RESERVATIONS", "TABLES"], existence: "reservationRows" }, routeExists: true },
   { key: "fleet", label: "Fleet", hrefSuffix: "fleet", icon: "Car", visibility: { kind: "capability", capabilities: ["VEHICLES", "VEHICLE_RENTAL"], existence: "menuRows" }, routeExists: false },
-  { key: "bookings", label: "Bookings", hrefSuffix: "bookings", icon: "CalendarDays", visibility: { kind: "capability", capabilities: ["BOOKINGS", "APPOINTMENTS"], existence: "serviceRows" }, routeExists: false },
+  // Visible on capability OR at least one active service, regardless of
+  // whether the owner has switched booking acceptance on — the page itself
+  // carries the on/off state and its own setup checklist.
+  { key: "bookings", label: "Bookings", hrefSuffix: "bookings", icon: "CalendarClock", visibility: { kind: "capability", capabilities: ["BOOKINGS", "APPOINTMENTS"], existence: "activeServiceRows" }, routeExists: true },
   { key: "reviews", label: "Reviews", hrefSuffix: "reviews", icon: "Star", visibility: { kind: "always" }, routeExists: true },
   { key: "analytics", label: "Analytics", hrefSuffix: "analytics", icon: "BarChart2", visibility: { kind: "organizer-type", flag: "any" }, routeExists: true },
   { key: "settings", label: "Settings", hrefSuffix: "settings", icon: "Settings", visibility: { kind: "always" }, routeExists: true },
@@ -72,6 +75,8 @@ export interface OrgNavSignalCounts {
   hasProducts?: boolean;
   hasMenuRows?: boolean;
   hasServiceRows?: boolean;
+  /** True when at least one ACTIVE service row exists (gates Bookings only — "services" keeps the any-row rule above). */
+  hasActiveServiceRows?: boolean;
   /** True when at least one reservation row exists (never hide data entry UI). */
   hasReservationRows?: boolean;
   /** Union of owner-selected stable offering keys across linked businesses. */
@@ -117,6 +122,7 @@ function isModuleVisible(
   if (visibility.existence === "menuRows" && counts.hasMenuRows === true) return true;
   if (visibility.existence === "serviceRows" && counts.hasServiceRows === true) return true;
   if (visibility.existence === "reservationRows" && counts.hasReservationRows === true) return true;
+  if (visibility.existence === "activeServiceRows" && counts.hasActiveServiceRows === true) return true;
   return visibility.capabilities.some((capability) => capabilities.has(capability));
 }
 

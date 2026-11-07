@@ -273,11 +273,13 @@ export default async function OrgOverviewPage({
         .from("reservations")
         .select("id", { count: "exact", head: true })
         .eq("organizer_id", organizerId)
+        .eq("booking_type", "table")
         .eq("status", "pending"),
       supabase
         .from("reservations")
         .select("id, starts_at")
         .eq("organizer_id", organizerId)
+        .eq("booking_type", "table")
         .in("status", ["pending", "confirmed"])
         .gte("starts_at", startOfTodayIso)
         .limit(200),
@@ -285,6 +287,7 @@ export default async function OrgOverviewPage({
         .from("reservations")
         .select("id", { count: "exact", head: true })
         .eq("organizer_id", organizerId)
+        .eq("booking_type", "table")
         .limit(1),
     ]);
 
@@ -309,7 +312,9 @@ export default async function OrgOverviewPage({
 
   // Reservations module visibility mirrors the sidebar rule: capability +
   // offering, or rows exist. Without migration 176 all counts stay zero and
-  // the widget stays hidden.
+  // the widget stays hidden. Table reservations only (booking_type='table')
+  // — general/appointment bookings have their own Bookings page and never
+  // trigger this widget.
   const hasReservationsCapability =
     (capabilities as readonly string[]).includes("RESERVATIONS") ||
     (capabilities as readonly string[]).includes("TABLES");

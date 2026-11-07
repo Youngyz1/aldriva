@@ -16,6 +16,7 @@ export default function OrgMobileHeader({
   hasProducts,
   hasMenuRows,
   hasServiceRows,
+  hasActiveServiceRows,
   hasReservationRows,
   capabilities,
   offerings,
@@ -25,6 +26,7 @@ export default function OrgMobileHeader({
   hasProducts?: boolean;
   hasMenuRows?: boolean;
   hasServiceRows?: boolean;
+  hasActiveServiceRows?: boolean;
   hasReservationRows?: boolean;
   capabilities?: Capability[];
   offerings?: readonly string[] | null;
@@ -32,7 +34,7 @@ export default function OrgMobileHeader({
   const [open, setOpen] = useState(false);
   const t = useTranslations('Organizer');
   const base = `/dashboard/org/${org.id}`;
-  const navItems = getOrgNavItems(base, { organizerTypes, hasProducts, hasMenuRows, hasServiceRows, hasReservationRows, capabilities: capabilities ?? [], offerings }).map(item => {
+  const navItems = getOrgNavItems(base, { organizerTypes, hasProducts, hasMenuRows, hasServiceRows, hasActiveServiceRows, hasReservationRows, capabilities: capabilities ?? [], offerings }).map(item => {
     const key = item.label.toLowerCase() as any;
     try { return { ...item, label: t(key) }; } catch { return item; }
   });
