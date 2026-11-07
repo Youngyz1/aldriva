@@ -1137,6 +1137,9 @@
     "generalBookingErrorService": "Veuillez saisir un type de service.",
     "generalBookingErrorCheckboxes": "Veuillez accepter les conditions générales pour continuer.",
     "generalBookingSectionDetails": "Détails de la réservation",
+    "generalBookingSubmitLabel": "Demander une réservation",
+    "generalBookingSubmittingLabel": "Envoi en cours…",
+    "generalBookingSelectedService": "Service sélectionné",
     "generalBookingBlockLabel": "Formulaire de réservation générale",
     "generalBookingBlockDescription": "Formulaire de demande de rendez-vous pour les entreprises de services (salons, cliniques, locations)."
   },

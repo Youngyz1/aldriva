@@ -1137,6 +1137,9 @@
     "generalBookingErrorService": "Please enter a service type.",
     "generalBookingErrorCheckboxes": "Please accept the terms of service to continue.",
     "generalBookingSectionDetails": "Booking details",
+    "generalBookingSubmitLabel": "Request booking",
+    "generalBookingSubmittingLabel": "Sending request…",
+    "generalBookingSelectedService": "Selected service",
     "generalBookingBlockLabel": "General Booking Form",
     "generalBookingBlockDescription": "Appointment request form for service businesses (salons, clinics, rentals)."
   },

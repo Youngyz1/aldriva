@@ -2664,11 +2664,13 @@ async function ReservationFormBlockRenderer({
 
 async function GeneralBookingFormBlockRenderer({
   reservationConfig,
+  preselectedService,
   siteSlug,
   businessName,
   coverImageUrl,
 }: {
   reservationConfig?: StorefrontGeneralBookingConfig;
+  preselectedService?: { id: string; title: string } | null;
   siteSlug?: string;
   businessName?: string;
   coverImageUrl?: string | null;
@@ -2694,8 +2696,9 @@ async function GeneralBookingFormBlockRenderer({
     alternativeDate: t("alternativeDate"),
     termsCheckbox: t("termsCheckbox"),
     marketingCheckbox: t("marketingCheckbox"),
-    requestTable: t("requestTable"),
-    requestingTable: t("requestingTable"),
+    submitLabel: t("generalBookingSubmitLabel"),
+    submittingLabel: t("generalBookingSubmittingLabel"),
+    selectedService: t("generalBookingSelectedService"),
     requestReceived: t("requestReceived"),
     requestReceivedSubtext: t("requestReceivedSubtext"),
     requestReference: t("requestReference"),
@@ -2725,6 +2728,7 @@ async function GeneralBookingFormBlockRenderer({
         siteSlug={siteSlug ?? reservationConfig.slug}
         businessName={businessName}
         coverImageUrl={coverImageUrl}
+        preselectedService={preselectedService}
       />
     </section>
   );
@@ -2941,6 +2945,7 @@ export async function BlockRenderer({
   currencyLocale,
   orderConfig,
   reservationConfig,
+  preselectedService,
   siteSlug,
   hasPublishedMenuPage,
   hasMenuEmbedOnPage,
@@ -2962,6 +2967,8 @@ export async function BlockRenderer({
   currencyLocale?: Locale;
   orderConfig?: StorefrontOrderConfig;
   reservationConfig?: StorefrontReservationConfig;
+  /** Validated ?service=<id> for the general booking form only. */
+  preselectedService?: { id: string; title: string } | null;
   siteSlug?: string;
   hasPublishedMenuPage?: boolean;
   hasMenuEmbedOnPage?: boolean;
@@ -3118,6 +3125,7 @@ export async function BlockRenderer({
       content = (
         <GeneralBookingFormBlockRenderer
           reservationConfig={reservationConfig}
+          preselectedService={preselectedService}
           siteSlug={siteSlug}
           businessName={businessName}
           coverImageUrl={coverImageUrl}

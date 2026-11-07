@@ -280,5 +280,6 @@
   "lib/scan-codes/__tests__/routes.test.cjs",
   "lib/__tests__/general-booking.test.cjs",
 "lib/__tests__/general-booking-form-registration.test.cjs",
-"lib/__tests__/migration-218-reservation-capacity-booking-type.test.cjs"
+"lib/__tests__/migration-218-reservation-capacity-booking-type.test.cjs",
+"lib/__tests__/site-paths.test.cjs"
 ]

@@ -1,5 +1,16 @@
 # Aldriva — Current Implementation State & Living Status
 
+## Run 2B — Primary action fix + service-aware general booking (Fresh Home) — 2026-11-07
+
+- **Fixed**: `lib/storefront-primary-action.ts`'s `bookNow` candidate was hardcoded to page slug `"booking"`; Fresh Home's booking page is slugged `"book"`. Added `bookingPageSlug` param (default `"booking"`, same pattern as the existing `catalogPageSlug`); `website-template-resolver.ts` passes `bookingPageSlug: "book"` for `template.id === "cleaning-fresh"`. Restaurants unaffected.
+- **Service-aware booking**: `/book` validates `?service=<id>` server-side (`validatePublicServiceId` in `lib/services-public-data.ts`: organizer-owned + active, else silently dropped). Valid service pre-fills the service-type field as a labelled, changeable selection. `submitGeneralBookingRequest` stores `service_id`/`service_title` in `booking_details` when the id validates.
+- **End-to-end confirmed**: the Run 2A service-detail Book button's `?service=<id>` append was dead code until the slug fix above; now live. The comparison was extracted to `lib/site-paths.ts`'s `resolveServiceDetailBookHref` for direct unit testing.
+- **Copy**: general booking form submit button now uses its own `generalBookingSubmitLabel`/`generalBookingSubmittingLabel` keys ("Request booking") instead of the restaurant's `requestTable`/`requestingTable`; restaurant keys unchanged.
+- **Cleanup**: `updateServiceCategory` skips the slug-collision query when the slug is unchanged; fixed a copy-paste test header in `service-catalog-slug-collision.test.cjs`.
+- **Known limitation, not fixed this run**: `lib/actions/website-template-switch.ts`'s page-reconciliation catch swallows all errors silently, and its slug-only dedup can insert a duplicate `is_home: true` page row if the existing home page's slug differs from the new template's home slug.
+- **Tests**: 2 new rows in `website-template-v2.test.cjs`'s primary-action matrix, 5 new cases in `general-booking.test.cjs`, new `site-paths.test.cjs` (4 tests), 1 new case in `service-catalog-slug-collision.test.cjs`. All registered in `test-files.json`.
+- **Verification**: `tsc --noEmit` unchanged at 16 pre-existing errors; ESLint clean; all new/changed tests pass. `website-template-v2.test.cjs` still fails pre-existing/unrelated (same `.css`-as-JS module-load crash as Run 2A) — its two new rows were verified via an equivalent standalone fixture script instead.
+
 ## Run 2A — Public /services virtual routes (Fresh Home) — 2026-11-07
 
 - **Resolver**: `lib/services-route-resolver.ts` (pure, no "server-only") resolves `/services`, `/services/<category|uncategorized-service>`, `/services/<category>/<service>` against an in-memory catalog — category wins over a same-slug uncategorized service, >2 segments or any inactive/unknown slug is `notFound`, slugs matched case-insensitively.
@@ -10,9 +21,9 @@
 - **Tests**: `lib/__tests__/services-route-resolver.test.cjs` (19), `lib/__tests__/service-catalog-slug-collision.test.cjs` (7), both in `test-files.json`.
 - **Verification**: `tsc --noEmit` unchanged at 16 pre-existing errors (`lib/scan-actions/run.ts` only); ESLint clean; 103/103 targeted tests pass. `builder-offerings-panel.test.cjs` passes standalone (not actually broken). `website-template-v2.test.cjs` fails pre-existing/unrelated (its own mock chain requires a `.css` file as JS at module-load time) — confirmed untouched by this run.
 
-## Service catalogue categories (migration 220, written locally; application status not confirmed) — 2026-11-07
+## Service catalogue categories (migration 220, applied by owner on staging and verified) — 2026-11-07
 
-- **Migration 220**: `db/migration_220_service_categories.sql` (forward, idempotent, additive-only), `db/migration_220_service_categories_rollback.sql` (fail-closed), byte-identical Supabase mirror. Not yet registered in `docs/HANDOFF.md` §6; application status not confirmed either way.
+- **Migration 220**: `db/migration_220_service_categories.sql` (forward, idempotent, additive-only), `db/migration_220_service_categories_rollback.sql` (fail-closed), byte-identical Supabase mirror. Applied by owner on staging and verified: RLS on, `includes` defaults to `'[]'`, category FK `ON DELETE SET NULL`, `UNIQUE(organizer_id, slug)` all confirmed present.
 - New `public.service_categories` table (tenant-scoped, `UNIQUE(organizer_id, slug)`, RLS mirroring `public.services`); `public.services` extended additively with nullable `category_id`, `summary`, `includes` (jsonb), `hero_image_url` — no existing row or unselecting query is affected.
 - `lib/actions/services.ts` / `lib/actions/service-categories.ts`: new optional fields + full category CRUD, role-gated, gracefully degrading to the pre-220 column set when the migration isn't applied.
 - `ServiceForm.tsx` / `ServicesManager.tsx` updated with the new fields and category grouping; fixed a blank-form bug via explicit `key="new"` / `key={service.id}`.

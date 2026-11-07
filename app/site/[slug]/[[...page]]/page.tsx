@@ -55,10 +55,10 @@ import { isOnlinePaymentCurrencySupported } from "@/lib/storefront-features";
 import { extractReservationSettings } from "@/lib/reservation-settings";
 import { getOrgApproval } from "@/lib/server-approval";
 import { canTakeOrders } from "@/lib/business-approval";
-import { resolveSiteHref, getSiteSegmentsHref } from "@/lib/site-paths";
+import { resolveSiteHref, resolveServiceDetailBookHref } from "@/lib/site-paths";
 import { BlockRenderer } from "@/components/site/blocks/BlockRenderer";
 import type { CtaBannerBlock } from "@/lib/website-blocks";
-import { getPublicServicesCatalog, type PublicServicesCatalog } from "@/lib/services-public-data";
+import { getPublicServicesCatalog, validatePublicServiceId, type PublicServicesCatalog } from "@/lib/services-public-data";
 import { resolveServicesVirtualRoute, getCachedServicesVirtualRouteSeo, type ServicesVirtualRoute } from "@/lib/services-virtual-route";
 import { ServiceCategoryPage } from "@/components/site/services/ServiceCategoryPage";
 import { ServiceDetailPage } from "@/components/site/services/ServiceDetailPage";
@@ -775,6 +775,14 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
   const hasMenuEmbedOnPage = rawBlocks.some((value) =>
     Boolean(value && typeof value === "object" && !Array.isArray(value) && (value as Record<string, unknown>).type === "menu_embed")
   );
+  const hasGeneralBookingFormOnPage = rawBlocks.some((value) =>
+    Boolean(value && typeof value === "object" && !Array.isArray(value) && (value as Record<string, unknown>).type === "general_booking_form")
+  );
+  const requestedServiceId = typeof sp.service === "string" ? sp.service.trim() : "";
+  const preselectedService =
+    hasGeneralBookingFormOnPage && requestedServiceId && website.tenant_id
+      ? await validatePublicServiceId(website.tenant_id, requestedServiceId)
+      : null;
   const tableFlame = v2Template?.id === "restaurant-table-flame";
   const savannah = v2Template?.id === "restaurant-savannah";
   const backgroundPattern = tableFlame && v2Template
@@ -806,12 +814,7 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
   if (servicesRoute?.kind === "service") {
     const storeT = await getTranslations("Storefront");
     const primary = v2Content?.resolved.primaryAction.primary;
-    const bookPagePath = getSiteSegmentsHref(website.slug, ["book"]);
-    bookHref = primary
-      ? primary.href === bookPagePath
-        ? `${primary.href}?service=${encodeURIComponent(servicesRoute.service.id)}`
-        : primary.href
-      : null;
+    bookHref = resolveServiceDetailBookHref(website.slug, servicesRoute.service.id, primary);
     bookLabel = primary ? storeT(primary.labelKey) : storeT("contact");
   }
 
@@ -938,6 +941,7 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
                 currencyLocale={currencyLocale}
                 orderConfig={orderConfig}
                 reservationConfig={reservationConfig}
+                preselectedService={preselectedService}
                 siteSlug={website.slug}
                 hasPublishedMenuPage={hasPublishedMenuPage}
                 hasMenuEmbedOnPage={hasMenuEmbedOnPage}

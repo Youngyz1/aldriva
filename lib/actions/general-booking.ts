@@ -31,6 +31,7 @@ import { getOrgApproval } from "@/lib/server-approval";
 import { canTakeOrders } from "@/lib/business-approval";
 import { resolveWebsiteTimezone } from "@/lib/date-timezone";
 import { getCapabilitiesForBusiness } from "@/lib/business-taxonomy";
+import { validatePublicServiceId } from "@/lib/services-public-data";
 
 const NOT_AVAILABLE_MESSAGE = "Bookings are not available yet.";
 
@@ -51,6 +52,7 @@ export interface SubmitGeneralBookingRequestInput {
   customerPhone: string;
   customerEmail?: string | null;
   serviceType: string;
+  serviceId?: string | null;
   preferredStartsAt: string;
   altStartsAt?: string | null;
   specialRequest?: string | null;
@@ -198,6 +200,13 @@ export async function submitGeneralBookingRequestWithClient(
       return { success: false, error: "reservations_unavailable", message: NOT_AVAILABLE_MESSAGE };
     }
 
+    // 6c. Optional service reference (migration 217 booking_details): an id
+    // that doesn't resolve to this organizer's own active service is simply
+    // dropped, never rejected — the booking still proceeds.
+    const validatedService = input.serviceId
+      ? await validatePublicServiceId(organizerId, input.serviceId)
+      : null;
+
     // 7. Fetch website content hours (for time validation)
     const { data: contentRow } = await admin
       .from("website_content")
@@ -304,6 +313,9 @@ export async function submitGeneralBookingRequestWithClient(
       alt_starts_at: altStartsAtIso,
       terms_accepted_at: nowIso,
       marketing_opt_in: Boolean(input.marketingOptIn),
+      ...(validatedService
+        ? { service_id: validatedService.id, service_title: validatedService.title }
+        : {}),
     };
 
     let inserted: { reservation_number: string; lookup_token: string } | null = null;

@@ -53,8 +53,9 @@ export interface GeneralBookingFormLabels {
   alternativeDate: string;
   termsCheckbox: string;
   marketingCheckbox: string;
-  requestTable: string;
-  requestingTable: string;
+  submitLabel: string;
+  submittingLabel: string;
+  selectedService: string;
   requestReceived: string;
   requestReceivedSubtext: string;
   requestReference: string;
@@ -83,6 +84,8 @@ export interface GeneralBookingFormProps {
   siteSlug: string;
   businessName?: string;
   coverImageUrl?: string | null;
+  /** Validated ?service=<id>: pre-fills service type as a changeable selection. */
+  preselectedService?: { id: string; title: string } | null;
 }
 
 function addDaysYmd(ymd: string, days: number): string {
@@ -91,12 +94,13 @@ function addDaysYmd(ymd: string, days: number): string {
   return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
 }
 
-export function GeneralBookingForm({ config, labels, siteSlug, businessName, coverImageUrl }: GeneralBookingFormProps) {
+export function GeneralBookingForm({ config, labels, siteSlug, businessName, coverImageUrl, preselectedService }: GeneralBookingFormProps) {
   const { settings, timeZone, hours } = config;
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
-  const [serviceType, setServiceType] = useState("");
+  const [serviceType, setServiceType] = useState(preselectedService?.title ?? "");
+  const [serviceId, setServiceId] = useState<string | null>(preselectedService?.id ?? null);
   const [specialRequest, setSpecialRequest] = useState("");
   const [altStartsAt, setAltStartsAt] = useState<string | null>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -205,6 +209,7 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
         customerPhone: phone.trim(),
         customerEmail: email.trim() || null,
         serviceType,
+        serviceId,
         preferredStartsAt: new Date(slotUtc).toISOString(),
         altStartsAt: altStartsAt ? new Date(altStartsAt).toISOString() : null,
         specialRequest: specialRequest.trim() || null,
@@ -347,13 +352,22 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
 
           <ReservationSection heading={labels.bookingDetails}>
             <ReservationField id="general-booking-service" label={labels.serviceType} required error={fieldErrors.service}>
+              {serviceId ? (
+                <p className="text-xs font-semibold text-[var(--ps-muted)] uppercase tracking-wider">
+                  {labels.selectedService}
+                </p>
+              ) : null}
               <input
                 id="general-booking-service"
                 type="text"
                 required
                 maxLength={100}
                 value={serviceType}
-                onChange={(e) => setServiceType(e.target.value.trim())}
+                onChange={(e) => {
+                  const value = e.target.value.trim();
+                  setServiceType(value);
+                  if (serviceId && value !== preselectedService?.title) setServiceId(null);
+                }}
                 aria-describedby={fieldErrors.service ? "general-booking-service-error" : undefined}
                 className={`w-full min-h-[44px] rounded-xl border border-[var(--ps-border)] px-[var(--ps-space-3)] text-base bg-[var(--ps-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ps-accent-hover)] focus-visible:ring-offset-2 ${fieldErrors.service ? "border-[var(--ps-error)]" : ""} disabled:cursor-not-allowed disabled:opacity-50`}
                 aria-invalid={fieldErrors.service ? "true" : undefined}
@@ -445,7 +459,7 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
             disabled={isSubmitting || daySlots.length === 0}
             className="ps-button ps-button-primary w-full text-center text-sm font-bold shadow-xs disabled:opacity-40 transition"
           >
-            {isSubmitting ? labels.requestingTable : labels.requestTable}
+            {isSubmitting ? labels.submittingLabel : labels.submitLabel}
           </button>
         </form>
       </div>

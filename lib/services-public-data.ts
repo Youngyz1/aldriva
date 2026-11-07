@@ -115,6 +115,31 @@ export async function getPublicServicesCatalog(
   return { categories, services, categoriesMigrated };
 }
 
+export interface ValidatedPublicService {
+  id: string;
+  title: string;
+}
+
+/**
+ * Validate a service id against the business's own organizer and active
+ * status for an anonymous booking reference (migration 217 booking_details).
+ * No FK: an id that doesn't resolve here is simply dropped by the caller.
+ */
+export async function validatePublicServiceId(
+  organizerId: string,
+  serviceId: string
+): Promise<ValidatedPublicService | null> {
+  const admin = createSupabaseAdmin();
+  const { data, error } = await admin
+    .from("services")
+    .select("id, title, is_active")
+    .eq("id", serviceId)
+    .eq("organizer_id", organizerId)
+    .maybeSingle();
+  if (error || !data || !data.is_active) return null;
+  return { id: data.id as string, title: data.title as string };
+}
+
 /** Related services: same category first, then others, excluding itself, active only. */
 export function getRelatedServices(
   service: Pick<PublicServiceItem, "id" | "category_id">,

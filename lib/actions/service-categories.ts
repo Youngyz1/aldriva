@@ -238,7 +238,10 @@ export async function updateServiceCategory(
   if (input.is_active !== undefined) updates.is_active = Boolean(input.is_active);
 
   const effectiveSlug = (updates.slug as string | undefined) ?? existing.slug;
-  if (await findUncategorizedServiceWithSlug(admin, organizerId, effectiveSlug)) {
+  if (
+    effectiveSlug !== existing.slug &&
+    (await findUncategorizedServiceWithSlug(admin, organizerId, effectiveSlug))
+  ) {
     return { success: false, error: "Slug is already used by a service. Choose a different slug." };
   }
 
