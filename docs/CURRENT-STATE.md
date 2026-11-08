@@ -1,5 +1,16 @@
 # Aldriva — Current Implementation State & Living Status
 
+## Run UPLOAD-1 — Direct upload only for every image upload control — 2026-11-07
+
+- **Owner decision implemented**: every image upload control offers ONLY direct file upload; "My Media" and "Direct URL" removed everywhere; existing stored URLs keep rendering; Clear/Remove stays; progress and error handling stay.
+- **Shared component** `MediaUploadField.tsx`: mode state, 3-tab toggle, `MyMediaPicker` pane and manual URL input deleted; `ImageUploader` (`cms-media`, tenant-scoped folder) + `Clear Image` kept. All 14 call sites (website builder inspectors, `V2SlotField`, services, service categories, business logo, menu item/option, promotions) inherit it.
+- **Non-shared UIs fixed**: `HomepageCmsTabs.tsx` `CmsImageField` lost its URL input/`placeholder` prop (upload + `Uploading N%` + `uploadError` kept, new `Remove` when a value is set); `RichTextEditor.tsx` lost `Insert Image URL` (+`handleImageUrlSubmit`/`validateImageUrl`), image upload and video/link URL inserts untouched.
+- **BLOCKED (URL-only image fields, no upload control — left unchanged)**: `SEOPanel.tsx:32-34` OG image, `HomepageCmsTabs.tsx:1301` testimonial `photo_url`, `HomepageCmsTabs.tsx:1466` sponsor `logo_url`.
+- **SKIPPED (invitation builder, per run rules)**: `InvitationImageUploadField.tsx`, `InvitationFocalPicker.tsx`, `app/dashboard/events/[id]/invitation-page/**` (no My Media/Direct URL modes exist there).
+- **Message keys**: tab labels were hardcoded — no keys removed; `messages/en.json` + `fr.json` untouched, `messages-key-validity` passes.
+- **Tests**: `lib/__tests__/my-media.test.cjs` tab/picker-pinning assertions updated to direct-upload-only; new `lib/__tests__/media-upload-direct-only.test.cjs` registered in `test-files.json`.
+- **Verification**: `npx tsc --noEmit` = 16 baseline errors (all `lib/scan-actions/run.ts`); `npx eslint` changed files = 0 errors; `node --test` on 13 new/changed/affected files = 192/192 pass; full `npm test` = 3383/3388, same 5 pre-existing failures (`website-template-v2`, `website-page-draft-projection`, `savannah-phase-3c-render`, `savannah-phase-3d-menu-cards` ×2), zero new. No `UNKNOWN_CERTIFICATE_VERIFICATION_ERROR` printed by any command this run.
+
 ## Run 2D-2a — Booking hours single source of truth + submit rejection fix — 2026-11-07
 
 - **Diagnosed**: reported `/site/micheal-clinic/book?service=<id>` rejection ("Please choose one of the available time slots" / `off_slot`, `lib/reservation-slots.ts:342`). Owner's database confirmed: `website_content.content` has NO `hours` key (`hours_anywhere = []`), yet the `/book` form offered slots. Root cause: the earlier flawed attempt introduced `DEFAULT_WEBSITE_HOURS` + `resolveWebsiteHours()` in `lib/website-content.ts` that INVENTED opening hours (mon–fri 09:00–17:00, sat 09:00–14:00) when none were saved — the client form offered phantom slots and the server correctly rejected them as `off_slot`.

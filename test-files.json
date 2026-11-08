@@ -76,6 +76,7 @@
   "lib/__tests__/website-builder-hj.test.cjs",
   "lib/__tests__/website-template-library.test.cjs",
   "lib/__tests__/my-media.test.cjs",
+  "lib/__tests__/media-upload-direct-only.test.cjs",
   "lib/__tests__/website-builder-h1j.test.cjs",
   "lib/__tests__/i18n.test.cjs",
   "lib/__tests__/services-and-menus.test.cjs",
