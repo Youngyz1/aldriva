@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { IconTag as Tag } from "@tabler/icons-react";
 import { safeImageSrc } from "@/lib/image-url";
-import { formatMoney as formatCurrency } from "@/lib/money";
+import { formatMoney as formatCurrency, isPriceEmpty } from "@/lib/money";
 import type { Locale } from "@/i18n/routing";
 
 export interface ServiceCardItem {
@@ -53,10 +53,12 @@ export function ServiceCard({
         <h3 className="text-base font-bold text-[var(--ps-text)]">{service.title}</h3>
         {blurb && <p className="mt-[var(--ps-space-1)] text-xs text-[var(--ps-muted)] line-clamp-2">{blurb}</p>}
         <div className="mt-[var(--ps-space-3)] flex items-center justify-between">
-          <span className="text-sm font-bold text-[var(--ps-text)]">
-            {service.price === null ? "Price on request" : formatCurrency(service.price, currency, locale)}
-          </span>
-          {service.duration_minutes && (
+          {!isPriceEmpty(service.price) && (
+            <span className="text-sm font-bold text-[var(--ps-text)]">
+              {formatCurrency(service.price, currency, locale)}
+            </span>
+          )}
+          {service.duration_minutes != null && service.duration_minutes > 0 && (
             <span className="text-xs text-[var(--ps-muted)]">{service.duration_minutes} min</span>
           )}
         </div>

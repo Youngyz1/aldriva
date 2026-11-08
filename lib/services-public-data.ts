@@ -118,26 +118,56 @@ export async function getPublicServicesCatalog(
 export interface ValidatedPublicService {
   id: string;
   title: string;
+  duration_minutes: number | null;
+  booking_mode: "timed" | "date_only" | null;
 }
 
 /**
  * Validate a service id against the business's own organizer and active
  * status for an anonymous booking reference (migration 217 booking_details).
  * No FK: an id that doesn't resolve here is simply dropped by the caller.
+ *
+ * Migration-absent graceful degrade: if migration 222's booking_mode column
+ * isn't applied yet, fall back to the pre-222 column set and default
+ * booking_mode to "timed" (the column default) so the booking flow keeps
+ * working unchanged.
  */
 export async function validatePublicServiceId(
   organizerId: string,
   serviceId: string
 ): Promise<ValidatedPublicService | null> {
   const admin = createSupabaseAdmin();
-  const { data, error } = await admin
+  let { data, error } = await admin
     .from("services")
-    .select("id, title, is_active")
+    .select("id, title, duration_minutes, booking_mode, is_active")
     .eq("id", serviceId)
     .eq("organizer_id", organizerId)
+    .eq("is_active", true)
     .maybeSingle();
-  if (error || !data || !data.is_active) return null;
-  return { id: data.id as string, title: data.title as string };
+  if (error && isMissingTableError(error)) {
+    // migration 222 not applied yet: booking_mode column absent.
+    const fallback = await admin
+      .from("services")
+      .select("id, title, duration_minutes, is_active")
+      .eq("id", serviceId)
+      .eq("organizer_id", organizerId)
+      .eq("is_active", true)
+      .maybeSingle();
+    if (fallback.error || !fallback.data || !(fallback.data as { is_active?: unknown }).is_active) return null;
+    return {
+      id: fallback.data.id as string,
+      title: fallback.data.title as string,
+      duration_minutes: (fallback.data as { duration_minutes?: number | null }).duration_minutes ?? null,
+      booking_mode: null,
+    };
+  }
+  if (error || !data || !(data as { is_active?: unknown }).is_active) return null;
+  return {
+    id: data.id as string,
+    title: data.title as string,
+    duration_minutes: (data as { duration_minutes?: number | null }).duration_minutes ?? null,
+    booking_mode: (data as { booking_mode?: "timed" | "date_only" | null }).booking_mode ?? null,
+  };
 }
 
 /** Related services: same category first, then others, excluding itself, active only. */

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { IconCheck as Check } from "@tabler/icons-react";
 import { safeImageSrc } from "@/lib/image-url";
-import { formatMoney as formatCurrency } from "@/lib/money";
+import { formatMoney as formatCurrency, isPriceEmpty } from "@/lib/money";
 import { getSiteSegmentsHref } from "@/lib/site-paths";
 import { buildServicePath } from "@/lib/services-route-resolver";
 import type { PublicServiceCategory, PublicServiceItem } from "@/lib/services-public-data";
@@ -54,10 +54,14 @@ export function ServiceDetailPage({
             )}
 
             <div className="mt-[var(--ps-space-6)] flex items-center gap-[var(--ps-space-4)]">
-              <span className="text-lg font-bold text-[var(--ps-text)]">
-                {service.price === null ? "Price on request" : formatCurrency(service.price, currency, locale)}
-              </span>
-              {service.duration_minutes && <span className="text-sm text-[var(--ps-muted)]">{service.duration_minutes} min</span>}
+              {!isPriceEmpty(service.price) && (
+                <span className="text-lg font-bold text-[var(--ps-text)]">
+                  {formatCurrency(service.price, currency, locale)}
+                </span>
+              )}
+              {service.duration_minutes != null && service.duration_minutes > 0 && (
+                <span className="text-sm text-[var(--ps-muted)]">{service.duration_minutes} min</span>
+              )}
             </div>
 
             {bookHref && (

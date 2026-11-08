@@ -1,5 +1,6 @@
 "use client";
 import { useState, useRef } from "react";
+import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ export function ServiceForm({
   onSaved?: () => void;
 }) {
   const router = useRouter();
+  const t = useTranslations("Bookings");
   const [title, setTitle] = useState(service?.title || "");
   const [slug, setSlug] = useState(service?.slug || "");
   const [slugEdited, setSlugEdited] = useState(Boolean(service));
@@ -37,6 +39,7 @@ export function ServiceForm({
   const [includes, setIncludes] = useState<string[]>(Array.isArray(service?.includes) ? service.includes : []);
   const [price, setPrice] = useState(service?.price ?? "");
   const [duration, setDuration] = useState(service?.duration_minutes ?? "");
+  const [bookingMode, setBookingMode] = useState(service?.booking_mode ?? "timed");
   const [imageUrl, setImageUrl] = useState(service?.image_url || "");
   const [heroImageUrl, setHeroImageUrl] = useState(service?.hero_image_url || "");
   const [isActive, setIsActive] = useState(service?.is_active ?? true);
@@ -87,6 +90,7 @@ export function ServiceForm({
         includes: includes.filter((i) => i.trim()),
         price: price === "" || price === null || price === undefined ? null : Number(price),
         duration_minutes: duration ? Number(duration) : null,
+        booking_mode: bookingMode,
         image_url: imageUrl || null,
         hero_image_url: heroImageUrl || null,
         is_active: isActive,
@@ -157,6 +161,15 @@ export function ServiceForm({
           <Label htmlFor="duration">Duration (min)</Label>
           <Input id="duration" type="number" min={5} max={1440} value={duration} onChange={(e) => setDuration(e.target.value)} placeholder="60" />
         </div>
+      </div>
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <Switch id="bookingMode" checked={bookingMode === "timed"} onCheckedChange={(checked) => setBookingMode(checked ? "timed" : "date_only")} />
+          <Label htmlFor="bookingMode" className="cursor-pointer">
+            {t("bookingModeTimed")}
+          </Label>
+        </div>
+        <p className="text-xs text-zinc-500">{t("bookingModeTimedHint")}</p>
       </div>
       <div className="space-y-2">
         <Label>Image</Label>

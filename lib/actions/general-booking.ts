@@ -27,7 +27,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { isValidPhoneNumber, normalizePhone } from "@/lib/order-phone";
 import { extractReservationSettings } from "@/lib/reservation-settings";
 import { resolveBookingHours } from "@/lib/website-content";
-import { validateReservationInterval } from "@/lib/reservation-slots";
+import { validateReservationInterval, validateReservationDateOnly } from "@/lib/reservation-slots";
 import { getOrgApproval } from "@/lib/server-approval";
 import { canTakeOrders } from "@/lib/business-approval";
 import { resolveWebsiteTimezone } from "@/lib/date-timezone";
@@ -221,21 +221,34 @@ export async function submitGeneralBookingRequestWithClient(
     // rejects every slot the form might have offered, matching the form.
     const hoursValue = resolveBookingHours((contentDoc as { hours?: unknown })?.hours);
 
-    // 8. Preferred time validation: opening hours + lead time + horizon
-    const timeZone = resolveWebsiteTimezone(website.metadata);
-    const durationMinutes = settings.default_stay_minutes ?? 60;
+    // Booking length: service duration_minutes when set and >= 15, else the
+    // business default stay (settings.default_stay_minutes, fallback 60).
+    const bookingMode = (validatedService?.booking_mode ?? "timed") as "timed" | "date_only";
+    const serviceDuration =
+      validatedService?.duration_minutes != null && validatedService.duration_minutes >= 15
+        ? validatedService.duration_minutes
+        : null;
+    const durationMinutes = serviceDuration ?? (settings.default_stay_minutes ?? 60);
 
-    const timeCheck = validateReservationInterval(
-      input.preferredStartsAt,
-      durationMinutes,
-      hoursValue,
-      settings,
-      timeZone
-    );
-    if (!timeCheck.valid) {
-      return { success: false, error: "invalid_time", message: timeCheck.message };
+    const timeZone = resolveWebsiteTimezone(website.metadata);
+
+    // date_only services carry no time grid: validate the date is today-or-
+    // later, inside the horizon, and on an open day by business hours. No
+    // slot-boundary / off_slot check. Timed or no service: current behavior.
+    let startsAtIso: string;
+    if (bookingMode === "date_only") {
+      const dateCheck = validateReservationDateOnly(input.preferredStartsAt, hoursValue, settings, timeZone);
+      if (!dateCheck.valid) {
+        return { success: false, error: "invalid_time", message: dateCheck.message };
+      }
+      startsAtIso = dateCheck.startsAt;
+    } else {
+      const timeCheck = validateReservationInterval(input.preferredStartsAt, durationMinutes, hoursValue, settings, timeZone);
+      if (!timeCheck.valid) {
+        return { success: false, error: "invalid_time", message: timeCheck.message };
+      }
+      startsAtIso = timeCheck.startsAt;
     }
-    const startsAtIso = timeCheck.startsAt;
 
     // 9. Alternative date validation (optional): within horizon, different from preferred
     let altStartsAtIso: string | null = null;
@@ -318,6 +331,8 @@ export async function submitGeneralBookingRequestWithClient(
       alt_starts_at: altStartsAtIso,
       terms_accepted_at: nowIso,
       marketing_opt_in: Boolean(input.marketingOptIn),
+      booking_mode: bookingMode,
+      duration_minutes: durationMinutes,
       ...(validatedService
         ? { service_id: validatedService.id, service_title: validatedService.title }
         : {}),

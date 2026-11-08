@@ -16,6 +16,17 @@
 - **Tests**: new `general-booking-hours-source-of-truth.test.cjs` (11 tests) registered in `test-files.json`; updated `general-booking.test.cjs` mock to provide `resolveBookingHours`. Removed the flawed attempt's test that asserted default hours.
 - **Verification**: `tsc --noEmit` unchanged at 16 pre-existing errors (`lib/scan-actions/run.ts` only); ESLint clean; 56/56 tests pass across hours-source-of-truth, messages-key-validity, general-booking, general-booking-slot-validation, bookings-actions, bookings-page. No changes to `lib/actions/reservations.ts` or migrations 215/216.
 
+## Run 2E — Optional price/duration display, per-service booking mode, booking length, hours link — 2026-11-07
+
+- **Price/duration optional, hidden when empty** on every customer-facing renderer: `BlockRenderer.tsx` services_embed list (:2092) and grid (:2116), `ServiceCard.tsx` (:57), `ServiceDetailPage.tsx` (:58). Null/undefined/0 → price omitted; duration omitted when empty. New `isPriceEmpty()` helper in `lib/money.ts`. Real $0.00 root cause: `db/migration_136_services_and_menus.sql:21` `price numeric(12,2) NOT NULL` no DEFAULT → unset price stored as 0 → `formatMoney(null)` → "$0.00" at `lib/money.ts:96`.
+- **Migration 222 (written, NOT applied)**: `services.booking_mode` text NOT NULL DEFAULT 'timed' CHECK in ('timed','date_only'). Forward + fail-closed rollback twin + SQL-identical Supabase mirror (forward only). Additive + idempotent (`ADD COLUMN IF NOT EXISTS`).
+- **`lib/actions/services.ts`**: create/update accept `booking_mode` with migration-absent graceful degrade (`isMissingTableError` fallback retry, same convention as migration 220 columns). `ServiceForm.tsx` switch "Customers choose a time" (on = timed), en/fr dot-free keys `bookingModeTimed` / `bookingModeTimedHint`.
+- **`/book` date_only flow**: `GeneralBookingForm.tsx` shows date picker (inside horizon, on open day by saved hours) + notes, NO time slots, submit enabled once a date chosen. Timed/no service: current behavior. Server rule (`lib/actions/general-booking.ts` + `lib/reservation-slots.ts` `validateReservationDateOnly`/`isDateOpen`): date today-or-later, inside horizon, open day; no slot-grid check for date_only. `booking_mode` + `duration_minutes` stored in `booking_details`.
+- **Booking length**: service `duration_minutes` if set and >= 15, else business default stay. Bookings page shows duration or "Time to be confirmed" for date_only (`BookingCard.tsx`, `bookings/page.tsx`).
+- **Hours link repointed**: `BookingsClient.tsx:66` → `/dashboard/org/${organizerId}/settings` (was `/website/builder`); `OperationalSettingsSection` only at `app/dashboard/org/[id]/settings/page.tsx:576`.
+- **Tests**: new date_only + duration cases in `general-booking.test.cjs`; new `timeToBeConfirmed`/`duration` assertions in `bookings-page.test.cjs`; `services-price-optional.test.cjs` updated to hide-empty. All registered in `test-files.json`.
+- **Verification**: `tsc --noEmit` unchanged at 16 pre-existing errors; ESLint 0 errors on changed files; all required tests pass; full `npm test` 3379/3384, same 5 pre-existing failures, zero new ones. No changes to `lib/actions/reservations.ts` or migrations 215/216.
+
 ## Run 2D-1 — General booking submit rejection diagnosis + slot validation lock-in — 2026-11-07
 
 - **Diagnosed**: reported `/site/micheal-clinic/book?service=<id>` rejection ("Please choose one of the available time slots" / `off_slot`, `lib/reservation-slots.ts:342`, via `lib/actions/general-booking.ts` `validateReservationInterval → validateReservationStartsAt`).
@@ -60,7 +71,7 @@
 
 ## Service catalogue categories (migration 220, applied by owner on staging and verified) — 2026-11-07
 
-- **Migration 220**: `db/migration_220_service_categories.sql` (forward, idempotent, additive-only), `db/migration_220_service_categories_rollback.sql` (fail-closed), byte-identical Supabase mirror. Applied by owner on staging and verified: RLS on, `includes` defaults to `'[]'`, category FK `ON DELETE SET NULL`, `UNIQUE(organizer_id, slug)` all confirmed present.
+- **Migration 220**: `db/migration_220_service_categories.sql` (forward, idempotent, additive-only), `db/migration_220_service_categories_rollback.sql` (fail-closed), SQL-identical Supabase mirror. Applied by owner on staging and verified: RLS on, `includes` defaults to `'[]'`, category FK `ON DELETE SET NULL`, `UNIQUE(organizer_id, slug)` all confirmed present.
 - New `public.service_categories` table (tenant-scoped, `UNIQUE(organizer_id, slug)`, RLS mirroring `public.services`); `public.services` extended additively with nullable `category_id`, `summary`, `includes` (jsonb), `hero_image_url` — no existing row or unselecting query is affected.
 - `lib/actions/services.ts` / `lib/actions/service-categories.ts`: new optional fields + full category CRUD, role-gated, gracefully degrading to the pre-220 column set when the migration isn't applied.
 - `ServiceForm.tsx` / `ServicesManager.tsx` updated with the new fields and category grouping; fixed a blank-form bug via explicit `key="new"` / `key={service.id}`.

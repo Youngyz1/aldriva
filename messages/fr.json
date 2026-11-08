@@ -1492,6 +1492,8 @@
     "phone": "Téléphone",
     "email": "E-mail",
     "notes": "Notes",
+    "duration": "Durée",
+    "timeToBeConfirmed": "Heure à confirmer",
     "reasonLabel": "Raison (facultatif, partagée avec le client)",
     "dismiss": "Fermer",
     "confirm": "Confirmer",
@@ -1502,7 +1504,9 @@
     "statusDeclined": "Refusé",
     "statusCompleted": "Terminé",
     "statusNoShow": "Absence",
-    "statusCancelled": "Annulé"
+    "statusCancelled": "Annulé",
+    "bookingModeTimed": "Le client choisit un horaire",
+    "bookingModeTimedHint": "Quand activé, le client choisit un créneau disponible parmi vos horaires d'ouverture. Quand désactivé, le client choisit une date seulement — aucun créneau n'est affiché."
   },
   "BusinessOfferings": {
     "title": "Que proposez-vous ?",

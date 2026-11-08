@@ -86,7 +86,7 @@ export default async function BookingsPage({
   const { data: rows, error: rowsError } = await admin
     .from("reservations")
     .select(
-      "id, reservation_number, customer_name, customer_phone, customer_email, customer_note, starts_at, status, created_at, booking_details"
+      "id, reservation_number, customer_name, customer_phone, customer_email, customer_note, starts_at, status, created_at, duration_minutes, booking_details"
     )
     .eq("organizer_id", organizerId)
     .eq("booking_type", "appointment")
@@ -105,6 +105,7 @@ export default async function BookingsPage({
         service_title?: unknown;
         service_type?: unknown;
         alt_starts_at?: unknown;
+        booking_mode?: unknown;
       };
       return {
         id: row.id as string,
@@ -116,11 +117,18 @@ export default async function BookingsPage({
         starts_at: row.starts_at as string,
         status: row.status as string,
         created_at: row.created_at as string,
+        duration_minutes:
+          typeof row.duration_minutes === "number"
+            ? row.duration_minutes
+            : row.duration_minutes != null
+              ? Number(row.duration_minutes)
+              : null,
         service_title:
           (typeof details.service_title === "string" && details.service_title) ||
           (typeof details.service_type === "string" && details.service_type) ||
           null,
         alt_starts_at: (typeof details.alt_starts_at === "string" && details.alt_starts_at) || null,
+        booking_mode: typeof details.booking_mode === "string" ? details.booking_mode : null,
       };
     });
   }

@@ -63,7 +63,7 @@ export function BookingsClient({
 
   const steps: ChecklistStep[] = [
     { key: "turnOn", done: enabled },
-    { key: "hours", done: hoursConfigured, href: `/dashboard/org/${organizerId}/website/builder` },
+    { key: "hours", done: hoursConfigured, href: `/dashboard/org/${organizerId}/settings` },
     { key: "services", done: hasActiveService, href: `/dashboard/org/${organizerId}/services` },
   ];
 

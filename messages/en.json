@@ -1492,6 +1492,8 @@
     "phone": "Phone",
     "email": "Email",
     "notes": "Notes",
+    "duration": "Duration",
+    "timeToBeConfirmed": "Time to be confirmed",
     "reasonLabel": "Reason (optional, shared with the customer)",
     "dismiss": "Dismiss",
     "confirm": "Confirm",
@@ -1502,7 +1504,9 @@
     "statusDeclined": "Declined",
     "statusCompleted": "Completed",
     "statusNoShow": "No-show",
-    "statusCancelled": "Cancelled"
+    "statusCancelled": "Cancelled",
+    "bookingModeTimed": "Customers choose a time",
+    "bookingModeTimedHint": "When on, customers pick an available time slot from your opening hours. When off, customers choose a date only — no time slots are shown."
   },
   "BusinessOfferings": {
     "title": "What do you offer?",

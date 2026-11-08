@@ -17,6 +17,8 @@ export interface DashboardBookingRow {
   created_at: string;
   service_title: string | null;
   alt_starts_at: string | null;
+  duration_minutes: number | null;
+  booking_mode: string | null;
 }
 
 interface BookingCardProps {
@@ -100,10 +102,25 @@ export function BookingCard({ booking, organizerId, canManage, siteTimezone, onC
           <dt className="text-xs font-semibold uppercase tracking-wide text-zinc-400">{t("service")}</dt>
           <dd className="text-zinc-800">{booking.service_title || "—"}</dd>
         </div>
-        <div>
-          <dt className="text-xs font-semibold uppercase tracking-wide text-zinc-400">{t("requestedTime")}</dt>
-          <dd className="text-zinc-800">{when}</dd>
-        </div>
+        {booking.booking_mode === "date_only" ? (
+          <div>
+            <dt className="text-xs font-semibold uppercase tracking-wide text-zinc-400">{t("requestedTime")}</dt>
+            <dd className="text-zinc-800">{t("timeToBeConfirmed")}</dd>
+          </div>
+        ) : (
+          <>
+            <div>
+              <dt className="text-xs font-semibold uppercase tracking-wide text-zinc-400">{t("requestedTime")}</dt>
+              <dd className="text-zinc-800">{when}</dd>
+            </div>
+            {booking.duration_minutes != null ? (
+              <div>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-zinc-400">{t("duration")}</dt>
+                <dd className="text-zinc-800">{booking.duration_minutes} min</dd>
+              </div>
+            ) : null}
+          </>
+        )}
         <div>
           <dt className="text-xs font-semibold uppercase tracking-wide text-zinc-400">{t("phone")}</dt>
           <dd className="text-zinc-800">

@@ -67,6 +67,11 @@ function validatePosition(v: unknown): string | null {
   if (!Number.isInteger(n) || n < POSITION_MIN || n > POSITION_MAX) return `Position must be ${POSITION_MIN}–${POSITION_MAX}`;
   return null;
 }
+function validateBookingMode(v: unknown): string | null {
+  if (v === undefined || v === null) return null;
+  if (v !== "timed" && v !== "date_only") return 'Booking mode must be "timed" or "date_only"';
+  return null;
+}
 
 /**
  * category_id is the one new optional field that is NOT a "clamp, never
@@ -146,7 +151,7 @@ export async function getServiceById(serviceId: string, organizerId: string) {
   return { success: true, data: { service: data, tiers: tiers || [] } };
 }
 
-export async function createService(organizerId: string, input: { title: string; slug?: string; description?: string; duration_minutes?: number | null; price?: number | null; image_url?: string | null; position?: number; is_active?: boolean; category_id?: string | null; summary?: string | null; includes?: unknown; hero_image_url?: string | null }) {
+export async function createService(organizerId: string, input: { title: string; slug?: string; description?: string; duration_minutes?: number | null; price?: number | null; image_url?: string | null; position?: number; is_active?: boolean; category_id?: string | null; summary?: string | null; includes?: unknown; hero_image_url?: string | null; booking_mode?: "timed" | "date_only" | null }) {
   try {
     await assertTenant(organizerId, ["owner", "admin", "manager", "editor"]);
   } catch {
@@ -166,6 +171,8 @@ export async function createService(organizerId: string, input: { title: string;
   if (posErr) return { success: false, error: posErr };
   const heroErr = validateImageUrl(input.hero_image_url);
   if (heroErr) return { success: false, error: heroErr };
+  const modeErr = validateBookingMode(input.booking_mode);
+  if (modeErr) return { success: false, error: modeErr };
 
   const admin = createSupabaseAdmin();
 
@@ -197,6 +204,10 @@ export async function createService(organizerId: string, input: { title: string;
     const maxPos = maxRow?.position ?? -1;
     position = Math.min(maxPos + 1, POSITION_MAX);
   }
+  // booking_mode belongs to migration 222; it is spread into the primary
+  // insert only so the fallback retry below (pre-222 columns) never crashes
+  // when the column is absent.
+  const modePayload = { booking_mode: input.booking_mode ?? "timed" };
 
   let data: any = null;
   let lastError: any = null;
@@ -222,6 +233,7 @@ export async function createService(organizerId: string, input: { title: string;
     };
     let { data: inserted, error } = await admin.from("services").insert({
       ...basePayload,
+      ...modePayload,
       category_id: categoryId,
       summary,
       includes,
@@ -229,8 +241,8 @@ export async function createService(organizerId: string, input: { title: string;
     }).select("*").single();
 
     if (error && isMissingTableError(error)) {
-      // migration 220 not applied yet: fall back to the pre-category columns
-      // so core service CRUD keeps working unchanged.
+      // migration 222 not applied yet: booking_mode column absent; fall back to
+      // the pre-222 column set so core service CRUD keeps working unchanged.
       ({ data: inserted, error } = await admin.from("services").insert(basePayload).select("*").single());
     }
 
@@ -255,7 +267,7 @@ export async function createService(organizerId: string, input: { title: string;
   return { success: true, data };
 }
 
-export async function updateService(serviceId: string, organizerId: string, input: { title?: string; slug?: string; description?: string | null; duration_minutes?: number | null; price?: number | null; image_url?: string | null; position?: number; is_active?: boolean; category_id?: string | null; summary?: string | null; includes?: unknown; hero_image_url?: string | null }) {
+export async function updateService(serviceId: string, organizerId: string, input: { title?: string; slug?: string; description?: string | null; duration_minutes?: number | null; price?: number | null; image_url?: string | null; position?: number; is_active?: boolean; category_id?: string | null; summary?: string | null; includes?: unknown; hero_image_url?: string | null; booking_mode?: "timed" | "date_only" | null }) {
   try {
     await assertTenant(organizerId, ["owner", "admin", "manager", "editor"]);
   } catch {
@@ -317,6 +329,11 @@ export async function updateService(serviceId: string, organizerId: string, inpu
     const e = validateImageUrl(input.hero_image_url);
     if (e) return { success: false, error: e };
     newFieldUpdates.hero_image_url = input.hero_image_url ? safeImageSrc(input.hero_image_url) || null : null;
+  }
+  if (input.booking_mode !== undefined) {
+    const e = validateBookingMode(input.booking_mode);
+    if (e) return { success: false, error: e };
+    newFieldUpdates.booking_mode = input.booking_mode ?? "timed";
   }
 
   const effectiveCategoryId = "category_id" in newFieldUpdates ? (newFieldUpdates.category_id as string | null) : (existing.category_id ?? null);

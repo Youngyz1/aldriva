@@ -53,7 +53,7 @@ import {
   isBlockVisible,
 } from "@/lib/website-blocks";
 import { getBackgroundStyle, getContainerClass, getHiddenOnMobileClass, getSpacingClass } from "@/lib/section-helpers";
-import { formatMoney as formatCurrency } from "@/lib/money";
+import { formatMoney as formatCurrency, isPriceEmpty } from "@/lib/money";
 import type { Locale } from "@/i18n/routing";
 import { normalizeCurrencyCode } from "@/lib/website-blocks";
 import { isOvernightWebsiteInterval } from "@/lib/website-hours";
@@ -69,6 +69,7 @@ import { ReservationRequestForm, type StorefrontReservationConfig, type Reservat
 import { GeneralBookingForm, type StorefrontGeneralBookingConfig, type GeneralBookingFormLabels } from "../reservations/GeneralBookingForm";
 import { hasBrowseableItems, type BrowseGroup } from "@/lib/storefront-browse";
 import { getStoreProductStockState } from "@/lib/store-product-detail";
+import type { ValidatedPublicService } from "@/lib/services-public-data";
 import {
   resolveEventsEmbed,
   resolveProductsEmbed,
@@ -2086,10 +2087,12 @@ async function ServicesEmbedBlockRenderer({
                   <div>
                     <div className="flex items-center gap-[var(--ps-space-2)]"><h3 className="text-base font-bold text-[var(--ps-text)]">{svc.title}</h3>{svc.isDraft && <DraftBadge />}</div>
                     {svc.description && <p className="mt-[var(--ps-space-1)] text-xs text-[var(--ps-muted)] line-clamp-1">{svc.description}</p>}
-                    {svc.duration_minutes && <p className="text-xs text-[var(--ps-muted)]">{svc.duration_minutes} min</p>}
+                    {svc.duration_minutes != null && svc.duration_minutes > 0 && <p className="text-xs text-[var(--ps-muted)]">{svc.duration_minutes} min</p>}
                   </div>
                 </div>
-                <div className="text-sm font-semibold text-[var(--ps-text)]">{svc.price === null ? "Price on request" : formatCurrency(svc.price, displayCurrency, locale)}</div>
+                {!isPriceEmpty(svc.price) && (
+                  <div className="text-sm font-semibold text-[var(--ps-text)]">{formatCurrency(svc.price, displayCurrency, locale)}</div>
+                )}
               </div>
             );
           })}
@@ -2113,8 +2116,10 @@ async function ServicesEmbedBlockRenderer({
                   <h3 className="text-base font-bold text-[var(--ps-text)]">{svc.title}</h3>
                   {svc.description && <p className="mt-[var(--ps-space-1)] text-xs text-[var(--ps-muted)] line-clamp-2">{svc.description}</p>}
                   <div className="mt-[var(--ps-space-3)] flex items-center justify-between">
-                    <span className="text-sm font-bold">{svc.price === null ? "Price on request" : formatCurrency(svc.price, displayCurrency, locale)}</span>
-                    {svc.duration_minutes && <span className="text-xs text-[var(--ps-muted)]">{svc.duration_minutes} min</span>}
+                    {!isPriceEmpty(svc.price) && (
+                      <span className="text-sm font-bold">{formatCurrency(svc.price, displayCurrency, locale)}</span>
+                    )}
+                    {svc.duration_minutes != null && svc.duration_minutes > 0 && <span className="text-xs text-[var(--ps-muted)]">{svc.duration_minutes} min</span>}
                   </div>
                 </div>
               </div>
@@ -2670,7 +2675,7 @@ async function GeneralBookingFormBlockRenderer({
   coverImageUrl,
 }: {
   reservationConfig?: StorefrontGeneralBookingConfig;
-  preselectedService?: { id: string; title: string } | null;
+  preselectedService?: ValidatedPublicService | null;
   siteSlug?: string;
   businessName?: string;
   coverImageUrl?: string | null;
@@ -2970,7 +2975,7 @@ export async function BlockRenderer({
   orderConfig?: StorefrontOrderConfig;
   reservationConfig?: StorefrontReservationConfig;
   /** Validated ?service=<id> for the general booking form only. */
-  preselectedService?: { id: string; title: string } | null;
+  preselectedService?: ValidatedPublicService | null;
   siteSlug?: string;
   hasPublishedMenuPage?: boolean;
   hasMenuEmbedOnPage?: boolean;
