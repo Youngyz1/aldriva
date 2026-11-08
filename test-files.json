@@ -266,5 +266,6 @@
   "lib/dashboard/__tests__/module-registry.test.cjs",
   "lib/dashboard/__tests__/date-range.test.cjs",
   "lib/dashboard/__tests__/bottom-bar.test.cjs",
-  "lib/dashboard/__tests__/phase-b-overview.test.cjs"
+  "lib/dashboard/__tests__/phase-b-overview.test.cjs",
+  "lib/dashboard/__tests__/account-blocks-registry.test.cjs"
 ]
