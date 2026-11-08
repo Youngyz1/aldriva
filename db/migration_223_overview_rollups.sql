@@ -174,7 +174,7 @@ BEGIN
   WHERE f.organizer_id = p_organizer_id
     AND d.created_at >= v_from
     AND d.created_at <= v_to
-    AND d.status = 'succeeded';
+    AND d.status IN ('completed', 'succeeded');
 
   RETURN COALESCE(v_result, '{}'::jsonb);
 END;
