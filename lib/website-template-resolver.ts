@@ -1384,6 +1384,7 @@ export function resolveTemplateManifest(
     availablePages: options.availablePageSlugs,
     catalogAdapter,
     ...(template.id === "store" ? { catalogPageSlug: "shop", catalogActionLabelKey: "shopNow" } : {}),
+    ...(template.id === "cleaning-fresh" ? { bookingPageSlug: "book" } : {}),
   });
   // Store-only owner hero-button label: template_extras.storeHeroCta becomes
   // the action label itself, so fixed-fallback precedence (line ~1190) honors

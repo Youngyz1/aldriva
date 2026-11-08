@@ -63,6 +63,7 @@ export default async function ReservationsPage({
       "id, reservation_number, customer_name, customer_phone, customer_email, party_size, starts_at, duration_minutes, ends_at, status, payment_status, deposit_amount, deposit_currency, customer_note, owner_note, internal_note, decline_reason, status_history, created_at"
     )
     .eq("organizer_id", organizerId)
+    .eq("booking_type", "table")
     .order("created_at", { ascending: false })
     .limit(200);
 

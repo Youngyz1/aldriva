@@ -76,6 +76,7 @@ export default async function OrgDashboardLayout({
     { data: businessRows },
     { count: menuSectionCount },
     { count: serviceCount },
+    { count: activeServiceCount },
     { count: reservationCount },
   ] = await Promise.all([
     supabase.from("events").select("id, deleted_at").eq("organizer_id", id).is("deleted_at", null).limit(1),
@@ -87,9 +88,13 @@ export default async function OrgDashboardLayout({
     supabase.from("businesses").select("id, industry, category, business_type, offerings, status").eq("organizer_id", id),
     supabase.from("menu_sections").select("id", { count: "exact", head: true }).eq("organizer_id", id),
     supabase.from("services").select("id", { count: "exact", head: true }).eq("organizer_id", id),
+    supabase.from("services").select("id", { count: "exact", head: true }).eq("organizer_id", id).eq("is_active", true),
     // Missing migration 176 => error => null count => hidden unless gated
-    // otherwise; never crashes the layout.
-    supabase.from("reservations").select("id", { count: "exact", head: true }).eq("organizer_id", id),
+    // otherwise; never crashes the layout. Restaurant table reservations only
+    // (booking_type='table') — appointment-type general bookings have their
+    // own "Bookings" nav signal and never resurrect Reservations for a
+    // service-only business.
+    supabase.from("reservations").select("id", { count: "exact", head: true }).eq("organizer_id", id).eq("booking_type", "table"),
   ]);
   const allBusinessRows = Array.isArray(businessRows) ? businessRows : [];
   const organizerTypes = classifyOrganizerDashboardTypes({
@@ -101,6 +106,7 @@ export default async function OrgDashboardLayout({
   const hasProducts = (productCount ?? 0) > 0;
   const hasMenuRows = (menuSectionCount ?? 0) > 0;
   const hasServiceRows = (serviceCount ?? 0) > 0;
+  const hasActiveServiceRows = (activeServiceCount ?? 0) > 0;
   const hasReservationRows = (reservationCount ?? 0) > 0;
 
   // Capability-driven business nav: union across eligible linked businesses.
@@ -129,6 +135,7 @@ export default async function OrgDashboardLayout({
     hasProducts,
     hasMenuRows,
     hasServiceRows,
+    hasActiveServiceRows,
     hasReservationRows,
     capabilities,
     offerings,
@@ -183,7 +190,7 @@ export default async function OrgDashboardLayout({
 
   return (
     <div className="flex min-h-screen bg-zinc-100">
-      <OrgDashboardSidebar org={org} organizerTypes={organizerTypes} hasProducts={hasProducts} hasMenuRows={hasMenuRows} hasServiceRows={hasServiceRows} hasReservationRows={hasReservationRows} capabilities={capabilities} offerings={offerings} />
+      <OrgDashboardSidebar org={org} organizerTypes={organizerTypes} hasProducts={hasProducts} hasMenuRows={hasMenuRows} hasServiceRows={hasServiceRows} hasActiveServiceRows={hasActiveServiceRows} hasReservationRows={hasReservationRows} capabilities={capabilities} offerings={offerings} />
 
       {/* Main content area */}
       <main className="min-w-0 flex-1">

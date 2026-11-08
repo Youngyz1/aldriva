@@ -53,7 +53,7 @@ import {
   isBlockVisible,
 } from "@/lib/website-blocks";
 import { getBackgroundStyle, getContainerClass, getHiddenOnMobileClass, getSpacingClass } from "@/lib/section-helpers";
-import { formatMoney as formatCurrency } from "@/lib/money";
+import { formatMoney as formatCurrency, isPriceEmpty } from "@/lib/money";
 import type { Locale } from "@/i18n/routing";
 import { normalizeCurrencyCode } from "@/lib/website-blocks";
 import { isOvernightWebsiteInterval } from "@/lib/website-hours";
@@ -69,6 +69,7 @@ import { ReservationRequestForm, type StorefrontReservationConfig, type Reservat
 import { GeneralBookingForm, type StorefrontGeneralBookingConfig, type GeneralBookingFormLabels } from "../reservations/GeneralBookingForm";
 import { hasBrowseableItems, type BrowseGroup } from "@/lib/storefront-browse";
 import { getStoreProductStockState } from "@/lib/store-product-detail";
+import type { ValidatedPublicService } from "@/lib/services-public-data";
 import {
   resolveEventsEmbed,
   resolveProductsEmbed,
@@ -2086,10 +2087,12 @@ async function ServicesEmbedBlockRenderer({
                   <div>
                     <div className="flex items-center gap-[var(--ps-space-2)]"><h3 className="text-base font-bold text-[var(--ps-text)]">{svc.title}</h3>{svc.isDraft && <DraftBadge />}</div>
                     {svc.description && <p className="mt-[var(--ps-space-1)] text-xs text-[var(--ps-muted)] line-clamp-1">{svc.description}</p>}
-                    {svc.duration_minutes && <p className="text-xs text-[var(--ps-muted)]">{svc.duration_minutes} min</p>}
+                    {svc.duration_minutes != null && svc.duration_minutes > 0 && <p className="text-xs text-[var(--ps-muted)]">{svc.duration_minutes} min</p>}
                   </div>
                 </div>
-                <div className="text-sm font-semibold text-[var(--ps-text)]">{svc.price === null ? "Price on request" : formatCurrency(svc.price, displayCurrency, locale)}</div>
+                {!isPriceEmpty(svc.price) && (
+                  <div className="text-sm font-semibold text-[var(--ps-text)]">{formatCurrency(svc.price, displayCurrency, locale)}</div>
+                )}
               </div>
             );
           })}
@@ -2113,8 +2116,10 @@ async function ServicesEmbedBlockRenderer({
                   <h3 className="text-base font-bold text-[var(--ps-text)]">{svc.title}</h3>
                   {svc.description && <p className="mt-[var(--ps-space-1)] text-xs text-[var(--ps-muted)] line-clamp-2">{svc.description}</p>}
                   <div className="mt-[var(--ps-space-3)] flex items-center justify-between">
-                    <span className="text-sm font-bold">{svc.price === null ? "Price on request" : formatCurrency(svc.price, displayCurrency, locale)}</span>
-                    {svc.duration_minutes && <span className="text-xs text-[var(--ps-muted)]">{svc.duration_minutes} min</span>}
+                    {!isPriceEmpty(svc.price) && (
+                      <span className="text-sm font-bold">{formatCurrency(svc.price, displayCurrency, locale)}</span>
+                    )}
+                    {svc.duration_minutes != null && svc.duration_minutes > 0 && <span className="text-xs text-[var(--ps-muted)]">{svc.duration_minutes} min</span>}
                   </div>
                 </div>
               </div>
@@ -2664,11 +2669,13 @@ async function ReservationFormBlockRenderer({
 
 async function GeneralBookingFormBlockRenderer({
   reservationConfig,
+  preselectedService,
   siteSlug,
   businessName,
   coverImageUrl,
 }: {
   reservationConfig?: StorefrontGeneralBookingConfig;
+  preselectedService?: ValidatedPublicService | null;
   siteSlug?: string;
   businessName?: string;
   coverImageUrl?: string | null;
@@ -2694,8 +2701,9 @@ async function GeneralBookingFormBlockRenderer({
     alternativeDate: t("alternativeDate"),
     termsCheckbox: t("termsCheckbox"),
     marketingCheckbox: t("marketingCheckbox"),
-    requestTable: t("requestTable"),
-    requestingTable: t("requestingTable"),
+    submitLabel: t("generalBookingSubmitLabel"),
+    submittingLabel: t("generalBookingSubmittingLabel"),
+    selectedService: t("generalBookingSelectedService"),
     requestReceived: t("requestReceived"),
     requestReceivedSubtext: t("requestReceivedSubtext"),
     requestReference: t("requestReference"),
@@ -2716,6 +2724,8 @@ async function GeneralBookingFormBlockRenderer({
     guestInformation: t("reservationSectionGuest"),
     bookingDetails: t("generalBookingSectionDetails"),
     guestNotes: t("reservationSectionNotes"),
+    hoursNotSetLabel: (t as (key: string, values?: Record<string, string | number>) => string)("hoursNotSetYet"),
+    noTimesAvailableLabel: (t as (key: string, values?: Record<string, string | number>) => string)("noTimesAvailable", { days: reservationConfig.settings.max_days_ahead }),
   };
   return (
     <section className="w-full">
@@ -2725,6 +2735,7 @@ async function GeneralBookingFormBlockRenderer({
         siteSlug={siteSlug ?? reservationConfig.slug}
         businessName={businessName}
         coverImageUrl={coverImageUrl}
+        preselectedService={preselectedService}
       />
     </section>
   );
@@ -2941,6 +2952,7 @@ export async function BlockRenderer({
   currencyLocale,
   orderConfig,
   reservationConfig,
+  preselectedService,
   siteSlug,
   hasPublishedMenuPage,
   hasMenuEmbedOnPage,
@@ -2962,6 +2974,8 @@ export async function BlockRenderer({
   currencyLocale?: Locale;
   orderConfig?: StorefrontOrderConfig;
   reservationConfig?: StorefrontReservationConfig;
+  /** Validated ?service=<id> for the general booking form only. */
+  preselectedService?: ValidatedPublicService | null;
   siteSlug?: string;
   hasPublishedMenuPage?: boolean;
   hasMenuEmbedOnPage?: boolean;
@@ -3118,6 +3132,7 @@ export async function BlockRenderer({
       content = (
         <GeneralBookingFormBlockRenderer
           reservationConfig={reservationConfig}
+          preselectedService={preselectedService}
           siteSlug={siteSlug}
           businessName={businessName}
           coverImageUrl={coverImageUrl}

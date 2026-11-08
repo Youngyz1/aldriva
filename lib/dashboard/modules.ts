@@ -19,7 +19,7 @@ export type OrgNavVisibility =
   | { kind: "always" }
   | { kind: "count"; flag: "products" }
   | { kind: "organizer-type"; flag: "events" | "fundraisers" | "business" | "any" }
-  | { kind: "capability"; capabilities: Capability[]; existence: "menuRows" | "serviceRows" | "reservationRows" };
+  | { kind: "capability"; capabilities: Capability[]; existence: "menuRows" | "serviceRows" | "reservationRows" | "activeServiceRows" };
 
 export interface ModuleNavConfig {
   hrefSuffix: string;
@@ -268,16 +268,19 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     period: "range",
     nav: {
       hrefSuffix: "bookings",
-      icon: "CalendarDays",
+      icon: "CalendarClock",
       group: "primary",
       label: "Bookings",
-      visibility: { kind: "capability", capabilities: ["BOOKINGS", "APPOINTMENTS"], existence: "serviceRows" },
+      // Visible on capability OR at least one active service, regardless of
+      // whether the owner has switched booking acceptance on - the page itself
+      // carries the on/off state and its own setup checklist.
+      visibility: { kind: "capability", capabilities: ["BOOKINGS", "APPOINTMENTS"], existence: "activeServiceRows" },
     },
     i18n: { title: "Organizer.bookings", empty: "Bookings.empty", error: "Bookings.error" },
     href: (ctx) => `/dashboard/org/${ctx.organizerId}/bookings`,
     load: stubLoad,
     emptyWhen: defaultEmptyWhen,
-    routeExists: false,
+    routeExists: true,
   },
   {
     id: "reviews",

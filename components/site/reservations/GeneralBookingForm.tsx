@@ -38,6 +38,8 @@ export interface StorefrontGeneralBookingConfig {
   settings: ReservationSettings;
   timeZone: string;
   hours: unknown;
+  phone?: string | null;
+  email?: string | null;
 }
 
 export interface GeneralBookingFormLabels {
@@ -53,8 +55,9 @@ export interface GeneralBookingFormLabels {
   alternativeDate: string;
   termsCheckbox: string;
   marketingCheckbox: string;
-  requestTable: string;
-  requestingTable: string;
+  submitLabel: string;
+  submittingLabel: string;
+  selectedService: string;
   requestReceived: string;
   requestReceivedSubtext: string;
   requestReference: string;
@@ -75,6 +78,8 @@ export interface GeneralBookingFormLabels {
   guestInformation: string;
   bookingDetails: string;
   guestNotes: string;
+  noTimesAvailableLabel: string;
+  hoursNotSetLabel: string;
 }
 
 export interface GeneralBookingFormProps {
@@ -83,6 +88,8 @@ export interface GeneralBookingFormProps {
   siteSlug: string;
   businessName?: string;
   coverImageUrl?: string | null;
+  /** Validated ?service=<id>: pre-fills service type as a changeable selection. */
+  preselectedService?: { id: string; title: string; duration_minutes: number | null; booking_mode: "timed" | "date_only" | null } | null;
 }
 
 function addDaysYmd(ymd: string, days: number): string {
@@ -91,12 +98,14 @@ function addDaysYmd(ymd: string, days: number): string {
   return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
 }
 
-export function GeneralBookingForm({ config, labels, siteSlug, businessName, coverImageUrl }: GeneralBookingFormProps) {
+export function GeneralBookingForm({ config, labels, siteSlug, businessName, coverImageUrl, preselectedService }: GeneralBookingFormProps) {
   const { settings, timeZone, hours } = config;
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
-  const [serviceType, setServiceType] = useState("");
+  const [serviceType, setServiceType] = useState(preselectedService?.title ?? "");
+  const [serviceId, setServiceId] = useState<string | null>(preselectedService?.id ?? null);
+  const [bookingMode] = useState<"timed" | "date_only">(preselectedService?.booking_mode ?? "timed");
   const [specialRequest, setSpecialRequest] = useState("");
   const [altStartsAt, setAltStartsAt] = useState<string | null>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -107,7 +116,7 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
   );
 
   const todayYmd = useMemo(() => ymdInTimeZone(new Date(), timeZone), [timeZone]);
-  const [dateYmd, setDateYmd] = useState<string>(todayYmd);
+  const isDateOnly = bookingMode === "date_only";
   const [slot, setSlot] = useState<string | null>(null);
 
   const minYmd = todayYmd;
@@ -131,10 +140,17 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
     return out;
   }, [todayYmd, hours, settings, timeZone]);
 
+  // Default date: timed mode starts at the first date in horizon with a slot;
+  // date_only mode starts today (server validates the date is open/in horizon).
+  const firstAvailableYmd = quickDates.length > 0 ? quickDates[0].ymd : null;
+  const defaultDateYmd = isDateOnly ? todayYmd : (firstAvailableYmd ?? todayYmd);
+  const [dateYmd, setDateYmd] = useState<string>(defaultDateYmd);
+
   const daySlots = useMemo(() => {
+    if (isDateOnly) return [];
     const requestNow = new Date();
     return getReservationSlotsForDate(dateYmd, hours, settings, timeZone, requestNow);
-  }, [dateYmd, hours, settings, timeZone]);
+  }, [dateYmd, hours, settings, timeZone, isDateOnly]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -181,7 +197,7 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
       setFieldErrors((p) => ({ ...p, service: labels.errorService }));
       invalid = true;
     }
-    if (!slot) {
+    if (!isDateOnly && !slot) {
       setFieldErrors((p) => ({ ...p, time: labels.errorTime }));
       invalid = true;
     }
@@ -191,7 +207,9 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
     }
     if (invalid) return;
 
-    const slotUtc = zonedTimeToUtc(dateYmd, slot!, timeZone);
+    const slotUtc = isDateOnly
+      ? zonedTimeToUtc(dateYmd, "12:00", timeZone)
+      : zonedTimeToUtc(dateYmd, slot!, timeZone);
     if (slotUtc === null) {
       setErrorMessage(labels.checkDetails);
       return;
@@ -205,6 +223,7 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
         customerPhone: phone.trim(),
         customerEmail: email.trim() || null,
         serviceType,
+        serviceId,
         preferredStartsAt: new Date(slotUtc).toISOString(),
         altStartsAt: altStartsAt ? new Date(altStartsAt).toISOString() : null,
         specialRequest: specialRequest.trim() || null,
@@ -302,7 +321,23 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
           title={labels.title}
           coverImageUrl={coverImageUrl ?? null}
         />
-        <form onSubmit={handleSubmit} className="rsv-card space-y-[var(--ps-space-6)]">
+        {hours === null ? (
+          // Product rule: hours come only from what the owner saved. Never invent
+          // times — a business with no saved hours has no bookable times.
+          <section className="rounded-xl border border-dashed border-[var(--ps-border)] p-[var(--ps-space-8)] text-center text-sm text-[var(--ps-muted)]">
+            {labels.hoursNotSetLabel}
+            {(config.phone || config.email) && (
+              <p className="mt-[var(--ps-space-2)] text-xs text-[var(--ps-muted)]">
+                Contact:{config.phone ? ` ${config.phone}` : ""}{config.phone && config.email ? " ·" : ""}{config.email ? ` ${config.email}` : ""}
+              </p>
+            )}
+          </section>
+        ) : (!isDateOnly && !firstAvailableYmd) ? (
+          <section className="rounded-xl border border-dashed border-[var(--ps-border)] p-[var(--ps-space-8)] text-center text-sm text-[var(--ps-muted)]">
+            {labels.noTimesAvailableLabel.replace("{days}", String(settings.max_days_ahead))}
+          </section>
+        ) : (
+          <form onSubmit={handleSubmit} className="rsv-card space-y-[var(--ps-space-6)]">
           <ReservationSection heading={labels.guestInformation}>
             <div className="rsv-grid">
               <ReservationField id="general-booking-name" label={labels.fullName} required error={fieldErrors.name}>
@@ -347,37 +382,63 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
 
           <ReservationSection heading={labels.bookingDetails}>
             <ReservationField id="general-booking-service" label={labels.serviceType} required error={fieldErrors.service}>
+              {serviceId ? (
+                <p className="text-xs font-semibold text-[var(--ps-muted)] uppercase tracking-wider">
+                  {labels.selectedService}
+                </p>
+              ) : null}
               <input
                 id="general-booking-service"
                 type="text"
                 required
                 maxLength={100}
                 value={serviceType}
-                onChange={(e) => setServiceType(e.target.value.trim())}
+                onChange={(e) => {
+                  const value = e.target.value.trim();
+                  setServiceType(value);
+                  if (serviceId && value !== preselectedService?.title) setServiceId(null);
+                }}
                 aria-describedby={fieldErrors.service ? "general-booking-service-error" : undefined}
                 className={`w-full min-h-[44px] rounded-xl border border-[var(--ps-border)] px-[var(--ps-space-3)] text-base bg-[var(--ps-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ps-accent-hover)] focus-visible:ring-offset-2 ${fieldErrors.service ? "border-[var(--ps-error)]" : ""} disabled:cursor-not-allowed disabled:opacity-50`}
                 aria-invalid={fieldErrors.service ? "true" : undefined}
               />
             </ReservationField>
 
-            <SlotPicker
-              dateYmd={dateYmd}
-              min={minYmd}
-              max={maxYmd}
-              onDateChange={(ymd: string) => {
-                setDateYmd(ymd);
-                setSlot(null);
-              }}
-              quickDates={quickDates}
-              slots={daySlots}
-              selectedSlot={slot}
-              onSlotChange={setSlot}
-              labels={{
-                chooseDate: labels.chooseDate,
-                chooseTime: labels.chooseTime,
-                closedThatDay: labels.closedThatDay,
-              }}
-            />
+            {isDateOnly ? (
+              <ReservationField id="general-booking-date" label={labels.chooseDate} required error={fieldErrors.date}>
+                <input
+                  id="general-booking-date"
+                  type="date"
+                  required
+                  min={minYmd}
+                  max={maxYmd}
+                  value={dateYmd}
+                  onChange={(e) => setDateYmd(e.target.value)}
+                  aria-describedby={fieldErrors.date ? "general-booking-date-error" : undefined}
+                  className={`w-full min-h-[44px] rounded-xl border border-[var(--ps-border)] px-[var(--ps-space-3)] text-base bg-[var(--ps-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ps-accent-hover)] focus-visible:ring-offset-2 ${fieldErrors.date ? "border-[var(--ps-error)]" : ""} disabled:cursor-not-allowed disabled:opacity-50`}
+                  aria-invalid={fieldErrors.date ? "true" : undefined}
+                />
+              </ReservationField>
+            ) : (
+              <SlotPicker
+                dateYmd={dateYmd}
+                min={minYmd}
+                max={maxYmd}
+                onDateChange={(ymd: string) => {
+                  setDateYmd(ymd);
+                  setSlot(null);
+                }}
+                quickDates={quickDates}
+                slots={daySlots}
+                selectedSlot={slot}
+                onSlotChange={setSlot}
+                labels={{
+                  chooseDate: labels.chooseDate,
+                  chooseTime: labels.chooseTime,
+                  closedThatDay: labels.closedThatDay,
+                }}
+              />
+            )}
 
             <ReservationField id="general-booking-alt-date" label={labels.alternativeDate}>
               <input
@@ -442,12 +503,13 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
 
           <button
             type="submit"
-            disabled={isSubmitting || daySlots.length === 0}
+            disabled={isSubmitting || (!isDateOnly && daySlots.length === 0)}
             className="ps-button ps-button-primary w-full text-center text-sm font-bold shadow-xs disabled:opacity-40 transition"
           >
-            {isSubmitting ? labels.requestingTable : labels.requestTable}
+            {isSubmitting ? labels.submittingLabel : labels.submitLabel}
           </button>
-        </form>
+          </form>
+        )}
       </div>
     </div>
   );

@@ -26,6 +26,27 @@ function isMissingTableError(err: unknown): boolean {
   return typeof message === "string" && (message.includes("does not exist") || message.includes("schema cache"));
 }
 
+/**
+ * Phase 3 virtual-route collision guard: a category page is reachable at
+ * /services/<slug>, the same path shape as an uncategorized service, so the
+ * two must never share a slug for one organizer.
+ */
+async function findUncategorizedServiceWithSlug(
+  admin: ReturnType<typeof createSupabaseAdmin>,
+  organizerId: string,
+  slug: string
+): Promise<boolean> {
+  const { data, error } = await admin
+    .from("services")
+    .select("id")
+    .eq("organizer_id", organizerId)
+    .eq("slug", slug)
+    .is("category_id", null)
+    .maybeSingle();
+  if (error) return false; // migration 220 not applied, or other error: no collision possible
+  return Boolean(data);
+}
+
 async function assertTenant(organizerId: string, roles: ("owner" | "admin" | "manager" | "editor")[]) {
   const supabase = await createSupabaseServer();
   const { data: { user } } = await supabase.auth.getUser();
@@ -122,6 +143,10 @@ export async function createServiceCategory(
   const base = normalizeSlugCandidate(input.slug || title, "category", CATEGORY_SLUG_MAX);
   const sanitizedImage = input.image_url ? safeImageSrc(input.image_url) || null : null;
 
+  if (await findUncategorizedServiceWithSlug(admin, organizerId, base)) {
+    return { success: false, error: "Slug is already used by a service. Choose a different slug." };
+  }
+
   let position = input.position;
   if (position === undefined || position === null) {
     const { data: maxRow, error: maxErr } = await admin
@@ -211,6 +236,14 @@ export async function updateServiceCategory(
     updates.position = Number(input.position);
   }
   if (input.is_active !== undefined) updates.is_active = Boolean(input.is_active);
+
+  const effectiveSlug = (updates.slug as string | undefined) ?? existing.slug;
+  if (
+    effectiveSlug !== existing.slug &&
+    (await findUncategorizedServiceWithSlug(admin, organizerId, effectiveSlug))
+  ) {
+    return { success: false, error: "Slug is already used by a service. Choose a different slug." };
+  }
 
   const { data, error } = await admin
     .from("service_categories")

@@ -26,11 +26,14 @@ import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { isValidPhoneNumber, normalizePhone } from "@/lib/order-phone";
 import { extractReservationSettings } from "@/lib/reservation-settings";
-import { validateReservationInterval } from "@/lib/reservation-slots";
+import { resolveBookingHours } from "@/lib/website-content";
+import { validateReservationInterval, validateReservationDateOnly } from "@/lib/reservation-slots";
 import { getOrgApproval } from "@/lib/server-approval";
 import { canTakeOrders } from "@/lib/business-approval";
 import { resolveWebsiteTimezone } from "@/lib/date-timezone";
 import { getCapabilitiesForBusiness } from "@/lib/business-taxonomy";
+import { validatePublicServiceId } from "@/lib/services-public-data";
+import { dispatchGeneralBookingNotifications } from "@/lib/general-booking-notifications";
 
 const NOT_AVAILABLE_MESSAGE = "Bookings are not available yet.";
 
@@ -51,6 +54,7 @@ export interface SubmitGeneralBookingRequestInput {
   customerPhone: string;
   customerEmail?: string | null;
   serviceType: string;
+  serviceId?: string | null;
   preferredStartsAt: string;
   altStartsAt?: string | null;
   specialRequest?: string | null;
@@ -198,6 +202,13 @@ export async function submitGeneralBookingRequestWithClient(
       return { success: false, error: "reservations_unavailable", message: NOT_AVAILABLE_MESSAGE };
     }
 
+    // 6c. Optional service reference (migration 217 booking_details): an id
+    // that doesn't resolve to this organizer's own active service is simply
+    // dropped, never rejected — the booking still proceeds.
+    const validatedService = input.serviceId
+      ? await validatePublicServiceId(organizerId, input.serviceId)
+      : null;
+
     // 7. Fetch website content hours (for time validation)
     const { data: contentRow } = await admin
       .from("website_content")
@@ -205,23 +216,39 @@ export async function submitGeneralBookingRequestWithClient(
       .eq("website_id", website.id)
       .maybeSingle();
     const contentDoc = (contentRow as { content?: unknown } | null)?.content ?? {};
-    const hoursValue = (contentDoc as { hours?: unknown })?.hours ?? {};
+    // Single source of truth with the form (page.tsx): resolve saved hours, else
+    // null. A business with no saved hours has no bookable times — the server
+    // rejects every slot the form might have offered, matching the form.
+    const hoursValue = resolveBookingHours((contentDoc as { hours?: unknown })?.hours);
 
-    // 8. Preferred time validation: opening hours + lead time + horizon
+    // Booking length: service duration_minutes when set and >= 15, else the
+    // business default stay (settings.default_stay_minutes, fallback 60).
+    const bookingMode = (validatedService?.booking_mode ?? "timed") as "timed" | "date_only";
+    const serviceDuration =
+      validatedService?.duration_minutes != null && validatedService.duration_minutes >= 15
+        ? validatedService.duration_minutes
+        : null;
+    const durationMinutes = serviceDuration ?? (settings.default_stay_minutes ?? 60);
+
     const timeZone = resolveWebsiteTimezone(website.metadata);
-    const durationMinutes = settings.default_stay_minutes ?? 60;
 
-    const timeCheck = validateReservationInterval(
-      input.preferredStartsAt,
-      durationMinutes,
-      hoursValue,
-      settings,
-      timeZone
-    );
-    if (!timeCheck.valid) {
-      return { success: false, error: "invalid_time", message: timeCheck.message };
+    // date_only services carry no time grid: validate the date is today-or-
+    // later, inside the horizon, and on an open day by business hours. No
+    // slot-boundary / off_slot check. Timed or no service: current behavior.
+    let startsAtIso: string;
+    if (bookingMode === "date_only") {
+      const dateCheck = validateReservationDateOnly(input.preferredStartsAt, hoursValue, settings, timeZone);
+      if (!dateCheck.valid) {
+        return { success: false, error: "invalid_time", message: dateCheck.message };
+      }
+      startsAtIso = dateCheck.startsAt;
+    } else {
+      const timeCheck = validateReservationInterval(input.preferredStartsAt, durationMinutes, hoursValue, settings, timeZone);
+      if (!timeCheck.valid) {
+        return { success: false, error: "invalid_time", message: timeCheck.message };
+      }
+      startsAtIso = timeCheck.startsAt;
     }
-    const startsAtIso = timeCheck.startsAt;
 
     // 9. Alternative date validation (optional): within horizon, different from preferred
     let altStartsAtIso: string | null = null;
@@ -304,6 +331,11 @@ export async function submitGeneralBookingRequestWithClient(
       alt_starts_at: altStartsAtIso,
       terms_accepted_at: nowIso,
       marketing_opt_in: Boolean(input.marketingOptIn),
+      booking_mode: bookingMode,
+      duration_minutes: durationMinutes,
+      ...(validatedService
+        ? { service_id: validatedService.id, service_title: validatedService.title }
+        : {}),
     };
 
     let inserted: { reservation_number: string; lookup_token: string } | null = null;
@@ -352,6 +384,31 @@ export async function submitGeneralBookingRequestWithClient(
 
     if (!inserted) {
       return { success: false, error: "db_error", message: "Could not create booking request." };
+    }
+
+    // Owner notification: never blocks or fails the booking request, even if
+    // the dispatcher itself misbehaves (it already catches everything
+    // internally; this is a second, independent safety net).
+    try {
+      await dispatchGeneralBookingNotifications({
+        id: `${organizerId}:${inserted.reservation_number}`,
+        organizer_id: organizerId,
+        reservation_number: inserted.reservation_number,
+        customer_name: customerName,
+        customer_phone: cleanPhone,
+        customer_email: customerEmail,
+        service_type: serviceType,
+        starts_at: startsAtIso,
+        duration_minutes: durationMinutes,
+        ends_at: endsAtIso,
+        siteTimezone: timeZone,
+        customer_note: customerNote,
+      });
+    } catch (notifyErr) {
+      console.error(
+        "[submitGeneralBookingRequest] Owner notification dispatch failed: code=notify_failed",
+        notifyErr instanceof Error ? notifyErr.name : "unknown"
+      );
     }
 
     return {

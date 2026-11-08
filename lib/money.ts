@@ -173,3 +173,14 @@ export function isCfaCode(currency: string | null | undefined): boolean {
   const code = normalizeMoneyCurrency(currency);
   return code === "XOF" || code === "XAF";
 }
+
+/**
+ * True when a service price should be treated as unset and therefore hidden
+ * from every customer-facing renderer. NULL/undefined means "no listed price";
+ * 0 is the stored value when the NOT NULL column had no price selected (the
+ * legacy home-card "$0.00" source), which is also empty for display purposes.
+ * Never renders "Price on request" or "$0.00" — the price is simply omitted.
+ */
+export function isPriceEmpty(price: number | null | undefined): boolean {
+  return price === null || price === undefined || price === 0;
+}

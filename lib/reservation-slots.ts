@@ -165,6 +165,13 @@ export function ymdInTimeZone(date: Date, timeZone: string): string {
   }).format(date);
 }
 
+/** Calendar date `days` after `ymd`, computed in the site timezone. */
+export function addDaysYmd(ymd: string, days: number): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+}
+
 /** Whether any weekday row is configured (open hours or an explicit closed). */
 export function hasConfiguredHours(hoursValue: unknown): boolean {
   const hours = record(hoursValue);
@@ -252,7 +259,8 @@ export type StartsAtErrorCode =
   | "horizon_exceeded"
   | "closed_day"
   | "outside_opening_hours"
-  | "off_slot";
+  | "off_slot"
+  | "past_date";
 
 export type ValidateStartsAtResult =
   | { valid: true; startsAt: string }
@@ -403,6 +411,65 @@ export function validateReservationInterval(
   }
 
   return startsCheck;
+}
+
+/**
+ * Whether a calendar date is an "open day" by the owner's saved business
+ * hours: the date's own weekday row is configured with open + close and is
+ * not explicitly closed. No overnight-spill or slot-boundary consideration —
+ * used for the date_only booking mode, which offers no time grid at all.
+ */
+export function isDateOpen(dateYmd: string, hoursValue: unknown, timeZone: string): boolean {
+  const tz = safeTimeZone(timeZone);
+  const dayKey = weekdayKeyOfDate(dateYmd, tz);
+  if (!dayKey) return false;
+  const hours = record(hoursValue);
+  if (!hours) return false;
+  const row = record(hours[dayKey]);
+  return Boolean(row && row.closed !== true && isValidWebsiteTime(row.open as string) && isValidWebsiteTime(row.close as string));
+}
+
+/**
+ * Server-authoritative date-only validation for a service in date_only mode.
+ * Checks the date is today-or-later, inside the horizon, and on an open day
+ * by business hours. There is NO slot-grid / off_slot check: date_only
+ * bookings carry no chosen time.
+ */
+export function validateReservationDateOnly(
+  requestedIso: unknown,
+  hoursValue: unknown,
+  settings: ReservationSettings,
+  timeZone: string,
+  now: Date = new Date()
+): ValidateStartsAtResult {
+  const tz = safeTimeZone(timeZone);
+  if (typeof requestedIso !== "string" || !requestedIso.trim()) {
+    return { valid: false, error: "invalid_format", message: "Please choose a date for your request." };
+  }
+  const target = new Date(requestedIso);
+  if (isNaN(target.getTime())) {
+    return { valid: false, error: "invalid_format", message: "Please choose a valid date." };
+  }
+  const ymd = ymdInTimeZone(target, tz);
+  if (!ymd) {
+    return { valid: false, error: "invalid_format", message: "Please choose a valid date." };
+  }
+  const todayYmd = ymdInTimeZone(now, tz);
+  if (ymd < todayYmd) {
+    return { valid: false, error: "past_date", message: "Please choose today or a later date." };
+  }
+  const maxYmd = addDaysYmd(todayYmd, settings.max_days_ahead);
+  if (ymd > maxYmd) {
+    return { valid: false, error: "horizon_exceeded", message: `Requests cannot be made more than ${settings.max_days_ahead} days in advance.` };
+  }
+  if (!isDateOpen(ymd, hoursValue, tz)) {
+    return { valid: false, error: "closed_day", message: "The business is closed that day. Please choose another date." };
+  }
+  const startsAt = zonedTimeToUtc(ymd, "12:00", tz);
+  if (startsAt === null) {
+    return { valid: false, error: "invalid_format", message: "Please choose a valid date." };
+  }
+  return { valid: true, startsAt: new Date(startsAt).toISOString() };
 }
 
 /**

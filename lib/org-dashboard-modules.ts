@@ -25,7 +25,7 @@
  * Orders/Reservations/Fleet/Bookings are reserved: defined with their
  * capabilities but `routeExists: false`, so they never render until the
  * pages exist under `app/dashboard/org/[id]/`. (Reservations shipped in
- * Phase 7; fleet/bookings remain reserved.)
+ * Phase 7; Bookings shipped in Run 2C; fleet remains reserved.)
  */
 
 import type { Capability } from "./business-taxonomy";
@@ -52,6 +52,8 @@ export interface OrgNavModule {
 /**
  * Adapter over MODULE_REGISTRY (docs/design/dashboard-overview/02-module-contract.md §1).
  * Preserves byte-identical navigation structures and ordering.
+ * The bookings entry in MODULE_REGISTRY (routeExists: true, existence: "activeServiceRows")
+ * flows through automatically and gates on ≥1 active service or BOOKINGS/APPOINTMENTS capability.
  */
 export const ORG_NAV_MODULES: readonly OrgNavModule[] = MODULE_REGISTRY
   .filter((m): m is typeof m & { nav: { visibility: OrgNavVisibility } } => Boolean(m.nav?.visibility))
@@ -69,6 +71,8 @@ export interface OrgNavSignalCounts {
   hasProducts?: boolean;
   hasMenuRows?: boolean;
   hasServiceRows?: boolean;
+  /** True when at least one ACTIVE service row exists (gates Bookings only — "services" keeps the any-row rule above). */
+  hasActiveServiceRows?: boolean;
   /** True when at least one reservation row exists (never hide data entry UI). */
   hasReservationRows?: boolean;
   /** Union of owner-selected stable offering keys across linked businesses. */
@@ -114,6 +118,7 @@ function isModuleVisible(
   if (visibility.existence === "menuRows" && counts.hasMenuRows === true) return true;
   if (visibility.existence === "serviceRows" && counts.hasServiceRows === true) return true;
   if (visibility.existence === "reservationRows" && counts.hasReservationRows === true) return true;
+  if (visibility.existence === "activeServiceRows" && counts.hasActiveServiceRows === true) return true;
   return visibility.capabilities.some((capability) => capabilities.has(capability));
 }
 
