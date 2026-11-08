@@ -265,5 +265,6 @@
   "lib/dashboard/__tests__/status-map.test.cjs",
   "lib/dashboard/__tests__/module-registry.test.cjs",
   "lib/dashboard/__tests__/date-range.test.cjs",
-  "lib/dashboard/__tests__/bottom-bar.test.cjs"
+  "lib/dashboard/__tests__/bottom-bar.test.cjs",
+  "lib/dashboard/__tests__/phase-b-overview.test.cjs"
 ]

@@ -7,11 +7,13 @@
  */
 
 import React from "react";
+import Link from "next/link";
 import type { Capability } from "@/lib/business-taxonomy";
 import { ModuleSection } from "./ModuleSection";
 import { BookingsSection } from "./modules/BookingsSection";
 import { ServicesSection } from "./modules/ServicesSection";
 import { OrdersMenuSection } from "./modules/OrdersMenuSection";
+import { RestaurantModules } from "./modules/RestaurantModules";
 import { ProductsSection } from "./modules/ProductsSection";
 import { EventsSection } from "./modules/EventsSection";
 import { FundraisingSection } from "./modules/FundraisingSection";
@@ -38,22 +40,49 @@ export function CapabilityOverviewSections({
 
   const hasOrdersOrMenu =
     caps.has("ORDERS") || caps.has("ONLINE_ORDERING") || caps.has("MENU");
-  const hasBookings = caps.has("BOOKINGS") || caps.has("APPOINTMENTS");
+  const hasRestaurant = caps.has("MENU") || caps.has("TABLES");
+  const hasBookings = caps.has("BOOKINGS") || caps.has("APPOINTMENTS") || caps.has("RESERVATIONS");
   const hasServices = caps.has("SERVICES");
   const hasProducts = caps.has("PRODUCTS");
   const hasEvents = caps.has("EVENTS");
   const hasFundraising = caps.has("FUNDRAISING");
-  const hasReviews = caps.has("REVIEWS") || caps.has("CUSTOMERS");
+
+  const hasAnyOperationalModule =
+    hasOrdersOrMenu ||
+    hasRestaurant ||
+    hasBookings ||
+    hasServices ||
+    hasProducts ||
+    hasEvents ||
+    hasFundraising;
+
+  // Generic businesses always have access to reviews/social proof
+  const hasReviews = caps.has("REVIEWS") || caps.has("CUSTOMERS") || !hasAnyOperationalModule;
 
   return (
     <div className="space-y-8">
-      {/* 1. Orders & Kitchen (Live Operations) */}
+      {/* 1. Orders & Live Operations */}
       {hasOrdersOrMenu && (
         <ModuleSection
           key="orders_menu"
           errorTitle="Could not load Orders section"
         >
           <OrdersMenuSection
+            organizerId={organizerId}
+            fromIso={fromIso}
+            toIso={toIso}
+            canManage={canManage}
+          />
+        </ModuleSection>
+      )}
+
+      {/* 1b. Restaurant Operations (Kitchen Queue, Menu Catalog) */}
+      {hasRestaurant && (
+        <ModuleSection
+          key="restaurant"
+          errorTitle="Could not load Restaurant Operations section"
+        >
+          <RestaurantModules
             organizerId={organizerId}
             fromIso={fromIso}
             toIso={toIso}
@@ -130,7 +159,38 @@ export function CapabilityOverviewSections({
         </ModuleSection>
       )}
 
-      {/* 7. Reviews & Social Proof */}
+      {/* 7. Generic Fallback (Unmapped & Rental Business Types) */}
+      {!hasAnyOperationalModule && (
+        <ModuleSection
+          key="generic_fallback"
+          errorTitle="Could not load Business Overview"
+        >
+          <div className="rounded-xl border border-zinc-200 bg-white p-6 space-y-4">
+            <h2 className="text-sm font-semibold text-zinc-900">
+              Workspace Overview
+            </h2>
+            <p className="text-sm text-zinc-600">
+              Your business workspace is active. Manage your website, customize your details, and collect customer reviews directly from this dashboard.
+            </p>
+            <div className="flex flex-wrap gap-2 pt-2">
+              <Link
+                href={`/dashboard/org/${organizerId}/website`}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-brand-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-brand-800"
+              >
+                <span>Manage Website</span>
+              </Link>
+              <Link
+                href={`/dashboard/org/${organizerId}/settings`}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-50"
+              >
+                <span>Business Settings</span>
+              </Link>
+            </div>
+          </div>
+        </ModuleSection>
+      )}
+
+      {/* 8. Reviews & Social Proof */}
       {hasReviews && (
         <ModuleSection
           key="reviews"
