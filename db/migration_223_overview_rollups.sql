@@ -221,10 +221,12 @@ BEGIN
     WHERE organizer_id = p_organizer_id;
   END IF;
 
-  IF to_regclass('public.products') IS NOT NULL THEN
+  IF to_regclass('public.products') IS NOT NULL AND to_regclass('public.businesses') IS NOT NULL THEN
     SELECT COUNT(*) INTO v_products_count
-    FROM public.products
-    WHERE organizer_id = p_organizer_id;
+    FROM public.products p
+    JOIN public.businesses b ON b.id = p.business_id
+    WHERE b.organizer_id = p_organizer_id
+      AND p.status IN ('active', 'out_of_stock');
   END IF;
 
   RETURN jsonb_build_object(
