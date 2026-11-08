@@ -263,5 +263,7 @@
 "lib/__tests__/general-booking-form-registration.test.cjs",
 "lib/__tests__/migration-218-reservation-capacity-booking-type.test.cjs",
   "lib/dashboard/__tests__/status-map.test.cjs",
-  "lib/dashboard/__tests__/module-registry.test.cjs"
+  "lib/dashboard/__tests__/module-registry.test.cjs",
+  "lib/dashboard/__tests__/date-range.test.cjs",
+  "lib/dashboard/__tests__/bottom-bar.test.cjs"
 ]

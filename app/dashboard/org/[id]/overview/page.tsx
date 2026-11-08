@@ -28,8 +28,15 @@ import {
   isOrganizerDashboardBusiness,
 } from "@/lib/organizer-dashboard-classifier";
 import { CreateInvitationButton } from "@/components/events/CreateInvitationButton";
-import { OrgOverviewClient } from "@/components/dashboard/overview/OrgOverviewClient";
-import type { OverviewCounts, RecentOrderSummary, RecentEventSummary } from "@/lib/overview-types";
+import { OverviewShell } from "@/components/dashboard/overview/OverviewShell";
+import { EntityHeader } from "@/components/dashboard/overview/EntityHeader";
+import { AttentionCard } from "@/components/dashboard/overview/AttentionCard";
+import { SetupBanner } from "@/components/dashboard/overview/SetupBanner";
+import { StatCard } from "@/components/dashboard/overview/StatCard";
+import { QuickActions } from "@/components/dashboard/overview/QuickActions";
+import { CapabilityOverviewSections } from "@/components/dashboard/overview/CapabilityOverviewSections";
+import { parsePeriodSearchParams, resolvePeriodRange } from "@/lib/dashboard/date-range";
+import type { OverviewCounts, RecentOrderSummary, RecentEventSummary, AttentionItem, QuickActionItem, SetupChecklistItem } from "@/lib/overview-types";
 
 const ALLOWED_ROLES: EntityRole[] = [
   "owner",
@@ -42,8 +49,10 @@ const ALLOWED_ROLES: EntityRole[] = [
 
 export default async function OrgOverviewPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const { id: organizerId } = await params;
   const user = await getCurrentUser();
@@ -503,16 +512,107 @@ export default async function OrgOverviewPage({
     role: access.role,
   });
 
+  const canManage = ["owner", "admin", "manager", "editor"].includes(access.role || "");
+
+  // Resolve active period filter
+  const searchParamsObj = searchParams ? await searchParams : {};
+  const periodValue = parsePeriodSearchParams(searchParamsObj);
+  const periodRange = resolvePeriodRange(
+    periodValue.kind,
+    siteTimezone,
+    periodValue.from,
+    periodValue.to,
+    now
+  );
+
+  // Widget payloads
+  const attentionWidget = widgets.find((w) => w.id === "attention_strip");
+  const attentionItems = (attentionWidget?.data as AttentionItem[]) || [];
+
+  const checklistWidget = widgets.find((w) => w.id === "setup_checklist");
+  const checklistData = checklistWidget?.data as { items?: SetupChecklistItem[] } | undefined;
+  const checklistSteps = checklistData?.items || [];
+
+  const actionsWidget = widgets.find((w) => w.id === "quick_actions");
+  const quickActions = (actionsWidget?.data as QuickActionItem[]) || [];
+
   // Keep the existing invitation draft entry point alongside the role-gated
   // event creation action. View-only roles do not receive either action.
   const canCreateInvitations = shouldShowInvitationAction(widgets);
 
   return (
-    <OrgOverviewClient
-      organizerId={organizerId}
-      orgName={org.name}
-      widgets={widgets}
-      invitationAction={canCreateInvitations ? <CreateInvitationButton label="+ New Invitation" className="px-4 py-2.5" /> : null}
-    />
+    <OverviewShell
+      workspaceName={org.name}
+      header={
+        <EntityHeader
+          name={org.name}
+          statusBadge={hoursBadgeText}
+          currentPeriod={periodRange.kind}
+          timezone={siteTimezone}
+          from={periodValue.from}
+          to={periodValue.to}
+        />
+      }
+    >
+      {/* 1. Needs Attention */}
+      {attentionItems.length > 0 && (
+        <AttentionCard
+          items={attentionItems}
+          organizerId={organizerId}
+        />
+      )}
+
+      {/* 2. Setup Checklist (Slim Banner) */}
+      <SetupBanner steps={checklistSteps} />
+
+      {/* 3. Top Summary Row (KPIs) */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <StatCard
+          label="Gross Sales"
+          value={counts.salesToday ?? 0}
+          format="money"
+          currency={counts.currency || "USD"}
+          href={`/dashboard/org/${organizerId}/orders`}
+        />
+        <StatCard
+          label="Orders"
+          value={counts.ordersToday ?? 0}
+          format="count"
+          href={`/dashboard/org/${organizerId}/orders`}
+        />
+        <StatCard
+          label="Bookings"
+          value={counts.reservationsToday ?? counts.pendingReservations ?? 0}
+          format="count"
+          href={`/dashboard/org/${organizerId}/reservations`}
+        />
+        <StatCard
+          label="Total Raised"
+          value={counts.totalRaised ?? 0}
+          format="money"
+          currency={counts.currency || "USD"}
+          href={`/dashboard/org/${organizerId}/fundraisers`}
+        />
+      </div>
+
+      {/* 4. Primary Action Area */}
+      {quickActions.length > 0 && (
+        <QuickActions
+          actions={quickActions}
+          organizerId={organizerId}
+          additionalAction={canCreateInvitations ? <CreateInvitationButton label="+ New Invitation" className="px-4 py-2.5" /> : null}
+        />
+      )}
+
+      {/* 5. Capability-Composed Sections (Bookings, Services, Orders/Menu, Products, Events, Fundraising, Reviews) */}
+      <CapabilityOverviewSections
+        organizerId={organizerId}
+        capabilities={capabilities}
+        fromIso={periodRange.fromIso}
+        toIso={periodRange.toIso}
+        timezone={siteTimezone}
+        canManage={canManage}
+      />
+    </OverviewShell>
   );
 }

@@ -18,6 +18,7 @@ import { getOrgNavItems } from "./org-nav-items";
 import OrgDashboardSidebar from "./OrgDashboardSidebar";
 import OrgMobileHeader from "./OrgMobileHeader";
 import OrgApprovalBanner from "./OrgApprovalBanner";
+import { DashboardBottomBar } from "@/components/nav/DashboardBottomBar";
 
 // Opted out of instant-navigation validation: this segment has no shell worth
 // streaming. The layout must resolve the session, the tenant row and its access
@@ -180,9 +181,14 @@ export default async function OrgDashboardLayout({
       <main className="min-w-0 flex-1">
         <OrgMobileHeader org={org} organizerTypes={organizerTypes} hasProducts={hasProducts} hasMenuRows={hasMenuRows} hasServiceRows={hasServiceRows} hasReservationRows={hasReservationRows} capabilities={capabilities} offerings={offerings} />
         <OrgApprovalBanner approvalState={approvalState} />
-        <div className="mx-auto max-w-6xl px-4 pt-6 sm:px-6 lg:px-8 lg:pb-6">
+        <div className="mx-auto max-w-6xl px-4 pt-4 sm:px-6 lg:px-8 pb-[calc(var(--bottom-bar-h)+1.5rem)] lg:pb-6">
           {children}
         </div>
+        <DashboardBottomBar
+          orgId={id}
+          hasLiveDomain={organizerTypes.hasBusiness || organizerTypes.hasEvents || organizerTypes.hasFundraisers}
+          capabilities={capabilities}
+        />
       </main>
     </div>
   );
