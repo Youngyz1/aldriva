@@ -52,58 +52,51 @@ and schema; PR 5 needs the page merged or re-implemented.
 
 **Q3. Two service catalogs.** Bookings read `services` (`is_active`), while migration 216 adds
 `reservation_service_catalog` (duration, buffer, price, currency) and **no app code references it**. Which is
-the source of truth for what a customer can book? Until answered, the overview counts `services` only and must
-not display durations/prices from the unused table.
+the source of truth for what a customer can book?
+*Decision (RESOLVED):* `services` is the canonical service catalog; recommend removing `reservation_service_catalog` from migration 216 before it is applied.
 
 **Q4. One toggle, two products.** `isGeneralBookingsLive` uses `tenant_websites.metadata.reservations.enabled`
 — the same flag that gates table reservations (`lib/storefront-features.ts:459-469`). Turning off table
-reservations therefore also disables bookings. Is that intended, or does bookings need its own setting key?
+reservations therefore also disables bookings.
+*Decision (RESOLVED):* Keep the shared reservations flag for now.
 
-**Q5. Do `booking_type='rental'` rows belong in Bookings?** The schema ships `table | rental | appointment`;
-the audit assumed rentals are car-rental rows, and the proposed matrix gives them their own module. Confirm
-whether rentals are (a) part of Bookings with a chip, or (b) the (currently hidden) Fleet module's data.
+**Rental track deferred:** Rental is deferred to a separate later track. `booking_type='rental'` has no confirmed writer in application code. Car/motorcycle/van rental and any rental business type use the generic fallback (03 §2.8) until then.
 
 **Q6. Fundraiser goal currency.** `fundraisers.goal` has no currency column (audit `03`), while `donations`
-records currency per row. Is "% of goal" valid only in the campaign's primary currency? If a campaign receives
-XOF and USD, the percentage is currency-dependent — confirm the primary-currency rule or add `goal_currency`.
+records currency per row.
+*Decision (RESOLVED):* Percent-of-goal is shown only in the campaign's primary currency.
 
-**Q7. `end_date` semantics.** Migration 230 adds a nullable date. Is it the campaign deadline (hard stop for
-donations), or a display-only target? This changes whether `inferStatus` may mark a past-deadline campaign
-`completed` or `expired`.
+**Q7. `end_date` semantics.** Migration 230 adds a nullable date.
+*Decision (RESOLVED):* `fundraisers.end_date` is a display-only deadline: it never auto-closes donations or auto-completes a campaign.
 
 **Q8. Event money columns.** `ticket_orders` exists, but its amount/currency columns were not verified
-offline. Can the events module show revenue, or only tickets sold/checked in? (Spec currently excludes revenue.)
+offline.
+*Decision (RESOLVED):* `ticket_orders` has `total_amount`, `currency`, and `status`. Paid-equivalent statuses (`valid`, `used`) from DDL are counted toward revenue; unverified against live DB.
 
 ## D. Product/behaviour questions
 
 **Q9. "See all" destination does not exist.** The attention card wants `See all N` → `/dashboard/org/{id}/attention`.
-That route is new. Should it ship in PR 2, or should the footer be non-interactive until it does? (Spec renders
-the link only when the route exists; no dead link.)
+*Decision (RESOLVED):* "See all" expands the attention card in place; the `/attention` route is dropped (updated 01 §1.2 and 05).
 
-**Q10. Attention dismissal.** There is no persistence table for "dismissed". The spec therefore offers no
-dismiss affordance — rules stop firing when the condition clears. Confirm that is acceptable, or approve a
-small table (would need a migration number).
+**Q10. Attention dismissal.** There is no persistence table for "dismissed".
+*Decision (RESOLVED):* No dismissal; rules stop firing when the condition clears.
 
 **Q11. Multi-currency KPI.** `orders.currency` defaults to `USD` (`db/migration_171_orders.sql:40`) and can
-vary per order. Planned rule: show the business's storefront currency, else the largest-total currency, plus
-`+N currencies`. Confirm, or require per-currency tiles.
+vary per order.
+*Decision (RESOLVED):* Largest-total currency plus "+N currencies".
 
 **Q12. `businesses.offerings` (text[], migration 169) vs capabilities.** The registry keeps `anyOfOfferings`
-as a legacy gate because nav currently uses it (`lib/org-dashboard-modules.ts:157-161`). When can offerings be
-retired in favour of capabilities only? Keeping both indefinitely means two truths for "does this business take
-orders".
+as a legacy gate because nav currently uses it (`lib/org-dashboard-modules.ts:157-161`).
+*Decision (RESOLVED):* Keep offerings and capabilities; add a test that flags businesses where they disagree.
 
-**Q13. Live data without a websocket.** The overview refreshes every 60s (`OverviewShell.tsx:22-32`). Is
-Supabase Realtime allowed for the live strip, or is 60s the accepted freshness? This decides whether "Live now"
-can claim to be live.
+**Q13. Live data without a websocket.** The overview refreshes every 60s (`OverviewShell.tsx:22-32`).
+*Decision (RESOLVED):* 60s polling with a visible "Updated N min ago" label; do not call it realtime.
 
 ## E. Verification constraints
 
 **Q14. No rendering harness.** `npx --no-install playwright --version` fails (not installed); there is no
-authenticated dev server and no staging URL in the repo. Every measurement in `01`/`06` is Tailwind arithmetic
-and is labelled as such. To sign off the mobile work, Stage 3 needs either a staging URL with seeded orgs or
-approval to install Playwright and point it at `PORT=3001` with a test account.
+authenticated dev server and no staging URL in the repo.
+*Decision (RESOLVED):* Playwright may be run through npx, outside package.json, against localhost:3001.
 
 **Q15. Live CHECK constraints.** The status map (PR 1) must be generated from the live constraints, and
-migrations 185/186/215/216/220 application status is owner-reported only. One read-only query against staging
-(`pg_get_constraintdef`) settles Q8, the order statuses, and the bookings columns at once.
+migrations 185/186/215/216/220 application status is owner-reported only. Migration 216 is confirmed NOT applied on staging (live `reservations_status_check` has no `pending_hold`). Verified live values are documented in `07` PR 1 and `evidence/status-vocabularies.md`.

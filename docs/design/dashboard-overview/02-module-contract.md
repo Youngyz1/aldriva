@@ -81,7 +81,7 @@ Indexes: `(business_id, created_at DESC)`, `(organizer_id, payment_status, creat
 
 ### 3.2 `overview_bookings_rollup` — migration 231
 
-Parameter adds `p_booking_type text[]` (`{table}` for reservations, `{appointment,rental}` for bookings).
+Parameter adds `p_booking_type text[]` (`{table}` for reservations, `{appointment}` only for bookings; rental track is deferred).
 Returns: `pending_count, confirmed_count, today_count, next_starts_at, no_show_count_30d,
 completed_count_30d, by_day jsonb`.
 Sources: `reservations` (`booking_type`, `status`, `starts_at`, `ends_at`, `party_size`, `duration_minutes`,
@@ -101,11 +101,15 @@ Indexes: `events(organizer_id, event_date)`, FK indexes on `event_id` (verify ea
 ### 3.4 `overview_donations_rollup` — migration 231
 
 Returns: `raised_by_currency jsonb, donor_count, gift_count, average_gift, previous_period jsonb, by_day jsonb`.
-Sources: `donations` (`amount`, `currency`, `created_at`, `fundraiser_id`, `status` if present), `fundraisers`
-(`goal`, `status`). No shares/views/conversion — those columns do not exist (audit `03`), so the module cannot
-render them.
-Indexes: `donations(fundraiser_id, created_at)`, `donations(organizer_id, created_at)` if the column exists —
-**verify before writing the migration**.
+Sources: `donations` (`amount`, `currency`, `created_at`, `fundraiser_id`, `status`), joined to `fundraisers`
+(`id`, `organizer_id`, `goal`, `status`). `donations` has **NO** `organizer_id` column; it must always join through
+`fundraisers.organizer_id = p_organizer_id`.
+`fundraisers` contains both `raised` and `raised_amount`: the donation flow (`lib/donations.ts:72`) writes to
+`raised` (updating total after donations), while `raised_amount` is a legacy column. Period metrics must be computed
+directly from `donations` rows (`donations.amount` filtered by `created_at`), **not** from either cached column on
+`fundraisers`.
+Exclusions: non-succeeded donations (`status != 'succeeded'`). No shares/views/conversion — those columns do not exist (audit `03`).
+Indexes: `donations(fundraiser_id, created_at)`, `fundraisers(organizer_id)`.
 
 ### 3.5 `overview_catalog_counts` — migration 231
 
@@ -134,7 +138,7 @@ entirely in SQL without duplicating `getOrgApproval`.
 | Module | RPC | Tables |
 |---|---|---|
 | `kpi_sales`, `trend_sales`, `live_orders` | sales | `orders` |
-| `kpi_bookings`, `live_bookings` | bookings (`appointment,rental`) | `reservations` |
+| `kpi_bookings`, `live_bookings` | bookings (`appointment`) | `reservations` |
 | `kpi_reservations`, `live_reservations` | bookings (`table`) | `reservations` |
 | `event_metrics`, `live_events` | events | `events, tickets, ticket_orders, ticket_checkins, guests` |
 | `fundraiser_metrics`, `live_donations` | donations | `donations, fundraisers` |

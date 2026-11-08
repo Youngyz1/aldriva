@@ -30,7 +30,7 @@ export interface Rule {
 ```
 
 `RuleHit = { params: Record<string, number|string>; rank: number }`. Ranking: severity, then age, then value.
-Only the top **2** insight hits render; attention renders the top 3 with the same rank.
+Only the top **2** insight hits render; attention renders the top 3 with the same rank (if >3 items exist, "See all" expands the card in place; the standalone `/attention` route is dropped). No dismissal table: rules stop firing when their conditions clear.
 
 Every rule needs: a pure `evaluate` (unit-testable without Supabase), a stated threshold, and an `href` that
 resolves to a page (tested against the module registry, per `02-module-contract.md` §1).
@@ -40,6 +40,7 @@ resolves to a page (tested against the module registry, per `02-module-contract.
 | id | Condition | minData | Severity | Action |
 |---|---|---|---|---|
 | `orders.pending_overdue` | `pending` order older than 10 min | 1 order | critical | `/orders?tab=needs_attention` |
+| `orders.dine_in_pending` | `orders.dine_in_confirmation = 'pending'` older than 10 min | 1 order | critical | `/orders?tab=needs_attention` |
 | `orders.accepted_stale` | `accepted` > 20 min with no `preparing` | 1 | warning | same |
 | `orders.courier_overdue` | `out_for_delivery` > 20 min past expected | 1 | critical | `/orders?tab=delivery` |
 | `orders.unpaid_ready` | `ready` + `payment_status='unpaid'` | 1 | warning | `/orders?tab=unpaid` |
@@ -121,21 +122,54 @@ returns a hardcoded 30 when there is no end date (`:9-16`).
 Replacement, only when `fundraisers.end_date IS NOT NULL` and `goal > 0`:
 
 ```
-progress = min(raised / goal, 1)
+progress  = min(raised / goal, 1)
 daysTotal = max(1, ceil((end_date - created_at) / 1d))
 daysLeft  = max(0, ceil((end_date - now) / 1d))
 expected  = min((daysTotal - daysLeft) / daysTotal, 1)
 paceRatio = requiredDaily > 0 ? min(avgDaily / requiredDaily, 1) : 1
-score     = completed ? 100 : round(100 * (0.5*progress + 0.3*paceRatio + 0.2*expected))
+timeAdj   = expected > 0 ? min(progress / expected, 1) : 1
+score     = completed ? 100 : round(100 * (0.5*progress + 0.3*paceRatio + 0.2*timeAdj))
 ```
 
 - Bands: 0–39 `at_risk`, 40–69 `behind`, 70–89 `on_track`, 90–100 `strong`. Bands are labels, not advice.
 - `avgDaily = raised / max(1, daysElapsed since created_at)`, same primary-currency total as the KPIs.
+- `timeAdj` ensures that elapsed time only improves the score if funding kept pace with that elapsed time (`min(progress / expected, 1)`), rather than rewarding elapsed time alone. When `expected == 0` (day 0, nothing has elapsed), `timeAdj = 1`.
 - **When `end_date IS NULL`:** no score, no days left, no pace, no projected finish (Decision 9); status is one
   of `active` / `paused` / `completed` derived from `raised >= goal` and the stored status only.
 - `inferStatus`'s 90-day assumption is deleted; elapsed comes from `created_at` → `end_date`.
-- Tests: table of `(raised, goal, created, end, now, avgDaily) → score` vectors in
-  `lib/__tests__/fundraiser-health.test.cjs`, including 100/100 → 100 and 0/100 with 0 days elapsed → 20.
+- Tests: table of `(completed, raised, goal, daysTotal, daysLeft, avgDaily, requiredDaily) → score` vectors in
+  `lib/__tests__/fundraiser-health.test.cjs`:
+  1. **Completed**: `completed = true` → `score = 100`.
+  2. **Day 0, 0 raised** (`raised = 0, goal = 1000, daysTotal = 30, daysLeft = 30, avgDaily = 0, requiredDaily = 33.33`):
+     - `progress = 0 / 1000 = 0`
+     - `expected = (30 - 30) / 30 = 0`
+     - `paceRatio = min(0 / 33.33, 1) = 0`
+     - `timeAdj = 1` (since `expected == 0`)
+     - `score = round(100 * (0.5*0 + 0.3*0 + 0.2*1)) = round(20) = 20`
+  3. **Mid-campaign on pace** (`raised = 500, goal = 1000, daysTotal = 30, daysLeft = 15, avgDaily = 33.33, requiredDaily = 33.33`):
+     - `progress = 500 / 1000 = 0.5`
+     - `expected = (30 - 15) / 30 = 0.5`
+     - `paceRatio = min(33.33 / 33.33, 1) = 1.0`
+     - `timeAdj = min(0.5 / 0.5, 1) = 1.0`
+     - `score = round(100 * (0.5*0.5 + 0.3*1.0 + 0.2*1.0)) = round(100 * (0.25 + 0.30 + 0.20)) = 75` (`on_track`)
+  4. **Mid-campaign behind pace** (`raised = 200, goal = 1000, daysTotal = 30, daysLeft = 15, avgDaily = 13.33, requiredDaily = 53.33`):
+     - `progress = 200 / 1000 = 0.2`
+     - `expected = (30 - 15) / 30 = 0.5`
+     - `paceRatio = min(13.33 / 53.33, 1) = 0.25`
+     - `timeAdj = min(0.2 / 0.5, 1) = 0.4`
+     - `score = round(100 * (0.5*0.2 + 0.3*0.25 + 0.2*0.4)) = round(100 * (0.10 + 0.075 + 0.08)) = round(25.5) = 26` (`at_risk`)
+  5. **Fully funded before deadline** (`raised = 1000, goal = 1000, daysTotal = 30, daysLeft = 10, avgDaily = 50, requiredDaily = 0`):
+     - `progress = 1.0`
+     - `expected = (30 - 10) / 30 = 0.667`
+     - `paceRatio = 1.0` (requiredDaily <= 0)
+     - `timeAdj = min(1.0 / 0.667, 1) = 1.0`
+     - `score = round(100 * (0.5*1.0 + 0.3*1.0 + 0.2*1.0)) = 100` (`strong`)
+  6. **Expired with 0 raised** (`raised = 0, goal = 1000, daysTotal = 30, daysLeft = 0, avgDaily = 0, requiredDaily = 0`):
+     - `progress = 0`
+     - `expected = 1.0`
+     - `paceRatio = 0`
+     - `timeAdj = min(0 / 1.0, 1) = 0`
+     - `score = round(100 * (0.5*0 + 0.3*0 + 0.2*0)) = 0` (`at_risk`)
 
 ## 10. Copy rules (enforced in review)
 

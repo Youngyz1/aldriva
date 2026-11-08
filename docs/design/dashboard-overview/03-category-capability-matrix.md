@@ -44,7 +44,9 @@ means the capability exists and renders with zeros/empty copy.
 |---|---|---|---|
 | attention | M | orders + approval | hidden |
 | live_orders | M | `orders` (status, created_at, fulfilment_type) | "No live orders" |
+| live_reservations (next 2h, waitlist/pending) | M | `reservations` where `booking_type='table'` (capability TABLES) | "No reservations today" |
 | kpi_sales (count, collected, outstanding, avg ticket) | M | `orders` | zeros |
+| kpi_reservations (covers today, pending, confirmed 30d) | M | `reservations` where `booking_type='table'` (capability TABLES) | zeros |
 | trend_sales | M | `orders` by day | replaced by activity list if <2 days |
 | catalog_menu (sections, items, items without price/photo) | M | `menu_sections`, `menu_items` | "Add your first dish" |
 | orders_today / kitchen_queue | S | `orders` (`preparing`, `ready`) | "Nothing in the kitchen" |
@@ -81,18 +83,9 @@ Blocked: per-staff utilisation (schedules exist, but no dashboard read model and
 
 Blocked: stock/low-stock (no inventory ledger), variants, returns/refunds amounts.
 
-### 2.4 Car rental
+### 2.4 Rental (deferred track)
 
-| Module | Slot | Source | Zero state |
-|---|---|---|---|
-| attention | M | `reservations` (`booking_type='rental'`) pending | hidden |
-| live_rentals (pickups/returns today) | M | `reservations` (`starts_at`, `ends_at`, `booking_type='rental'`) | "No rentals today" |
-| kpi_rentals (booked days, pending, completed 30d) | M | `reservations` | zeros |
-| trend_rentals | S | `reservations` | activity list |
-| reviews | S | `reviews` | "No reviews yet" |
-
-Blocked: **fleet** (no `vehicles` table anywhere — audit `03`), vehicle availability by date, deposits
-(`reservation_deposits` exists but is written only by the Stripe deposit flow, not by general booking).
+Rental is **DEFERRED** to a separate later track. Car, motorcycle, van rental and any rental business type use the generic fallback (§2.8) until that track ships. Fleet tables (`vehicles`) do not exist, and `booking_type='rental'` has no confirmed writer in the application codebase.
 
 ### 2.5 Event organizer
 
@@ -100,13 +93,11 @@ Blocked: **fleet** (no `vehicles` table anywhere — audit `03`), vehicle availa
 |---|---|---|---|
 | attention | M | event approval + check-in anomalies | hidden |
 | live_events (today/next 24h) | M | `events.event_date`, `status` | "No events in the next 24h" |
-| kpi_events (upcoming, tickets sold, checked in, guests confirmed) | M | `tickets`, `ticket_orders`, `ticket_checkins`, `guests` | zeros |
+| kpi_events (upcoming, tickets sold, checked in, guests confirmed, revenue) | M | `tickets`, `ticket_orders`, `ticket_checkins`, `guests` | zeros |
 | trend_tickets | M | `ticket_orders` by day | activity list |
 | next_event | S | `events` | hidden |
-| reviews/résumé? | — | not applicable | — |
 
-Blocked: revenue per event until `ticket_orders` amount/currency are confirmed (audit left this UNKNOWN);
-refunds; seating occupancy analytics.
+Event revenue is permitted: `ticket_orders` has verified columns `total_amount`, `currency`, and `status`. The status vocabulary in DDL (`ticket_orders_status_check` in `db/schema.sql:679`, `db/ticket_orders_and_seats_schema.sql:55`, `prod_schema.sql:10603`) is `pending`, `valid`, `used`, `cancelled`, `refunded`. Only paid-equivalent statuses (`valid`, `used`) are counted toward revenue (`pending`, `cancelled`, and `refunded` are excluded). Note: these status values are taken from repository DDL and remain unverified against the live DB. Blocked: refunds per ticket type; seating occupancy analytics.
 
 ### 2.6 Fundraiser
 
@@ -154,7 +145,7 @@ That is a legitimate page, not a placeholder grid.
 
 | Proposed module | Missing |
 |---|---|
-| Fleet / vehicles | `vehicles`, rental contract/return tables |
+| Fleet / vehicles / rentals | `vehicles`, rental contract/return tables; `booking_type='rental'` has no confirmed writer in application code (rental track deferred) |
 | Inventory / low stock / POS | stock ledger |
 | Rooms / hotel availability | rooms + date-range inventory |
 | Customers / CRM | no customer table; only denormalised name/phone on orders/reservations |
@@ -163,7 +154,6 @@ That is a legitimate page, not a placeholder grid.
 | Staff shifts / rosters | `reservation_staff_schedules` covers bookings only, not general shifts |
 | Quotes / invoices / subscriptions / memberships / maintenance | no tables |
 | Fundraiser shares/views/conversion | no columns |
-| Event revenue per ticket type | `ticket_orders` money columns unverified offline |
 | Kitchen throughput / prep time | no per-stage timestamps outside `status_history` JSON |
 
 ## 4. Navigation availability vs module availability

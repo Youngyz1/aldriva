@@ -15,7 +15,7 @@ brief; the mobile nav is its own PR (8). No PR may be combined with the untracke
 
 Files:
 - `lib/dashboard/status-map.ts` (new): `STATUS_MAP[domain][value] = { labelKey, tone }` for
-  `order`, `payment`, `reservation`, `booking`, `event`, `fundraiser`, `payout`.
+  `order`, `order_payment`, `reservation`, `reservation_payment`, `booking` (alias of reservation), `event`, `fundraiser`, `donation`, `payout`.
 - `lib/dashboard/modules.ts` (new): `ModuleDefinition`, `ModuleContext`, `ModuleResult` per `02`.
 - `lib/dashboard/types.ts` (new): `Metric`, `Delta`, `SeriesPoint`.
 - `lib/org-dashboard-modules.ts`, `lib/business-dashboard-modules.ts` → adapters over the registry.
@@ -25,12 +25,18 @@ Files:
 - New: `lib/dashboard/__tests__/status-map.test.cjs`, `lib/dashboard/__tests__/module-registry.test.cjs`
   (appended to `test-files.json`).
 
-Status map correctness gate: values are taken from the **live CHECK constraints** (owner runs
-`select conname, pg_get_constraintdef(oid) …`), not from code. Known from DDL without a DB:
-`orders`: `pending, accepted, preparing, ready, completed, cancelled` (171) plus `picked_up, out_for_delivery,
-delivered` (175/189); `payment_status`: `unpaid, paid, refunded`; `reservations`: `pending, confirmed, declined,
-seated, completed, no_show, cancelled, pending_hold` (216); `events`: `pending, approved, rejected, draft`
-(155). If the live DB differs, the map follows the DB and the DDL is corrected in a migration, not silently.
+Status map correctness gate: values are taken from the **live CHECK constraints**, not from code.
+**Live DB status note:** Migration 216 is **NOT applied on staging** (the live `reservations_status_check` has no `pending_hold`),
+so `pending_hold`, `reservation_staff`, and `reservation_service_catalog` are not live.
+Verified live values:
+- `orders.status`: `pending, accepted, preparing, ready, picked_up, out_for_delivery, delivered, completed, cancelled`
+- `orders.payment_status`: `unpaid, paid, refunded`
+- `orders.fulfilment_type`: `pickup, delivery, dine_in`
+- `orders.dine_in_confirmation`: `not_applicable, pending, confirmed, declined`
+- `reservations.status`: `pending, confirmed, declined, seated, completed, no_show, cancelled` (no `pending_hold`)
+- `reservations.payment_status`: `unpaid, deposit_pending, deposit_paid, paid, refunded, waived`
+- `reservations.booking_type`: `table, rental, appointment`
+For unverified domains (`events`, `fundraisers`, `donations`, `payouts`, `tickets`, `ticket_orders`), values are taken from the repo's DDL (`db/`, `prod_schema.sql`, `staging_schema.sql`) and marked `unverified`.
 
 Risk: `bookings` label collision — `StatusChip` domain `booking` reuses the reservation vocabulary, because
 bookings are reservations (`03` §1).
@@ -117,7 +123,7 @@ updates it within the 60s refresh; a refunded order appears in neither collected
 ## PR 5 — Service / clinic / salon + Bookings
 
 **Blocked dependency:** the Bookings page and its Confirm/Decline exist only on `feat/fresh-home-redesign`
-(`08` Q5). This PR cannot start until that page is in this branch (or the PR adds a read-only bookings module
+(`08` Q2). This PR cannot start until that page is in this branch (or the PR adds a read-only bookings module
 that links to `/reservations`, which is worse).
 
 Files: `lib/dashboard/loaders/bookings.ts`, `modules/ServiceModules.tsx`, bookings route wiring in the
@@ -146,7 +152,7 @@ tickets sold/checked-in only when `ticket_checkins` has rows.
 
 ## PR 7 — Remaining categories + generic fallback + retire duplicates (Q13)
 
-Files: `modules/RentalModules.tsx`, `modules/NonprofitModules.tsx`, `modules/GenericModules.tsx`;
+Files: `modules/NonprofitModules.tsx`, `modules/GenericModules.tsx` (rental track is deferred);
 `app/dashboard/businesses/[id]/overview/page.tsx` and `.../orders/page.tsx` → redirects (keep `branches`,
 `edit`); `lib/business-dashboard-modules.ts` → registry adapter; delete placeholder
 `businesses/[id]/analytics|reviews` pages.
@@ -178,11 +184,11 @@ generated from the registry, so a registry test asserts every nav module is reac
 | In flight | Where | Effect on this plan | Mitigation |
 |---|---|---|---|
 | Reservations engine (215/216 untracked, 218 committed) | `db/`, `lib/actions/reservations.ts` | PR 2/5 read `booking_type`, `booking_details`, `pending_hold` | Do not modify 215/216; 231 only reads. Rebase before PR 5. |
-| General booking (b1e099621) | `lib/actions/general-booking.ts`, `services` | PR 5 depends on the dashboard page (other branch) | Q5 gate |
+| General booking (b1e099621) | `lib/actions/general-booking.ts`, `services` | PR 5 depends on the dashboard page (other branch) | Q2 gate |
 | Scanner phases 3–4 + 215 order hardening | `lib/actions/*scan*`, orders statuses | PR 4 status map must include `picked_up`/`out_for_delivery`/`delivered` | Owner confirms live CHECK before PR 1 |
 | Service categories (220) | `db/`, `lib/actions/service-categories.ts` | PR 5 catalog counts services by `is_active` | Do not count categories until the table is applied |
 | Invitation removal (HEAD) | `app/dashboard/org/[id]/overview/page.tsx:7,500-505` | PR 2 rewires the same page | Merge order: PR 2 after this branch is stable |
-| `feat/fresh-home-redesign` bookings page | other worktree | PR 5 blocker | Q5 |
+| `feat/fresh-home-redesign` bookings page | other worktree | PR 5 blocker | Q2 |
 
 ## Global verification per PR
 

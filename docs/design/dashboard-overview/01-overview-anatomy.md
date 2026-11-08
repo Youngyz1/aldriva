@@ -29,7 +29,7 @@ has no activity renders its empty state in place (Decision 10 in the brief).
 | 8 | Recommendations | 1 card = 92; max 2 | a rule fires |
 | 9 | Recent activity | 5 × 48 | ≥1 event in period |
 | 10 | Quick actions | 1 primary 48 + grid 2 × 72 | always (≥1 real action) |
-| 11 | Bottom bar (fixed) | 56 + safe area | dashboard layouts only (§06) |
+| 11 | Bottom bar (fixed) | 56 + safe area | dashboard layouts only (always 4 tabs: Overview, Live ops / Website, Manage, More; §06) |
 
 ### 1.1 Workspace header
 
@@ -59,8 +59,8 @@ shadowed, red/amber/blue card per item). Spec:
 - Card header: `Needs attention` + count badge (`text-[13px]`, orange-dot icon).
 - Up to **3 rows**, each 56px: 16px semantic icon, one-line title (`text-[15px] font-semibold`),
   one-line detail (`text-[14px] text-zinc-600`, truncate), right chevron.
-- Footer row when more than 3: `See all 7` → `/dashboard/org/{id}/attention`; that route is **new** in this
-  effort and must exist before the footer ships (otherwise show `+4 more` non-interactive text).
+- Footer row when more than 3: `See all {count}` expands the attention card in place to reveal all items;
+  the standalone `/attention` route is dropped (Decision Q9).
 - Tone is a single left border or dot, never a fill + border + shadow triple. Semantic colours only for the
   actual state (red = blocking, amber = waiting, blue = informational).
 - Empty: the section is not rendered at all (matches today's early return, `AttentionStrip.tsx:13`).
@@ -158,7 +158,7 @@ Rules:
   or, when empty, the first live card.
 - No section may push the attention block below the fold — hence the header is 48px, not the current
   title + subtitle + badge block (`OverviewShell.tsx:40-46`, ~96px).
-- Remove the page `<h1>`: the business name is the header. The route label lives in the document title.
+- Keep an `sr-only <h1>` on every overview page for screen readers and semantic accessibility (e.g. `<h1 className="sr-only">{workspaceName} Overview</h1>`). The business name in the header provides visible orientation while the route label lives in the document title.
 
 ## 3. Double gutter removal (BUG-23)
 

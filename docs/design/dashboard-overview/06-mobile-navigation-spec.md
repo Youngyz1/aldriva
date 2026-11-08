@@ -19,12 +19,13 @@ Decisions already made (not reopened): bottom bar = **Overview · Live ops · Ma
 | Position | `fixed inset-x-0 bottom-0 z-20` |
 | Mount | entity workspace layouts only (§5) |
 
-Tabs:
+Tabs (always 4 tabs):
 
-1. **Overview** → `/dashboard/org/{id}/overview` (event: `/dashboard/events/{id}/overview`).
-2. **Live ops** → a segment page at `/dashboard/org/{id}/live` listing Orders / Bookings / Reservations /
-   Events / Donations **by capability**. If exactly one domain is live, the tab links straight to it. The tab
-   is hidden when no live domain exists (a service business always has bookings; a generic business may not).
+1. **Overview** → `/dashboard/org/{id}/overview` (event: `/dashboard/events/{id}/overview`). Overview pages keep an `sr-only <h1>` for screen reader accessibility and document outline.
+2. **Live ops / Website** → a segment page at `/dashboard/org/{id}/live` listing Orders / Bookings / Reservations /
+   Events / Donations **by capability**. If exactly one domain is live, the tab links straight to it.
+   **The bottom bar always has 4 tabs:** when no live domain exists (e.g. generic business with no orders/bookings),
+   the second tab becomes **Website** (`/dashboard/org/{id}/website`).
 3. **Manage** → `/dashboard/org/{id}/manage`, a grid of catalog sections (Menu / Services / Products /
    Tickets / Website) by capability — same tiles as `QuickActionTile`, 44px+.
 4. **More** → bottom sheet (below).
