@@ -13,6 +13,7 @@ import {
   IconGift as Gift,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
+import { formatDisplayDate } from "@/lib/format-date";
 import type { MyThingsSection } from "@/lib/my-things";
 
 const iconMap: Record<string, typeof Calendar> = {
@@ -39,19 +40,24 @@ export function MyThingsView({
   if (!hasAny) {
     return (
       <div className="space-y-6">
-        <header className="pb-2 border-b border-zinc-200/80">
-          <h1 className="text-2xl font-black tracking-tight sm:text-3xl text-zinc-950">Dashboard</h1>
-          <p className="mt-1 text-sm text-zinc-500">Welcome, {displayName}. You haven&apos;t created or purchased anything yet.</p>
+        <header className="flex items-center justify-between pb-3 border-b border-zinc-200/80">
+          <div>
+            <h1 className="text-2xl font-black tracking-tight sm:text-3xl text-zinc-950">Dashboard</h1>
+            <p className="mt-1 text-sm text-zinc-500">Welcome, {displayName}. You haven&apos;t created or purchased anything yet.</p>
+          </div>
+          <Link
+            href="/dashboard/create"
+            className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-700 text-white hover:bg-brand-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 shrink-0"
+            aria-label="Create new"
+            title="Create new"
+          >
+            <Plus className="h-4 w-4" />
+          </Link>
         </header>
         <div className="py-8 text-center">
           <p className="text-sm font-semibold text-zinc-600">
             Create your first Event, Fundraiser, Business, Article, or Product.
           </p>
-          <Button asChild className="mt-4 rounded-xl bg-brand-700 font-bold hover:bg-brand-800">
-            <Link href="/dashboard/create">
-              <Plus className="mr-2 h-4 w-4" /> Create New
-            </Link>
-          </Button>
         </div>
       </div>
     );
@@ -59,18 +65,21 @@ export function MyThingsView({
 
   return (
     <div className="space-y-8">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-zinc-200/80 pb-6">
+      <header className="flex items-center justify-between border-b border-zinc-200/80 pb-5">
         <div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl text-zinc-950">Dashboard</h1>
           <p className="mt-1 text-sm text-zinc-500">
             What would you like to do today, {displayName}?
           </p>
         </div>
-        <Button asChild className="rounded-xl bg-brand-700 font-bold hover:bg-brand-800">
-          <Link href="/dashboard/create">
-            <Plus className="mr-2 h-4 w-4" /> Create New
-          </Link>
-        </Button>
+        <Link
+          href="/dashboard/create"
+          className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-700 text-white hover:bg-brand-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 shrink-0"
+          aria-label="Create new"
+          title="Create new"
+        >
+          <Plus className="h-4 w-4" />
+        </Link>
       </header>
 
       <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">
@@ -98,17 +107,10 @@ export function MyThingsView({
                 {section.items.length === 0 ? (
                   <div className="py-3">
                     <p className="text-xs font-semibold text-zinc-500">No {section.label.toLowerCase()} yet.</p>
-                    {section.createHref && (
-                      <Button asChild variant="outline" size="sm" className="mt-2 rounded-xl text-xs font-bold">
-                        <Link href={section.createHref}>
-                          <Plus className="mr-1 h-3 w-3" /> {section.createLabel || "Create"}
-                        </Link>
-                      </Button>
-                    )}
                   </div>
                 ) : (
                   <ul className="divide-y divide-zinc-100">
-                    {section.items.slice(0, 5).map((item) => (
+                    {section.items.slice(0, 3).map((item) => (
                       <li
                         key={item.id}
                         className="py-3 flex items-center justify-between gap-3"
@@ -125,7 +127,7 @@ export function MyThingsView({
                               <span>{item.subtitle} · </span>
                             ) : null}
                             {item.status ? `${item.status} · ` : ""}
-                            {new Date(item.created_at).toLocaleDateString()}
+                            {formatDisplayDate(item.created_at)}
                           </p>
                         </div>
                         <Button
@@ -140,9 +142,9 @@ export function MyThingsView({
                         </Button>
                       </li>
                     ))}
-                    {section.items.length > 5 && (
+                    {section.items.length > 3 && (
                       <li className="py-2.5 text-xs text-zinc-500">
-                        +{section.items.length - 5} more —{" "}
+                        +{section.items.length - 3} more —{" "}
                         <Link
                           href={section.listHref}
                           className="font-bold text-orange-700 hover:underline"

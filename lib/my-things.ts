@@ -59,11 +59,11 @@ export async function getMyThingsData(
     // My Events (Personal only)
     supabaseAdmin
       .from("events")
-      .select("id, title, slug, status, created_at")
+      .select("id, title, slug, status, created_at, kind")
       .eq("user_id", user.id)
       .is("organizer_id", null)
       .order("created_at", { ascending: false })
-      .limit(10),
+      .limit(30),
 
     // My Campaigns (Personal only)
     supabaseAdmin
@@ -278,17 +278,51 @@ export async function getMyThingsData(
       listHref: "/dashboard/events",
       createHref: "/dashboard/events/new",
       createLabel: "New Event",
-      items: ((personalEventsRes.data as unknown[]) ?? []).map((r: unknown) => {
-        const x = r as { id: string; title: string; slug: string; status: string; created_at: string };
-        return {
+      items: (() => {
+        const raw = ((personalEventsRes.data as unknown[]) ?? []) as Array<{
+          id: string;
+          title: string;
+          slug: string | null;
+          status: string;
+          created_at: string;
+          kind?: string | null;
+        }>;
+
+        const isUntitledDraft = (ev: { title?: string | null; status?: string | null }) => {
+          const titleLower = (ev.title ?? "").trim().toLowerCase();
+          const isDraft = ev.status === "draft" || ev.status === "pending";
+          const isUntitled =
+            !titleLower ||
+            titleLower === "untitled invitation" ||
+            titleLower.startsWith("untitled");
+          return isDraft && isUntitled;
+        };
+
+        const untitledDrafts = raw.filter(isUntitledDraft);
+        const normalEvents = raw.filter((ev) => !isUntitledDraft(ev));
+
+        const items: MyThingsEntity[] = normalEvents.map((x) => ({
           id: x.id,
-          title: x.title,
+          title: x.title || "Event",
           slug: x.slug,
           status: x.status,
           created_at: x.created_at,
           href: `/dashboard/events/${x.id}/overview`,
-        };
-      }),
+        }));
+
+        if (untitledDrafts.length > 0) {
+          items.push({
+            id: "drafts-invitation-group",
+            title: `Drafts (${untitledDrafts.length})`,
+            subtitle: "Unpublished invitations",
+            status: "draft",
+            created_at: untitledDrafts[0].created_at,
+            href: `/dashboard/events?kind=invitation&status=draft`,
+          });
+        }
+
+        return items;
+      })(),
     },
     {
       key: "businesses",
@@ -346,16 +380,16 @@ export async function getMyThingsData(
     },
   ];
 
-  // Only show personal sections that actually have items
-  const visiblePersonalSections = personalSections.filter((s) => s.items.length > 0);
+  const eventsSection = personalSections.find((s) => s.key === "events")!;
+  const donationsSection = personalSections.find((s) => s.key === "donations")!;
 
-  // If user has organizers, include My Organizers section
-  const sections: MyThingsSection[] = [];
-  if (organizersSection.items.length > 0) {
-    sections.push(organizersSection);
-  }
-  sections.push(...visiblePersonalSections);
+  // The 3 canonical account home sections: Organizers, Events, Donations
+  const sections: MyThingsSection[] = [
+    organizersSection,
+    eventsSection,
+    donationsSection,
+  ];
 
-  const hasAny = sections.length > 0;
+  const hasAny = sections.some((s) => s.items.length > 0);
   return { sections, hasAny };
 }
