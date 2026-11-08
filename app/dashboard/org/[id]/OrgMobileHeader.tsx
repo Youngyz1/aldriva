@@ -40,7 +40,7 @@ export default function OrgMobileHeader({
 
   return (
     <>
-      <div className="sticky top-16 z-30 flex items-center justify-between border-b border-zinc-200 bg-white px-4 py-3 lg:hidden">
+      <div className="sticky top-14 sm:top-16 z-30 flex items-center justify-between border-b border-zinc-200 bg-white px-4 py-3 lg:hidden">
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-black text-zinc-900">{org.name}</p>
         </div>
