@@ -1,5 +1,5 @@
--- migration_231_overview_rollups_rollback.sql
--- Rollback twin for migration_231_overview_rollups.sql.
+-- migration_223_overview_rollups_rollback.sql
+-- Rollback twin for migration_223_overview_rollups.sql.
 
 BEGIN;
 

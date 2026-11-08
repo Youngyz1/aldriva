@@ -69,7 +69,7 @@ Common parameters: `p_organizer_id uuid`, `p_business_id uuid NULL`, `p_from tim
 `p_tz text`. Buckets use `(ts AT TIME ZONE p_tz)::date`; invalid timezones are rejected app-side
 (`lib/date-timezone.ts:40`).
 
-### 3.1 `overview_sales_rollup` — migration 231
+### 3.1 `overview_sales_rollup` — migration 223
 
 Returns: `total_count, gross_amount, collected_amount, outstanding_amount, refunded_count, currency,
 by_day jsonb, by_status jsonb, previous_period jsonb`.
@@ -79,7 +79,7 @@ counts. Multi-currency: group by `currency`, return the primary plus `currencies
 Indexes: `(business_id, created_at DESC)`, `(organizer_id, payment_status, created_at DESC)`. Verify whether
 174 already added a composite before adding.
 
-### 3.2 `overview_bookings_rollup` — migration 231
+### 3.2 `overview_bookings_rollup` — migration 223
 
 Parameter adds `p_booking_type text[]` (`{table}` for reservations, `{appointment}` only for bookings; rental track is deferred).
 Returns: `pending_count, confirmed_count, today_count, next_starts_at, no_show_count_30d,
@@ -90,7 +90,7 @@ Indexes: existing `(organizer_id, status, starts_at)` from 176; add `(business_i
 and `(organizer_id, booking_type, starts_at)`.
 **`booking_details` is not aggregated in SQL** beyond `service_type`; JSON keys are read app-side.
 
-### 3.3 `overview_events_rollup` — migration 231
+### 3.3 `overview_events_rollup` — migration 223
 
 Returns: `events_upcoming, tickets_sold, tickets_checked_in, guests_confirmed, next_event_at, per_event jsonb`.
 Sources: `events` (`event_date`, `status`, `organizer_id`), `tickets`, `ticket_orders`, `ticket_checkins`,
@@ -98,7 +98,7 @@ Sources: `events` (`event_date`, `status`, `organizer_id`), `tickets`, `ticket_o
 lookup ignores `p_from`.
 Indexes: `events(organizer_id, event_date)`, FK indexes on `event_id` (verify each exists).
 
-### 3.4 `overview_donations_rollup` — migration 231
+### 3.4 `overview_donations_rollup` — migration 223
 
 Returns: `raised_by_currency jsonb, donor_count, gift_count, average_gift, previous_period jsonb, by_day jsonb`.
 Sources: `donations` (`amount`, `currency`, `created_at`, `fundraiser_id`, `status`), joined to `fundraisers`
@@ -111,7 +111,7 @@ directly from `donations` rows (`donations.amount` filtered by `created_at`), **
 Exclusions: non-succeeded donations (`status != 'succeeded'`). No shares/views/conversion — those columns do not exist (audit `03`).
 Indexes: `donations(fundraiser_id, created_at)`, `fundraisers(organizer_id)`.
 
-### 3.5 `overview_catalog_counts` — migration 231
+### 3.5 `overview_catalog_counts` — migration 223
 
 Returns one row: `menu_items, menu_sections, services_active, services_missing_price, products_active,
 products_no_image`.
@@ -120,7 +120,7 @@ Sources: `menu_items`, `menu_sections`, `services` (`is_active` confirmed in use
 `products`.
 Indexes: `(business_id)` on `menu_items`/`products`, `(organizer_id, is_active)` on `services`.
 
-### 3.6 `overview_activity_feed` — migration 231
+### 3.6 `overview_activity_feed` — migration 223
 
 Returns up to `p_limit` rows `{kind, at, title_key, params jsonb, href_suffix, amount, currency}`.
 Sources: union of `orders`, `reservations`, `donations`, `reviews` — each projected to the same shape.

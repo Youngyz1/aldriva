@@ -3,9 +3,7 @@
 Eight PRs, each independently shippable (the app renders correctly after every merge). Order follows the
 brief; the mobile nav is its own PR (8). No PR may be combined with the untracked migrations 215/216/220.
 
-**Migration numbers:** 230–249 reserved for this effort. This plan consumes **230** (fundraiser end date) and
-**231** (overview aggregation). Both need forward + `_rollback` twins in `db/` and a timestamped mirror in
-`supabase/migrations/` (no rollback mirrors there). Next free after this plan: 232.
+**Migration numbers:** This plan consumes **223** (overview aggregation). Needs forward + `_rollback` twins in `db/`.
 
 ---
 
@@ -45,13 +43,11 @@ bookings are reservations (`03` §1).
 
 ---
 
-## PR 2 — Shell + shared components + aggregation (migration 231)
+## PR 2 — Shell + shared components + aggregation (migration 223)
 
 **Goal:** the new overview skeleton renders for every workspace, using only modules whose data source exists.
 
-Migration **231** (`overview rollups`): 6 functions per `02` §3, forward + rollback, mirror, indexes created
-`CONCURRENTLY` outside the transaction block or in a separate step (note: `CONCURRENTLY` cannot run inside the
-`BEGIN;…COMMIT;` style used by 217/218 — either accept the lock or split into its own migration **232**).
+Migration **223** (`overview rollups`): 6 functions per `02` §3, forward + rollback.
 
 Files:
 - `components/dashboard/overview/` → `EntityHeader`, `AttentionCard`, `LiveCard`, `StatCard`, `InsightCard`,
@@ -68,7 +64,7 @@ Tests: `lib/dashboard/__tests__/loaders.test.cjs` (mock client, `42P01` → `una
 
 Risk: service-role reads must stay tenant-scoped; every loader takes `organizerId` and filters on it, and the
 page still calls `checkTenantAccess` before any loader runs.
-Risk: migration 231 not applied on staging → all six modules render `unavailable` (by design, no fake zeros),
+Risk: migration 223 not applied on staging → all six modules render `unavailable` (by design, no fake zeros),
 which is acceptable for the first deploy but must be called out in the PR description.
 
 **Verification:** a seeded org with 3 orders (1 refunded, 1 unpaid) shows collected = 2 orders' paid amount,

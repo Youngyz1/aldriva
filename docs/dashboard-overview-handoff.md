@@ -41,8 +41,8 @@ Status: **PHASE A COMPLETE**
 - **`app/dashboard/org/[id]/layout.tsx`**: Double-gutter padding fix + content padding to clear the bottom bar (`pb-[calc(var(--bottom-bar-h)+1.5rem)] lg:pb-6`), mounting `<DashboardBottomBar>`.
 
 ### D. Migrations (Written, NOT Applied)
-- **`db/migration_231_overview_rollups.sql`**: 6 SECURITY DEFINER tenant-scoped rollup functions (`overview_sales_rollup`, `overview_bookings_rollup`, `overview_events_rollup`, `overview_donations_rollup`, `overview_catalog_counts`, `overview_activity_feed`).
-- **`db/migration_231_overview_rollups_rollback.sql`**: Full rollback twin.
+- **`db/migration_223_overview_rollups.sql`**: 6 SECURITY DEFINER tenant-scoped rollup functions (`overview_sales_rollup`, `overview_bookings_rollup`, `overview_events_rollup`, `overview_donations_rollup`, `overview_catalog_counts`, `overview_activity_feed`).
+- **`db/migration_223_overview_rollups_rollback.sql`**: Full rollback twin.
 
 ---
 
@@ -80,7 +80,7 @@ node --require ./scripts/test-server-only-alias.cjs --test lib/dashboard/__tests
 
 ## 4. Risks & Mitigations
 
-- **Migration 231 is draft-only**: SQL rollups are not yet applied on staging. Page components currently fall back to direct Supabase queries with tenant scoping via `createSupabaseAdmin()` and `checkTenantAccess`.
+- **Migration 223 is draft-only**: SQL rollups are not yet applied on staging. Page components currently fall back to direct Supabase queries with tenant scoping via `createSupabaseAdmin()` and `checkTenantAccess`.
 - **Landscape / Safe Area Insets**: Viewport fit (`viewportFit: cover`) will be added in PR 8 per spec; `pb-[env(safe-area-inset-bottom)]` is already in place on the bottom bar so it will safely adapt as soon as cover is enabled.
 
 ---
@@ -90,4 +90,4 @@ node --require ./scripts/test-server-only-alias.cjs --test lib/dashboard/__tests
 - PR 3: Port Fundraiser overview onto the unified shell (`/dashboard/fundraisers/{id}/overview`).
 - PR 4: Restaurant specific modules (`RestaurantModules.tsx`, Kitchen queue card).
 - PR 6: Event overview port onto the unified shell (`/dashboard/events/{id}/overview`).
-- Apply migration 230 (`fundraisers.end_date`) and 231 (`overview_rollups`) when staging migration window opens.
+- Apply migration 223 (`overview_rollups`) when staging migration window opens.

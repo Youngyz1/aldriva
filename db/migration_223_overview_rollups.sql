@@ -1,4 +1,4 @@
--- migration_231_overview_rollups.sql
+-- migration_223_overview_rollups.sql
 -- Stage 2: Operational Overview Aggregation RPCs
 -- Implements docs/design/dashboard-overview/02-module-contract.md §3.
 --
