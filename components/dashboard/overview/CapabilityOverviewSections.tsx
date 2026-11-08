@@ -45,7 +45,7 @@ export function CapabilityOverviewSections({
   const hasServices = caps.has("SERVICES");
   const hasProducts = caps.has("PRODUCTS");
   const hasEvents = caps.has("EVENTS");
-  const hasFundraising = caps.has("FUNDRAISING");
+  const hasFundraising = caps.has("DONATIONS") || (caps as Set<string>).has("FUNDRAISING");
 
   const hasAnyOperationalModule =
     hasOrdersOrMenu ||

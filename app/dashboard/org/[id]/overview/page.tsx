@@ -370,6 +370,17 @@ export default async function OrgOverviewPage({
   const totalFollowers = (followerCount ?? 0) + (org.follower_offset ?? 0);
   const totalRaised = (fundraisersData ?? []).reduce((sum, f) => sum + Number(f.raised || 0), 0);
 
+  // Augment capabilities from organizer type classification so pure events/
+  // fundraising orgs get their overview sections even with no linked business.
+  const augmentedCaps: string[] = [...(capabilities as string[])];
+  if ((organizerTypes.hasEvents || totalEvents > 0) && !augmentedCaps.includes("EVENTS")) {
+    augmentedCaps.push("EVENTS");
+  }
+  if ((organizerTypes.hasFundraisers || totalFundraisers > 0)) {
+    if (!augmentedCaps.includes("FUNDRAISING")) augmentedCaps.push("FUNDRAISING");
+    if (!augmentedCaps.includes("DONATIONS")) augmentedCaps.push("DONATIONS");
+  }
+
   // Tickets count (only queried if totalEvents > 0 to avoid wasted joins)
   let ticketsSold = 0;
   let recentEventsList: RecentEventSummary[] = [];
@@ -498,7 +509,7 @@ export default async function OrgOverviewPage({
   const widgets = resolveOverviewModules({
     context: "organizer",
     organizerTypes,
-    capabilities,
+    capabilities: augmentedCaps as typeof capabilities,
     offerings,
     features: {
       ordering: featureRes.ordering,
@@ -540,13 +551,26 @@ export default async function OrgOverviewPage({
   // event creation action. View-only roles do not receive either action.
   const canCreateInvitations = shouldShowInvitationAction(widgets);
 
+  // Hide create actions when the workspace already has content.
+  const workspaceHasContent =
+    (counts.eventCount ?? 0) > 0 ||
+    (counts.fundraiserCount ?? 0) > 0 ||
+    (counts.ordersToday ?? 0) > 0 ||
+    (counts.serviceCount ?? 0) > 0 ||
+    (counts.menuItemCount ?? 0) > 0;
+
+  // Filter create actions when workspace has content.
+  const visibleQuickActions = workspaceHasContent
+    ? quickActions.filter((a) => !String((a as { id?: unknown }).id ?? "").startsWith("create_"))
+    : quickActions;
+
   return (
     <OverviewShell
       workspaceName={org.name}
       header={
         <EntityHeader
           name={org.name}
-          statusBadge={hoursBadgeText}
+          statusBadge={primaryBusiness ? hoursBadgeText : undefined}
           currentPeriod={periodRange.kind}
           timezone={siteTimezone}
           from={periodValue.from}
@@ -565,49 +589,78 @@ export default async function OrgOverviewPage({
       {/* 2. Setup Checklist (Slim Banner) */}
       <SetupBanner steps={checklistSteps} />
 
-      {/* 3. Top Summary Row (KPIs) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <StatCard
-          label="Gross Sales"
-          value={counts.salesToday ?? 0}
-          format="money"
-          currency={counts.currency || "USD"}
-          href={`/dashboard/org/${organizerId}/orders`}
-        />
-        <StatCard
-          label="Orders"
-          value={counts.ordersToday ?? 0}
-          format="count"
-          href={`/dashboard/org/${organizerId}/orders`}
-        />
-        <StatCard
-          label="Bookings"
-          value={counts.reservationsToday ?? counts.pendingReservations ?? 0}
-          format="count"
-          href={`/dashboard/org/${organizerId}/reservations`}
-        />
-        <StatCard
-          label="Total Raised"
-          value={counts.totalRaised ?? 0}
-          format="money"
-          currency={counts.currency || "USD"}
-          href={`/dashboard/org/${organizerId}/fundraisers`}
-        />
-      </div>
+      {/* 3. Top Summary Row — only cards relevant to enabled capabilities */}
+      {(() => {
+        const hasCommerce = augmentedCaps.some((c: string) =>
+          ["ORDERS", "ONLINE_ORDERING", "MENU"].includes(c)
+        ) || organizerTypes.hasBusiness;
+        const hasBookingsCap = augmentedCaps.some((c: string) =>
+          ["BOOKINGS", "APPOINTMENTS", "RESERVATIONS", "TABLES"].includes(c)
+        );
+        const cards = [];
+        if (hasCommerce) {
+          cards.push(
+            <StatCard
+              key="sales"
+              label="Gross Sales"
+              value={counts.salesToday ?? 0}
+              format="money"
+              currency={counts.currency || "USD"}
+              href={`/dashboard/org/${organizerId}/orders`}
+            />,
+            <StatCard
+              key="orders"
+              label="Orders"
+              value={counts.ordersToday ?? 0}
+              format="count"
+              href={`/dashboard/org/${organizerId}/orders`}
+            />
+          );
+        }
+        if (hasBookingsCap || hasReservationsModule) {
+          cards.push(
+            <StatCard
+              key="bookings"
+              label="Bookings"
+              value={counts.reservationsToday ?? counts.pendingReservations ?? 0}
+              format="count"
+              href={`/dashboard/org/${organizerId}/reservations`}
+            />
+          );
+        }
+        if (organizerTypes.hasFundraisers) {
+          cards.push(
+            <StatCard
+              key="raised"
+              label="Total Raised"
+              value={counts.totalRaised ?? 0}
+              format="money"
+              currency={counts.currency || "USD"}
+              href={`/dashboard/org/${organizerId}/fundraisers`}
+            />
+          );
+        }
+        if (cards.length === 0) return null;
+        return (
+          <div className={`grid gap-3 ${cards.length <= 2 ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4"}`}>
+            {cards}
+          </div>
+        );
+      })()}
 
       {/* 4. Primary Action Area */}
-      {quickActions.length > 0 && (
+      {visibleQuickActions.length > 0 && (
         <QuickActions
-          actions={quickActions}
+          actions={visibleQuickActions}
           organizerId={organizerId}
-          additionalAction={canCreateInvitations ? <CreateInvitationButton label="+ New Invitation" className="px-4 py-2.5" /> : null}
+          additionalAction={(!workspaceHasContent && canCreateInvitations) ? <CreateInvitationButton label="+ New Invitation" className="px-4 py-2.5" /> : null}
         />
       )}
 
       {/* 5. Capability-Composed Sections (Bookings, Services, Orders/Menu, Products, Events, Fundraising, Reviews) */}
       <CapabilityOverviewSections
         organizerId={organizerId}
-        capabilities={capabilities}
+        capabilities={augmentedCaps as readonly import("@/lib/business-taxonomy").Capability[]}
         fromIso={periodRange.fromIso}
         toIso={periodRange.toIso}
         timezone={siteTimezone}
@@ -616,3 +669,5 @@ export default async function OrgOverviewPage({
     </OverviewShell>
   );
 }
+
+

@@ -33,7 +33,7 @@ export function StatCard({
 }: StatCardProps) {
   if (loading) {
     return (
-      <div className="min-h-[88px] flex flex-col justify-between border-b border-zinc-200/80 pb-2.5 sm:border sm:border-zinc-200 sm:rounded-xl sm:p-3.5 bg-white animate-pulse">
+      <div className="min-h-[88px] flex flex-col justify-between rounded-xl border border-zinc-200 p-4 bg-white animate-pulse">
         <div className="h-3 w-20 bg-zinc-200 rounded" />
         <div className="h-7 w-28 bg-zinc-200 rounded my-1" />
         <div className="h-3 w-16 bg-zinc-100 rounded" />
@@ -59,7 +59,7 @@ export function StatCard({
   }
 
   const content = (
-    <div className="min-h-[88px] flex flex-col justify-between border-b border-zinc-200/80 pb-2.5 sm:border sm:border-zinc-200 sm:rounded-xl sm:p-3.5 bg-white transition hover:bg-zinc-50/50">
+    <div className="min-h-[88px] flex flex-col justify-between rounded-xl border border-zinc-200 p-4 bg-white transition hover:bg-zinc-50/50">
       <div className="flex items-center justify-between gap-1">
         <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 truncate">
           {label}

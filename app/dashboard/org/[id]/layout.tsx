@@ -173,13 +173,21 @@ export default async function OrgDashboardLayout({
     }
   }
 
+  const bottomBarCaps: string[] = [...capabilities];
+  if (organizerTypes.hasEvents && !bottomBarCaps.includes("EVENTS")) {
+    bottomBarCaps.push("EVENTS");
+  }
+  if (organizerTypes.hasFundraisers && !bottomBarCaps.includes("DONATIONS")) {
+    bottomBarCaps.push("DONATIONS");
+  }
+
   return (
     <div className="flex min-h-screen bg-zinc-100">
       <OrgDashboardSidebar org={org} organizerTypes={organizerTypes} hasProducts={hasProducts} hasMenuRows={hasMenuRows} hasServiceRows={hasServiceRows} hasReservationRows={hasReservationRows} capabilities={capabilities} offerings={offerings} />
 
       {/* Main content area */}
       <main className="min-w-0 flex-1">
-        <OrgMobileHeader org={org} organizerTypes={organizerTypes} hasProducts={hasProducts} hasMenuRows={hasMenuRows} hasServiceRows={hasServiceRows} hasReservationRows={hasReservationRows} capabilities={capabilities} offerings={offerings} />
+        <OrgMobileHeader org={org} />
         <OrgApprovalBanner approvalState={approvalState} />
         <div className="mx-auto max-w-6xl px-4 pt-4 sm:px-6 lg:px-8 pb-[calc(var(--bottom-bar-h)+1.5rem)] lg:pb-6">
           {children}
@@ -187,9 +195,10 @@ export default async function OrgDashboardLayout({
         <DashboardBottomBar
           orgId={id}
           hasLiveDomain={organizerTypes.hasBusiness || organizerTypes.hasEvents || organizerTypes.hasFundraisers}
-          capabilities={capabilities}
+          capabilities={bottomBarCaps}
         />
       </main>
     </div>
   );
 }
+

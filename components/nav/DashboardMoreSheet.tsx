@@ -20,6 +20,8 @@ import {
   IconChevronRight as ChevronRight,
   IconArrowLeft as ArrowLeft,
   IconX as X,
+  IconCalendarPlus,
+  IconHeart,
 } from "@tabler/icons-react";
 
 export interface DashboardMoreSheetProps {
@@ -54,6 +56,8 @@ export function DashboardMoreSheet({
   const caps = new Set(capabilities || []);
   const hasMenu = caps.has("MENU") || caps.has("ORDERS") || caps.has("ONLINE_ORDERING");
   const hasTables = caps.has("TABLES") || caps.has("RESERVATIONS");
+  const hasEvents = caps.has("EVENTS");
+  const hasFundraisers = caps.has("FUNDRAISING") || caps.has("DONATIONS");
 
   const moreItems: Array<{
     label: string;
@@ -61,6 +65,20 @@ export function DashboardMoreSheet({
     icon: React.ComponentType<{ className?: string }>;
     show: boolean;
   }> = [
+    // ── Create actions (top of sheet) ─────────────────────────────────────
+    {
+      label: "+ New Event",
+      href: `/dashboard/org/${orgId}/events/new`,
+      icon: IconCalendarPlus,
+      show: hasEvents || (!hasEvents && !hasFundraisers),
+    },
+    {
+      label: "+ New Fundraiser",
+      href: `/dashboard/org/${orgId}/fundraisers/new`,
+      icon: IconHeart,
+      show: hasFundraisers,
+    },
+    // ── Workspace nav ──────────────────────────────────────────────────────
     {
       label: "Website",
       href: `/dashboard/org/${orgId}/website`,

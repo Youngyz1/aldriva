@@ -1,5 +1,6 @@
 import {
   IconActivity,
+  IconArmchair,
   IconBook,
   IconBriefcase,
   IconBuilding,
@@ -51,6 +52,7 @@ export const PLATFORM_NAV_ICONS: Record<string, NavIcon> = {
   Star: IconStar,
   ImageIcon: IconPhoto,
   QrCode: IconQrcode,
+  Armchair: IconArmchair,
   CheckCircle2: IconCircleCheck,
   Edit3: IconEdit,
   ExternalLink: IconExternalLink,
