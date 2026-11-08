@@ -1601,5 +1601,121 @@
     "noGroups": "Aucun groupe réutilisable pour le moment.",
     "changedReload": "Cette donnée a changé. Rechargez le plat et réessayez.",
     "upgradeRefused": "Ce JSON ne peut pas être converti : {reason}"
+  },
+  "Status": {
+    "order": {
+      "pending": "En attente",
+      "accepted": "Acceptée",
+      "preparing": "En préparation",
+      "ready": "Prête",
+      "picked_up": "Récupérée",
+      "out_for_delivery": "En cours de livraison",
+      "delivered": "Livrée",
+      "completed": "Terminée",
+      "cancelled": "Annulée"
+    },
+    "order_payment": {
+      "unpaid": "Non payé",
+      "paid": "Payé",
+      "refunded": "Remboursé"
+    },
+    "reservation": {
+      "pending": "En attente",
+      "confirmed": "Confirmée",
+      "declined": "Refusée",
+      "seated": "Installé",
+      "completed": "Terminée",
+      "no_show": "Non présenté",
+      "cancelled": "Annulée"
+    },
+    "reservation_payment": {
+      "unpaid": "Non payé",
+      "deposit_pending": "Acompte en attente",
+      "deposit_paid": "Acompte payé",
+      "paid": "Payé",
+      "refunded": "Remboursé",
+      "waived": "Exonéré"
+    },
+    "booking": {
+      "pending": "En attente",
+      "confirmed": "Confirmée",
+      "declined": "Refusée",
+      "seated": "Installé",
+      "completed": "Terminée",
+      "no_show": "Non présenté",
+      "cancelled": "Annulée"
+    },
+    "event": {
+      "draft": "Brouillon",
+      "pending": "En attente de validation",
+      "approved": "Approuvé",
+      "rejected": "Rejeté"
+    },
+    "fundraiser": {
+      "pending_review": "En attente de validation",
+      "published": "Publié",
+      "rejected": "Rejeté",
+      "active": "Actif",
+      "paused": "En pause",
+      "completed": "Terminé"
+    },
+    "donation": {
+      "pending": "En attente",
+      "succeeded": "Réussi",
+      "completed": "Terminé",
+      "failed": "Échoué",
+      "refunded": "Remboursé"
+    },
+    "payout": {
+      "requested": "Demandé",
+      "processing": "En traitement",
+      "completed": "Terminé",
+      "failed": "Échoué",
+      "cancelled": "Annulé"
+    },
+    "ticket_order": {
+      "pending": "En attente",
+      "valid": "Valide",
+      "used": "Utilisé",
+      "cancelled": "Annulé",
+      "refunded": "Remboursé"
+    },
+    "fulfilment_type": {
+      "pickup": "À emporter",
+      "delivery": "Livraison",
+      "dine_in": "Sur place"
+    },
+    "dine_in_confirmation": {
+      "not_applicable": "Non applicable",
+      "pending": "En attente",
+      "confirmed": "Confirmé",
+      "declined": "Refusé"
+    },
+    "booking_type": {
+      "table": "Table",
+      "rental": "Location",
+      "appointment": "Rendez-vous"
+    }
+  },
+  "Overview": {
+    "title": "Vue d'ensemble",
+    "empty": "Aucune donnée disponible",
+    "error": "Impossible de charger cette section",
+    "kpi_sales": "Ventes",
+    "trend_sales": "Tendance des ventes",
+    "live_orders": "Commandes en cours",
+    "kpi_reservations": "Réservations",
+    "live_reservations": "Réservations en direct",
+    "kpi_bookings": "Rendez-vous",
+    "live_bookings": "Rendez-vous en direct",
+    "event_metrics": "Événements",
+    "live_events": "Événements en direct",
+    "fundraiser_metrics": "Collectes",
+    "live_donations": "Dons en direct",
+    "catalog_menu": "Menu",
+    "catalog_services": "Services",
+    "catalog_products": "Produits",
+    "recent_activity": "Activité récente",
+    "attention": "Actions requises"
   }
 }

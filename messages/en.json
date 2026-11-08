@@ -1601,5 +1601,121 @@
     "noGroups": "No reusable groups yet.",
     "changedReload": "This changed by someone else. Reload this menu item and try again.",
     "upgradeRefused": "This JSON cannot be upgraded: {reason}"
+  },
+  "Status": {
+    "order": {
+      "pending": "Pending",
+      "accepted": "Accepted",
+      "preparing": "Preparing",
+      "ready": "Ready",
+      "picked_up": "Picked up",
+      "out_for_delivery": "Out for delivery",
+      "delivered": "Delivered",
+      "completed": "Completed",
+      "cancelled": "Cancelled"
+    },
+    "order_payment": {
+      "unpaid": "Unpaid",
+      "paid": "Paid",
+      "refunded": "Refunded"
+    },
+    "reservation": {
+      "pending": "Pending",
+      "confirmed": "Confirmed",
+      "declined": "Declined",
+      "seated": "Seated",
+      "completed": "Completed",
+      "no_show": "No show",
+      "cancelled": "Cancelled"
+    },
+    "reservation_payment": {
+      "unpaid": "Unpaid",
+      "deposit_pending": "Deposit pending",
+      "deposit_paid": "Deposit paid",
+      "paid": "Paid",
+      "refunded": "Refunded",
+      "waived": "Waived"
+    },
+    "booking": {
+      "pending": "Pending",
+      "confirmed": "Confirmed",
+      "declined": "Declined",
+      "seated": "Seated",
+      "completed": "Completed",
+      "no_show": "No show",
+      "cancelled": "Cancelled"
+    },
+    "event": {
+      "draft": "Draft",
+      "pending": "Pending review",
+      "approved": "Approved",
+      "rejected": "Rejected"
+    },
+    "fundraiser": {
+      "pending_review": "Pending review",
+      "published": "Published",
+      "rejected": "Rejected",
+      "active": "Active",
+      "paused": "Paused",
+      "completed": "Completed"
+    },
+    "donation": {
+      "pending": "Pending",
+      "succeeded": "Succeeded",
+      "completed": "Completed",
+      "failed": "Failed",
+      "refunded": "Refunded"
+    },
+    "payout": {
+      "requested": "Requested",
+      "processing": "Processing",
+      "completed": "Completed",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "ticket_order": {
+      "pending": "Pending",
+      "valid": "Valid",
+      "used": "Used",
+      "cancelled": "Cancelled",
+      "refunded": "Refunded"
+    },
+    "fulfilment_type": {
+      "pickup": "Pickup",
+      "delivery": "Delivery",
+      "dine_in": "Dine in"
+    },
+    "dine_in_confirmation": {
+      "not_applicable": "Not applicable",
+      "pending": "Pending",
+      "confirmed": "Confirmed",
+      "declined": "Declined"
+    },
+    "booking_type": {
+      "table": "Table",
+      "rental": "Rental",
+      "appointment": "Appointment"
+    }
+  },
+  "Overview": {
+    "title": "Overview",
+    "empty": "No data available",
+    "error": "Could not load this section",
+    "kpi_sales": "Sales",
+    "trend_sales": "Sales Trend",
+    "live_orders": "Live Orders",
+    "kpi_reservations": "Reservations",
+    "live_reservations": "Live Reservations",
+    "kpi_bookings": "Bookings",
+    "live_bookings": "Live Bookings",
+    "event_metrics": "Events",
+    "live_events": "Live Events",
+    "fundraiser_metrics": "Fundraising",
+    "live_donations": "Live Donations",
+    "catalog_menu": "Menu",
+    "catalog_services": "Services",
+    "catalog_products": "Products",
+    "recent_activity": "Recent Activity",
+    "attention": "Needs Attention"
   }
 }
