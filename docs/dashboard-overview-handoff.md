@@ -1,8 +1,87 @@
-# Dashboard Overview Redesign — Phase A Handoff
+# Dashboard Overview Redesign — Status & Handoff
 
 Date: 2026-11-08  
 Branch: `feat/dashboard-overview-redesign`  
-Status: **PHASE A COMPLETE**
+Status: **PHASE A & PHASE B COMPLETED; MOBILE NAV & EVENT OVERVIEW REFINED**
+
+---
+
+## 1. What was built & refined
+
+### A. Capability-Composed Overview Shell & Detection (Items 1, 2, 3)
+- **Capability detection for pure events & fundraiser orgs**: `app/dashboard/org/[id]/overview/page.tsx` and `layout.tsx` augment business taxonomy capabilities with synthetic `"EVENTS"` and `"FUNDRAISING"` / `"DONATIONS"` based on `organizerTypes` and non-zero counts. An org with events or fundraisers displays the relevant `EventsSection` and `FundraisingSection` (via `CapabilityOverviewSections`) rather than prematurely falling back to the generic overview.
+- **Relevant KPI cards only**: The top summary row in `OrgOverviewPage` conditionally renders Gross Sales & Orders only for commerce orgs (`ORDERS`, `ONLINE_ORDERING`, `MENU`, or `hasBusiness`), Bookings only for businesses with booking/reservation capabilities, and Total Raised only when fundraisers exist. Pure event orgs do not show empty or misleading commerce cards.
+- **"Hours not configured" suppression**: `EntityHeader` only receives and displays `statusBadge` for workspaces associated with a primary business (`primaryBusiness !== null`).
+- **Create actions hidden when workspace has content**: When an org already has items (events, fundraisers, orders, menu items, or services), create actions (`create_event`, `create_fundraiser`, and `CreateInvitationButton`) are hidden from the primary overview body. When empty, create prompts remain prominent. One "+ New" / "+ New Event" entry is preserved in the mobile More sheet.
+
+### B. Mobile Navigation (Items 4, 5, 7, 8, 9)
+- **Single mobile bottom bar for Org Workspace**: `components/nav/DashboardBottomBar.tsx` dynamically adapts tabs based on enabled capabilities:
+  - Tab 1: Overview
+  - Tab 2: Events (if `hasEvents`), Live ops (if commerce `hasOrders || hasBookings`), Fundraisers (if fundraiser-only), or Website
+  - Tab 3: Fundraisers (if events + fundraisers), Manage (if commerce/services/menu/products), or collapses into a 3-tab layout
+  - Tab 4: More (opens `DashboardMoreSheet`)
+- **Drawer removal on Org Mobile**: `app/dashboard/org/[id]/OrgMobileHeader.tsx` removes the hamburger button and slide-out drawer, collapsing the top into a single compact bar with back link and organization title.
+- **Event Mobile Bottom Bar**: `components/nav/EventBottomBar.tsx` mounts a 4-tab bar (Overview, Check-ins, Scanner, More) for `/dashboard/events/[id]/*` routes.
+- **Event Mobile Drawer Removed**: `components/management/ManagementShell.tsx` updated with `hideHamburger` and `bottomBarPadding` flags. When `hideHamburger` is set and `mobileHeaderSlot` (EventSwitcher) is present, the duplicate mobile header collapses into one compact switcher header.
+- **Distinct Nav Icons**: Every nav item uses its own dedicated Tabler icon (`IconCalendar`, `IconHeart`, `IconActivity`, `IconCheckbox`, `IconQrcode`, `IconArmchair`, `IconTicket`, `IconPhoto`, etc.) with no repeated generic grid (`LayoutDashboard`) icons. Added `IconArmchair` to `components/nav/platform-nav-icons.ts`.
+- **Responsive Padding**: Both org and event layouts apply `pb-[calc(var(--bottom-bar-h)+1.5rem)]` on mobile, ensuring page contents are never obscured by bottom bars at 360px, 390px, or 430px viewports.
+
+### C. Event Overview Screen (Item 6)
+- **`app/dashboard/events/[id]/overview/page.tsx`**:
+  - Replaced improper Door Scanner `StatCard` with a `QuickActionTile` secondary variant.
+  - Subtitle interpolation cleans up stray separators (omits city + separator when `event.city` is null).
+  - Quick action links transformed into full-size 2-column action tiles (Door Scanner, Check-ins & Roster, Operations, Seating, Guests & RSVPs, Invitation Builder / Preview, Public/Private Page).
+  - `StatCard` component styled with `rounded-xl border border-zinc-200 p-4 bg-white` on all viewports, ensuring minimum 16px padding and rounded corners consistent with org cards.
+
+---
+
+## 2. Test Verification
+
+Run targeted test suite:
+```powershell
+node --require ./scripts/test-server-only-alias.cjs --test lib/dashboard/__tests__/status-map.test.cjs lib/dashboard/__tests__/module-registry.test.cjs lib/dashboard/__tests__/date-range.test.cjs lib/dashboard/__tests__/bottom-bar.test.cjs lib/dashboard/__tests__/phase-b-overview.test.cjs lib/__tests__/org-dashboard-modules.test.cjs lib/__tests__/phase5-overview.test.cjs
+```
+**Result**: 128 tests pass, 0 fail.
+
+Run TypeScript check:
+```powershell
+node node_modules/typescript/bin/tsc --noEmit
+```
+**Result**: 0 errors.
+
+Run ESLint check on modified files:
+```powershell
+.\node_modules\.bin\eslint <changed files>
+```
+**Result**: 0 errors, 0 warnings.
+
+---
+
+## 3. Manual Staging Test Steps
+
+1. **Organization Capability Detection (Org ID: `9e5c45f9-3bf9-41e0-bf85-865ee077b7da`)**:
+   - Navigate to `/dashboard/org/9e5c45f9-3bf9-41e0-bf85-865ee077b7da/overview`.
+   - Verify that Events and/or Fundraising sections appear with real counts, upcoming events/fundraisers, and recent activity via `CapabilityOverviewSections`.
+   - Verify that the generic overview fallback is NOT shown when events or fundraising data exists.
+2. **Conditional KPI Cards**:
+   - Verify that non-commerce organizations display only relevant KPI cards (e.g., Total Raised or Tickets, NOT Gross Sales or Orders).
+   - Verify that "Hours not configured" is absent from the entity header if the organization does not have a linked business with hours.
+3. **Create Actions Gate**:
+   - In an organization with content, verify that "+ New Event", "+ New Fundraiser", and "+ New Invitation" are absent from the overview surface.
+   - Tap "More" in the mobile bottom bar; verify "+ New Event" or "+ New Fundraiser" appears at the top of the menu.
+   - In a completely new/empty workspace, verify that the primary create prompts remain visible.
+4. **Mobile Navigation & Stacking (360px, 390px, 430px)**:
+   - On mobile viewports, verify that the org overview displays exactly ONE bottom bar (Overview, Events/Live ops, Fundraisers/Manage, More) and NO top hamburger button/drawer.
+   - Verify the sticky top header is a single compact bar with back link and organization name.
+   - Scroll to the bottom of the overview: confirm all content is visible above the bottom bar with safe-area spacing (`pb-[calc(var(--bottom-bar-h)+1.5rem)]`).
+5. **Event Overview & Mobile Nav (`/dashboard/events/{id}/overview`)**:
+   - Navigate to `/dashboard/events/<event-id>/overview`.
+   - Verify the top header collapses into a single compact header (event switcher) without a duplicate title or duplicate hamburger.
+   - Verify the subtitle format: no stray "·" when city is missing.
+   - Verify StatCards have rounded corners, minimum 16px padding (`p-4`), and clean tabular numbers.
+   - Verify Door Scanner is a full-size action tile, not a stat card.
+   - Verify the Event mobile bottom bar displays 4 tabs: Overview, Check-ins, Scanner, More.
+   - Tap "More": verify the event bottom sheet opens with Operations, Memories, Ticket Design, Seating, Team & Staff, and Edit Details. Tap each item to verify navigation and distinct icons.
 
 ---
 
