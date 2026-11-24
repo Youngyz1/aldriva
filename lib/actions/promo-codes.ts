@@ -10,11 +10,10 @@ import {
   PROMO_CODE_MAX_LENGTH,
   PROMO_PERCENT_MIN,
   PROMO_PERCENT_MAX,
+  PROMO_READ_ROLES,
+  PROMO_MANAGE_ROLES,
   type PromoCodeRow,
 } from "@/lib/promo-codes";
-
-export const PROMO_READ_ROLES: EntityRole[] = ["owner", "admin", "manager", "editor", "finance"];
-export const PROMO_MANAGE_ROLES: EntityRole[] = ["owner", "admin", "manager"];
 
 export interface CreateStorePromoInput {
   code: string;
@@ -83,7 +82,7 @@ export async function listStorePromoCodes(organizerId: string): Promise<PromoAct
     .order("created_at", { ascending: false });
 
   if (error) {
-    return { success: false, error: error.message };
+    return { success: false, error: "Failed to load promo codes" };
   }
 
   return { success: true, data: (data as PromoCodeRow[]) ?? [] };
@@ -211,7 +210,7 @@ export async function createStorePromoCode(
         error: "A promo code with this name already exists for your store.",
       };
     }
-    return { success: false, error: error.message };
+    return { success: false, error: "Failed to create promo code" };
   }
 
   revalidatePath(`/dashboard/org/${organizerId}/products`);
@@ -333,7 +332,7 @@ export async function updateStorePromoCode(
     .single();
 
   if (error) {
-    return { success: false, error: error.message };
+    return { success: false, error: "Failed to create promo code" };
   }
 
   revalidatePath(`/dashboard/org/${organizerId}/products`);
@@ -363,7 +362,7 @@ export async function toggleStorePromoCodeActive(
     .single();
 
   if (error) {
-    return { success: false, error: error.message };
+    return { success: false, error: "Failed to create promo code" };
   }
 
   revalidatePath(`/dashboard/org/${organizerId}/products`);
@@ -390,7 +389,7 @@ export async function deleteStorePromoCode(
     .eq("tenant_id", organizerId);
 
   if (error) {
-    return { success: false, error: error.message };
+    return { success: false, error: "Failed to create promo code" };
   }
 
   revalidatePath(`/dashboard/org/${organizerId}/products`);

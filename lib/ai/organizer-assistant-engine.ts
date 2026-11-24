@@ -70,7 +70,10 @@ export async function runOrganizerAssistantTurn(
 ): Promise<AssistantTurnResult> {
   // 1. Guard checks: Screen untrusted user input
   const inputGuard = screenUntrustedInput(userPrompt);
-  if (inputGuard.verdict === "rejected") {
+  if (
+    inputGuard.verdict === "rejected" ||
+    (inputGuard.verdict === "flagged" && !inputGuard.sanitizedText.trim())
+  ) {
     return {
       text: "I am unable to process that request as it contains blocked patterns or potential injection formatting.",
       toolStepsCount: 0,
@@ -95,7 +98,7 @@ export async function runOrganizerAssistantTurn(
   const messages: AIMessage[] = [
     { role: "system", content: ORGANIZER_ASSISTANT_SYSTEM_PROMPT },
     ...history.slice(-10), // keep recent context
-    { role: "user", content: inputGuard.sanitized },
+    { role: "user", content: inputGuard.sanitizedText },
   ];
 
   let toolStepsCount = 0;
@@ -183,11 +186,13 @@ export async function runOrganizerAssistantTurn(
   }
 
   // 6. Screen output before returning
-  const screenedOutput = screenModelOutput(finalText);
-  const cleanText =
-    screenedOutput.verdict === "rejected"
-      ? "The assistant response could not be displayed due to safety screening."
-      : screenedOutput.sanitized;
+  const screenedOutput = screenModelOutput(finalText, "organizer_assistant_turn");
+  let cleanText = finalText;
+  if (screenedOutput.verdict === "rejected") {
+    cleanText = "The assistant response could not be displayed due to safety screening.";
+  } else if (screenedOutput.verdict === "flagged" && screenedOutput.sanitised) {
+    cleanText = screenedOutput.sanitised;
+  }
 
   return {
     text: cleanText,

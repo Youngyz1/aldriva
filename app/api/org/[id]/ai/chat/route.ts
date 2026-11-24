@@ -27,7 +27,7 @@ export async function POST(
 
   // 3. Rate limiting (20 req / 60s per user+org)
   const rateLimitKey = `${user.id}:${organizerId}`;
-  const rateLimitResponse = await enforceRateLimit(request, "organizerAiChat", rateLimitKey);
+  const rateLimitResponse = await enforceRateLimit("organizerAiChat", request, rateLimitKey);
   if (rateLimitResponse) {
     return rateLimitResponse;
   }
@@ -48,7 +48,7 @@ export async function POST(
   // 5. Execute turn
   const result = await sendOrganizerMessageAction(organizerId, message.trim(), conversationId);
   if (!result.ok) {
-    return NextResponse.json({ error: result.error || "Turn execution failed" }, { status: 400 });
+    return NextResponse.json({ error: "Turn execution failed" }, { status: 400 });
   }
 
   return NextResponse.json({

@@ -47,6 +47,7 @@ export interface OrgNavModule {
   visibility: OrgNavVisibility;
   /** False for reserved items whose routes do not exist yet — never rendered. */
   routeExists: boolean;
+  roles?: readonly string[];
 }
 
 /**
@@ -64,6 +65,7 @@ export const ORG_NAV_MODULES: readonly OrgNavModule[] = MODULE_REGISTRY
     icon: m.nav.icon,
     visibility: m.nav.visibility,
     routeExists: m.routeExists ?? true,
+    roles: m.nav.roles,
   }));
 
 export interface OrgNavSignalCounts {

@@ -257,8 +257,9 @@ export async function getBusinessSummary(
     completedOrdersCount,
   };
 
+  const screened = screenToolResult("getBusinessSummary", [summary] as object[], "summary");
   logToolInvocation(ctx, null, "getBusinessSummary", _args, "allowed", "success", 1);
-  return screenToolResult(summary);
+  return (screened[0] ?? summary) as Record<string, unknown>;
 }
 
 export async function listRecentOrders(
@@ -303,8 +304,9 @@ export async function listRecentOrders(
     };
   });
 
-  logToolInvocation(ctx, null, "listRecentOrders", args, "allowed", "success", safeOrders.length);
-  return screenToolResult({ orders: safeOrders, count: safeOrders.length });
+  const screenedOrders = screenToolResult("listRecentOrders", safeOrders as object[], "order");
+  logToolInvocation(ctx, null, "listRecentOrders", args, "allowed", "success", screenedOrders.length);
+  return { orders: screenedOrders, count: screenedOrders.length };
 }
 
 export async function searchMenu(
@@ -340,8 +342,9 @@ export async function searchMenu(
     dietaryTags: item.dietary_tags,
   }));
 
-  logToolInvocation(ctx, null, "searchMenu", args, "allowed", "success", items.length);
-  return screenToolResult({ items, count: items.length });
+  const screenedItems = screenToolResult("searchMenu", items as object[], "menu_item");
+  logToolInvocation(ctx, null, "searchMenu", args, "allowed", "success", screenedItems.length);
+  return { items: screenedItems, count: screenedItems.length };
 }
 
 export async function listServicesAndBookings(
@@ -385,12 +388,14 @@ export async function listServicesAndBookings(
     status: r.status,
   }));
 
-  logToolInvocation(ctx, null, "listServicesAndBookings", args, "allowed", "success", services.length + reservations.length);
-  return screenToolResult({
-    services,
-    upcomingBookings: reservations,
+  const screenedServices = screenToolResult("listServicesAndBookings", services as object[], "service");
+  const screenedReservations = screenToolResult("listServicesAndBookings", reservations as object[], "reservation");
+  logToolInvocation(ctx, null, "listServicesAndBookings", args, "allowed", "success", screenedServices.length + screenedReservations.length);
+  return {
+    services: screenedServices,
+    upcomingBookings: screenedReservations,
     notice: "Phase 7 booking/reservation data is read-only.",
-  });
+  };
 }
 
 export async function setMenuItemSoldOut(

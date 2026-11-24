@@ -72,7 +72,7 @@ export async function sendOrganizerMessageAction(
       .single();
 
     if (convError || !conv) {
-      return { ok: false, error: `Failed to create conversation: ${convError?.message}` };
+      return { ok: false, error: "Failed to create conversation." };
     }
     currentConvId = conv.id;
   }
@@ -112,9 +112,8 @@ export async function sendOrganizerMessageAction(
   let turnResult: AssistantTurnResult;
   try {
     turnResult = await runOrganizerAssistantTurn(trimmed, history, ctx);
-  } catch (err: unknown) {
-    const errMsg = err instanceof Error ? err.message : "Assistant turn failed";
-    return { ok: false, error: errMsg };
+  } catch {
+    return { ok: false, error: "Assistant turn failed." };
   }
 
   // Store assistant response
@@ -306,9 +305,8 @@ export async function confirmActionProposalAction(
       message: `Action confirmed successfully: ${proposal.title}.`,
       result: executionResult,
     };
-  } catch (err: unknown) {
-    const errorMsg = err instanceof Error ? err.message : "Execution failed";
-    return { ok: false, error: errorMsg };
+  } catch {
+    return { ok: false, error: "Execution failed." };
   }
 }
 
@@ -341,7 +339,7 @@ export async function rejectActionProposalAction(
     .eq("status", "pending");
 
   if (error) {
-    return { ok: false, error: `Failed to dismiss proposal: ${error.message}` };
+    return { ok: false, error: "Failed to dismiss proposal." };
   }
 
   return { ok: true, message: "Proposal dismissed." };
