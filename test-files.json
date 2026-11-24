@@ -6,6 +6,8 @@
   "lib/__tests__/invitation-delivery-guest-invite.test.cjs",
   "lib/__tests__/invitation-delivery-source-assertions.test.cjs",
   "lib/__tests__/invitation-delivery-resend.test.cjs",
+  "lib/ai/__tests__/organizer-ai-round1.test.cjs",
+  "lib/__tests__/promo-codes-actions.test.cjs",
   "lib/articles/__tests__/articles-publishing.test.cjs",
   "lib/ai/__tests__/tenant-architecture.test.cjs",
   "lib/ai/__tests__/phase1a-hardening.test.cjs",

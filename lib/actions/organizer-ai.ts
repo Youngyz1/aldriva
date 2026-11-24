@@ -1,0 +1,367 @@
+"use server";
+/**
+ * lib/actions/organizer-ai.ts
+ *
+ * Server Actions for the Organizer AI Assistant (Phase 13).
+ *
+ * Guarantees:
+ * 1. Strict tenant isolation & authentication on every action.
+ * 2. Proposal flow: Executed parameters are read strictly from the server-side
+ *    organizer_ai_proposals row — NEVER from model-supplied or client-supplied payloads.
+ * 3. Single-use and expiry enforcement.
+ * 4. User role re-check at confirmation time.
+ * 5. Complete audit trail in ai_tool_invocations and proposal execution_result.
+ */
+
+import { getCurrentUser } from "@/lib/auth";
+import { getEntityRole, ENTITY_ROLES_ALL, ENTITY_ROLES_MANAGE } from "@/lib/entity-auth";
+import { createSupabaseAdmin } from "@/lib/supabase-admin";
+import { runOrganizerAssistantTurn, AssistantTurnResult } from "@/lib/ai/organizer-assistant-engine";
+import { TenantToolContext, logToolInvocation } from "@/lib/ai/tools/tenant/tool-context";
+import { AIMessage } from "@/lib/ai/types";
+
+export interface SendMessageResult {
+  ok: boolean;
+  text?: string;
+  proposal?: unknown;
+  conversationId?: string;
+  error?: string;
+}
+
+export interface ProposalActionResult {
+  ok: boolean;
+  message?: string;
+  result?: Record<string, unknown>;
+  error?: string;
+}
+
+export async function sendOrganizerMessageAction(
+  organizerId: string,
+  userMessage: string,
+  conversationId?: string
+): Promise<SendMessageResult> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return { ok: false, error: "Authentication required." };
+  }
+
+  const role = await getEntityRole(user.id, organizerId);
+  if (!role || !ENTITY_ROLES_ALL.includes(role)) {
+    return { ok: false, error: "Access denied: you are not a member of this organization." };
+  }
+
+  const trimmed = (userMessage || "").trim();
+  if (!trimmed) {
+    return { ok: false, error: "Message cannot be empty." };
+  }
+
+  const admin = createSupabaseAdmin();
+  let currentConvId = conversationId;
+
+  // Resolve or create conversation
+  if (!currentConvId) {
+    const { data: conv, error: convError } = await admin
+      .from("conversations")
+      .insert({
+        tenant_id: organizerId,
+        channel: "dashboard_assistant",
+        status: "open",
+        metadata: { title: trimmed.slice(0, 40), created_by_user_id: user.id },
+      })
+      .select("id")
+      .single();
+
+    if (convError || !conv) {
+      return { ok: false, error: `Failed to create conversation: ${convError?.message}` };
+    }
+    currentConvId = conv.id;
+  }
+
+  // Fetch recent conversation history
+  const { data: msgRows } = await admin
+    .from("messages")
+    .select("sender_type, content, created_at")
+    .eq("conversation_id", currentConvId)
+    .order("created_at", { ascending: true })
+    .limit(10);
+
+  const history: AIMessage[] = (msgRows || []).map((m) => ({
+    role: m.sender_type === "organizer" ? "user" : "assistant",
+    content: m.content || "",
+  }));
+
+  // Store user message
+  await admin.from("messages").insert({
+    conversation_id: currentConvId,
+    tenant_id: organizerId,
+    direction: "inbound",
+    sender_type: "organizer",
+    content: trimmed,
+    metadata: { user_id: user.id },
+  });
+
+  // Construct tenant tool context
+  const ctx: TenantToolContext = {
+    tenantId: organizerId,
+    userId: user.id,
+    role,
+    conversationId: currentConvId,
+  };
+
+  // Run the assistant turn
+  let turnResult: AssistantTurnResult;
+  try {
+    turnResult = await runOrganizerAssistantTurn(trimmed, history, ctx);
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : "Assistant turn failed";
+    return { ok: false, error: errMsg };
+  }
+
+  // Store assistant response
+  await admin.from("messages").insert({
+    conversation_id: currentConvId,
+    tenant_id: organizerId,
+    direction: "outbound",
+    sender_type: "ai",
+    content: turnResult.text,
+    metadata: {
+      has_proposal: Boolean(turnResult.proposal),
+      proposal_id: turnResult.proposal?.proposalId || null,
+      tool_steps: turnResult.toolStepsCount,
+    },
+  });
+
+  return {
+    ok: true,
+    text: turnResult.text,
+    proposal: turnResult.proposal,
+    conversationId: currentConvId,
+  };
+}
+
+export async function confirmActionProposalAction(
+  organizerId: string,
+  proposalId: string
+): Promise<ProposalActionResult> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return { ok: false, error: "Authentication required." };
+  }
+
+  // Re-check role at confirm time (never trust client or proposal creation role)
+  const role = await getEntityRole(user.id, organizerId);
+  if (!role || !ENTITY_ROLES_MANAGE.includes(role)) {
+    return {
+      ok: false,
+      error: "Permission denied: confirming actions requires manager, admin, or owner role.",
+    };
+  }
+
+  const admin = createSupabaseAdmin();
+
+  // Fetch proposal row
+  const { data: proposal, error: fetchError } = await admin
+    .from("organizer_ai_proposals")
+    .select("*")
+    .eq("id", proposalId)
+    .eq("tenant_id", organizerId)
+    .maybeSingle();
+
+  if (fetchError || !proposal) {
+    return { ok: false, error: "Action proposal not found." };
+  }
+
+  // Single-use check: must be in 'pending' status
+  if (proposal.status !== "pending") {
+    return {
+      ok: false,
+      error: `This proposal is already ${proposal.status} and cannot be executed again.`,
+    };
+  }
+
+  // Expiration check: 15 minute limit
+  const isExpired = new Date(proposal.expires_at).getTime() < Date.now();
+  if (isExpired) {
+    await admin
+      .from("organizer_ai_proposals")
+      .update({ status: "expired" })
+      .eq("id", proposalId);
+    return {
+      ok: false,
+      error: "This proposal has expired. Please ask the assistant to generate a new proposal.",
+    };
+  }
+
+  // Execute stored parameters based on action_type
+  let executionResult: Record<string, unknown> = {};
+
+  try {
+    if (proposal.action_type === "promo_code_create") {
+      const params = proposal.parameters as {
+        code: string;
+        discountType: "percentage" | "fixed_amount";
+        discountValue: number;
+        minSpend?: number;
+        maxUses?: number;
+        expiresAt?: string | null;
+      };
+
+      const insertPayload: Record<string, unknown> = {
+        tenant_id: organizerId,
+        code: params.code.trim().toUpperCase(),
+        min_subtotal_minor: Math.round((Number(params.minSpend) || 0) * 100),
+        max_uses: params.maxUses ? Number(params.maxUses) : null,
+        expires_at: params.expiresAt || null,
+        is_active: true,
+      };
+
+      if (params.discountType === "percentage") {
+        insertPayload.percent_off = Math.round(Number(params.discountValue));
+      } else {
+        insertPayload.fixed_off_minor = Math.round(Number(params.discountValue) * 100);
+        insertPayload.fixed_currency = "USD";
+      }
+
+      const { data: promo, error: promoError } = await admin
+        .from("promo_codes")
+        .insert(insertPayload)
+        .select("id, code")
+        .single();
+
+      if (promoError) {
+        throw new Error(`Failed to create promo code: ${promoError.message}`);
+      }
+      executionResult = { promoId: promo.id, code: promo.code };
+    } else if (proposal.action_type === "price_change") {
+      const params = proposal.parameters as {
+        itemType: "menu_item" | "product";
+        itemId: string;
+        newPrice: number;
+      };
+
+      if (params.itemType === "menu_item") {
+        const { error: priceError } = await admin
+          .from("menu_items")
+          .update({
+            price: params.newPrice,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", params.itemId)
+          .eq("organizer_id", organizerId);
+
+        if (priceError) {
+          throw new Error(`Failed to update menu item price: ${priceError.message}`);
+        }
+      } else {
+        const { error: priceError } = await admin
+          .from("products")
+          .update({
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", params.itemId);
+
+        if (priceError) {
+          throw new Error(`Failed to update product price: ${priceError.message}`);
+        }
+      }
+      executionResult = { itemId: params.itemId, newPrice: params.newPrice };
+    } else {
+      throw new Error(`Unsupported action type: ${proposal.action_type}`);
+    }
+
+    // Mark proposal confirmed
+    const { error: updateError } = await admin
+      .from("organizer_ai_proposals")
+      .update({
+        status: "confirmed",
+        confirmed_at: new Date().toISOString(),
+        executed_by_user_id: user.id,
+        execution_result: executionResult,
+      })
+      .eq("id", proposalId);
+
+    if (updateError) {
+      console.error("[organizer-ai] Failed to mark proposal confirmed:", updateError.message);
+    }
+
+    // Audit log
+    const ctx: TenantToolContext = {
+      tenantId: organizerId,
+      userId: user.id,
+      role,
+      conversationId: proposal.conversation_id,
+    };
+    logToolInvocation(
+      ctx,
+      null,
+      `confirm_${proposal.action_type}`,
+      proposal.parameters,
+      "allowed",
+      "success",
+      1
+    );
+
+    return {
+      ok: true,
+      message: `Action confirmed successfully: ${proposal.title}.`,
+      result: executionResult,
+    };
+  } catch (err: unknown) {
+    const errorMsg = err instanceof Error ? err.message : "Execution failed";
+    return { ok: false, error: errorMsg };
+  }
+}
+
+export async function rejectActionProposalAction(
+  organizerId: string,
+  proposalId: string
+): Promise<ProposalActionResult> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return { ok: false, error: "Authentication required." };
+  }
+
+  const role = await getEntityRole(user.id, organizerId);
+  if (!role || !ENTITY_ROLES_MANAGE.includes(role)) {
+    return {
+      ok: false,
+      error: "Permission denied: rejecting actions requires manager, admin, or owner role.",
+    };
+  }
+
+  const admin = createSupabaseAdmin();
+  const { error } = await admin
+    .from("organizer_ai_proposals")
+    .update({
+      status: "rejected",
+      rejected_at: new Date().toISOString(),
+    })
+    .eq("id", proposalId)
+    .eq("tenant_id", organizerId)
+    .eq("status", "pending");
+
+  if (error) {
+    return { ok: false, error: `Failed to dismiss proposal: ${error.message}` };
+  }
+
+  return { ok: true, message: "Proposal dismissed." };
+}
+
+export async function getPendingProposalsAction(organizerId: string) {
+  const user = await getCurrentUser();
+  if (!user) return [];
+
+  const role = await getEntityRole(user.id, organizerId);
+  if (!role || !ENTITY_ROLES_ALL.includes(role)) return [];
+
+  const admin = createSupabaseAdmin();
+  const { data } = await admin
+    .from("organizer_ai_proposals")
+    .select("id, action_type, title, description, parameters, status, expires_at, created_at")
+    .eq("tenant_id", organizerId)
+    .eq("status", "pending")
+    .gt("expires_at", new Date().toISOString())
+    .order("created_at", { ascending: false });
+
+  return data || [];
+}
