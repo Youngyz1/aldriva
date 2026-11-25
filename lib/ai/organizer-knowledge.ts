@@ -3,6 +3,7 @@ import "server-only";
  * lib/ai/organizer-knowledge.ts
  *
  * Business Profile and Knowledge Notes for the Organizer AI Assistant.
+ * Server-only database operations and prompt container formatting.
  *
  * Guarantees:
  * 1. Untrusted content containment: All profile and note text is screened through
@@ -16,104 +17,40 @@ import "server-only";
 
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { screenUntrustedInput } from "./input-guard";
+import {
+  BusinessProfile,
+  KnowledgeNote,
+  NoteValidationResult,
+  NOTE_TITLE_MAX_LENGTH,
+  NOTE_BODY_MAX_LENGTH,
+  MAX_NOTES_PER_TENANT,
+  CONTEXTUAL_NOTES_RETRIEVAL_LIMIT,
+  EMAIL_RE,
+  PHONE_RE,
+  CARD_RE,
+  SECRET_RE,
+  validateKnowledgeNoteContent,
+} from "./organizer-knowledge-shared";
 
-export interface BusinessProfile {
-  id?: string;
-  tenant_id: string;
-  what_business_does: string;
-  location: string;
-  opening_hours: string;
-  tone_of_voice: string;
-  house_rules: string;
-  contact_routing: string;
-  created_at?: string;
-  updated_at?: string;
-  updated_by?: string | null;
-}
+export type {
+  BusinessProfile,
+  KnowledgeNote,
+  NoteValidationResult,
+};
 
-export interface KnowledgeNote {
-  id: string;
-  tenant_id: string;
-  title: string;
-  body: string;
-  created_at: string;
-  updated_at: string;
-  created_by?: string | null;
-  updated_by?: string | null;
-}
+export {
+  NOTE_TITLE_MAX_LENGTH,
+  NOTE_BODY_MAX_LENGTH,
+  MAX_NOTES_PER_TENANT,
+  CONTEXTUAL_NOTES_RETRIEVAL_LIMIT,
+  EMAIL_RE,
+  PHONE_RE,
+  CARD_RE,
+  SECRET_RE,
+  validateKnowledgeNoteContent,
+};
 
-export interface NoteValidationResult {
-  valid: boolean;
-  error?: string;
-}
-
-// ── 1. Content Sanitization & Secret / PII Guard ────────────────────────────
-
-// Email pattern
-const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/;
-
-// Phone number pattern (international, local formatted, or 10+ contiguous digits)
-const PHONE_RE = /(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b|\b\+?[0-9]{10,15}\b/;
-
-// Credit card number pattern (13-19 digits, optionally spaced or dashed)
-const CARD_RE = /\b(?:\d[ -]*?){13,19}\b/;
-
-// Secrets / API keys / private keys pattern
-const SECRET_RE = /\b(?:sk_live_[a-zA-Z0-9]+|sk_test_[a-zA-Z0-9]+|Bearer\s+[a-zA-Z0-9_\-\.]+|-----BEGIN (?:RSA |EC )?PRIVATE KEY-----|[a-f0-9]{32,64})\b/i;
-
-export function validateKnowledgeNoteContent(title: string, body: string): NoteValidationResult {
-  const trimmedTitle = (title || "").trim();
-  const trimmedBody = (body || "").trim();
-
-  if (!trimmedTitle) {
-    return { valid: false, error: "Note title is required." };
-  }
-  if (trimmedTitle.length > 100) {
-    return { valid: false, error: "Note title cannot exceed 100 characters." };
-  }
-  if (!trimmedBody) {
-    return { valid: false, error: "Note content is required." };
-  }
-  if (trimmedBody.length > 1500) {
-    return { valid: false, error: "Note content cannot exceed 1,500 characters." };
-  }
-
-  // Check secrets
-  if (SECRET_RE.test(trimmedTitle) || SECRET_RE.test(trimmedBody)) {
-    return {
-      valid: false,
-      error: "Knowledge notes cannot contain API keys, private credentials, or secrets.",
-    };
-  }
-
-  // Check email
-  if (EMAIL_RE.test(trimmedTitle) || EMAIL_RE.test(trimmedBody)) {
-    return {
-      valid: false,
-      error: "Knowledge notes cannot contain customer email addresses. Keep notes policy-focused.",
-    };
-  }
-
-  // Check phone numbers
-  if (PHONE_RE.test(trimmedTitle) || PHONE_RE.test(trimmedBody)) {
-    return {
-      valid: false,
-      error: "Knowledge notes cannot contain customer phone numbers. Keep notes policy-focused.",
-    };
-  }
-
-  // Check card-like numbers
-  if (CARD_RE.test(trimmedTitle) || CARD_RE.test(trimmedBody)) {
-    return {
-      valid: false,
-      error: "Knowledge notes cannot contain credit card numbers or financial account numbers.",
-    };
-  }
-
-  return { valid: true };
-}
-
-// ── 2. Prompt Container Formatting with Injection Defenses ─────────────────
+// ── 1. Prompt Container Formatting with Injection Defenses ──────────────────
 
 export function wrapProfileInUntrustedContainer(profile: BusinessProfile | null): string {
   if (!profile) return "";

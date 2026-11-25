@@ -6,7 +6,7 @@ import { IconMessageChatbot, IconBook } from "@tabler/icons-react";
 import OrganizerAiChat, { OrganizerAiChatCapabilities } from "./OrganizerAiChat";
 import KnowledgeTab from "./KnowledgeTab";
 import { ActionProposalData } from "./ActionProposalCard";
-import { BusinessProfile, KnowledgeNote } from "@/lib/ai/organizer-knowledge";
+import { BusinessProfile, KnowledgeNote } from "@/lib/ai/organizer-knowledge-shared";
 
 interface OrganizerAiTabsProps {
   orgId: string;

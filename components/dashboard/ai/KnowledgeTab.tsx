@@ -33,7 +33,7 @@ import {
   BusinessProfile,
   KnowledgeNote,
   validateKnowledgeNoteContent,
-} from "@/lib/ai/organizer-knowledge";
+} from "@/lib/ai/organizer-knowledge-shared";
 import {
   saveBusinessProfileAction,
   createKnowledgeNoteAction,
