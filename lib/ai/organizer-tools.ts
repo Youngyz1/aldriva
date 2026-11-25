@@ -251,7 +251,7 @@ export const listUpcomingRentalBookingsDefinition: AIToolDefinition = {
 export const getRevenueSummaryDefinition: AIToolDefinition = {
   name: "getRevenueSummary",
   description:
-    "Returns revenue and sales financial statistics for a time period (this_month, last_month, all_time, or custom date range). Filtered on created_at (booking/order creation date). Returns: totalRevenue (paid), totalRefunded, totalOutstanding (unpaid non-cancelled/expired), totalVoided (unpaid on cancelled/expired), outstandingByBookingStatus (outstanding breakdown by status), averageTransactionValue, and dateFieldNote explaining the filter. Always tell the user which date field is used (e.g. 'based on bookings created this month'). Strictly read-only and tenant-scoped.",
+    "Returns revenue and sales financial statistics for a time period (this_month, last_month, all_time, or custom date range). Filtered on created_at (booking/order creation date). Returns: totalRevenue (all collected funds including advances and partial payments), totalRefunded, totalOutstanding (unpaid balance on active/confirmed/pending/completed bookings), completedOutstanding (finished rentals owed payment), totalVoided (unpaid on cancelled/expired), noShow (unpaid on no-shows, reported separately for fee recovery), needsAttention (cancelled bookings with collected funds that have not been refunded), outstandingByBookingStatus, and dateFieldNote. Strictly read-only and tenant-scoped.",
   parameters: {
     type: "object",
     properties: {
@@ -1233,8 +1233,8 @@ function resolveDateRange(
   return {};
 }
 
-// Status groups for unpaid breakdown
-const TERMINAL_STATUSES = new Set(["cancelled", "expired", "no_show"]);
+// Terminal statuses where uncollected balances are not actionable as standard receivables
+const VOID_STATUSES = new Set(["cancelled", "expired"]);
 
 export async function getRevenueSummary(
   ctx: TenantToolContext,
@@ -1253,24 +1253,36 @@ export async function getRevenueSummary(
 
   let totalPaid = 0;
   let totalRefunded = 0;
-  // Outstanding = unpaid bookings that are NOT cancelled/expired (still actionable)
+  // Outstanding = unpaid balances on actionable bookings (confirmed, active, pending, completed)
   let totalOutstanding = 0;
-  // Voided = cancelled/expired bookings with unpaid amounts (write-off, not outstanding)
+  // Voided = uncollected balances on cancelled/expired bookings (not outstanding)
   let totalVoided = 0;
+  // No-show = uncollected balances on no-show bookings (tracked separately for fee recovery)
+  let totalNoShow = 0;
+
+  // Needs attention = cancelled bookings with funds already collected (paid or partially_paid)
+  // Not called a refund unless an actual refund record exists
+  let needsAttentionAmount = 0;
+  let needsAttentionCount = 0;
+
+  // Completed bookings awaiting payment (owed finished rentals)
+  let completedOutstandingAmount = 0;
+  let completedOutstandingCount = 0;
 
   let paidCount = 0;
   let refundedCount = 0;
   let outstandingCount = 0;
   let voidedCount = 0;
+  let noShowCount = 0;
   let currency = "USD";
 
-  // Breakdown of outstanding by booking status (e.g. pending, confirmed, active)
+  // Breakdown of outstanding by booking status (e.g. pending, confirmed, active, completed)
   const outstandingByStatus: Record<string, number> = {};
 
   if (caps.hasRentals) {
     let query = admin
       .from("rental_bookings")
-      .select("rental_amount, snapshot_currency, payment_status, status, created_at")
+      .select("rental_amount, snapshot_currency, payment_status, status, created_at, amount_due_online")
       .eq("organizer_id", tenantId);
 
     if (startIso) query = query.gte(dateField, startIso);
@@ -1288,21 +1300,88 @@ export async function getRevenueSummary(
       const ps = (b.payment_status || "unpaid").toLowerCase();
       const bookingStatus = (b.status || "pending").toLowerCase();
 
+      // The real column on rental_bookings storing advance/online paid amount is amount_due_online
+      // Fallback to paid_amount or amount_paid if populated on custom records/mocks
+      const paidSoFar =
+        Number(b.amount_due_online) ||
+        Number(b.paid_amount) ||
+        Number(b.amount_paid) ||
+        0;
+
       if (ps === "paid") {
         totalPaid += amt;
         paidCount++;
+
+        // Cancelled booking with money collected needs attention (not a refund unless refund record exists)
+        if (bookingStatus === "cancelled") {
+          needsAttentionCount++;
+          needsAttentionAmount += amt;
+        }
       } else if (ps === "refunded") {
         totalRefunded += amt;
         refundedCount++;
+      } else if (ps === "partially_paid") {
+        // Compute balance = rental_amount - paidSoFar
+        const balance = Math.max(0, Math.round((amt - paidSoFar) * 100) / 100);
+
+        // Collected part counts toward revenue
+        if (paidSoFar > 0) {
+          totalPaid += paidSoFar;
+          paidCount++;
+        }
+
+        if (bookingStatus === "cancelled") {
+          // Cancelled booking with collected money needs attention
+          if (paidSoFar > 0) {
+            needsAttentionCount++;
+            needsAttentionAmount += paidSoFar;
+          }
+          // The uncollected balance is voided
+          if (balance > 0) {
+            totalVoided += balance;
+            voidedCount++;
+          }
+        } else if (bookingStatus === "expired") {
+          if (balance > 0) {
+            totalVoided += balance;
+            voidedCount++;
+          }
+        } else if (bookingStatus === "no_show") {
+          if (balance > 0) {
+            totalNoShow += balance;
+            noShowCount++;
+          }
+        } else {
+          // Actionable status: pending, confirmed, active, completed
+          if (balance > 0) {
+            totalOutstanding += balance;
+            outstandingCount++;
+            outstandingByStatus[bookingStatus] = (outstandingByStatus[bookingStatus] ?? 0) + balance;
+
+            if (bookingStatus === "completed") {
+              completedOutstandingCount++;
+              completedOutstandingAmount += balance;
+            }
+          }
+        }
       } else {
-        // Unpaid — split between outstanding (active) and voided (cancelled/expired)
-        if (TERMINAL_STATUSES.has(bookingStatus)) {
+        // Full unpaid
+        if (bookingStatus === "no_show") {
+          totalNoShow += amt;
+          noShowCount++;
+        } else if (VOID_STATUSES.has(bookingStatus)) {
           totalVoided += amt;
           voidedCount++;
         } else {
+          // Actionable status: pending, confirmed, active, completed
           totalOutstanding += amt;
           outstandingCount++;
           outstandingByStatus[bookingStatus] = (outstandingByStatus[bookingStatus] ?? 0) + amt;
+
+          if (bookingStatus === "completed") {
+            completedOutstandingCount++;
+            completedOutstandingAmount += amt;
+          }
         }
       }
     }
@@ -1332,6 +1411,11 @@ export async function getRevenueSummary(
       if (ps === "paid") {
         totalPaid += amt;
         paidCount++;
+
+        if (orderStatus === "cancelled") {
+          needsAttentionCount++;
+          needsAttentionAmount += amt;
+        }
       } else if (ps === "refunded") {
         totalRefunded += amt;
         refundedCount++;
@@ -1344,12 +1428,17 @@ export async function getRevenueSummary(
           totalOutstanding += amt;
           outstandingCount++;
           outstandingByStatus[orderStatus] = (outstandingByStatus[orderStatus] ?? 0) + amt;
+
+          if (orderStatus === "completed") {
+            completedOutstandingCount++;
+            completedOutstandingAmount += amt;
+          }
         }
       }
     }
   }
 
-  const totalTransactions = paidCount + refundedCount + outstandingCount + voidedCount;
+  const totalTransactions = paidCount + refundedCount + outstandingCount + voidedCount + noShowCount;
   const averageTransactionValue =
     paidCount > 0 ? Math.round((totalPaid / paidCount) * 100) / 100 : 0;
 
@@ -1366,14 +1455,30 @@ export async function getRevenueSummary(
     dateFieldNote: `Filtered on ${dateField} (booking/order creation date)`,
     dateRange: { start: startIso || "all_time", end: endIso || "all_time" },
     currency,
-    // Revenue earned (paid bookings)
+    // Revenue earned (paid bookings + paid portion of partially_paid)
     totalRevenue: Math.round(totalPaid * 100) / 100,
     // Refunded amounts
     totalRefunded: Math.round(totalRefunded * 100) / 100,
-    // Outstanding = unpaid and NOT cancelled/expired — still actionable
+    // Outstanding = unpaid balance on actionable bookings (confirmed, active, pending, completed)
     totalOutstanding: Math.round(totalOutstanding * 100) / 100,
-    // Voided = unpaid on cancelled/expired bookings — excluded from outstanding
+    // Completed rentals with unpaid or partially paid status (finished rentals owed payment)
+    completedOutstanding: {
+      count: completedOutstandingCount,
+      amount: Math.round(completedOutstandingAmount * 100) / 100,
+    },
+    // Voided = uncollected balance on cancelled/expired bookings — excluded from outstanding
     totalVoided: Math.round(totalVoided * 100) / 100,
+    // No-show bookings reported separately from cancelled/expired because no-show fees may apply
+    noShow: {
+      count: noShowCount,
+      amount: Math.round(totalNoShow * 100) / 100,
+    },
+    // Needs attention = cancelled bookings with money collected (paid or partially_paid) requiring review
+    // Not called a refund unless a refund record exists
+    needsAttention: {
+      count: needsAttentionCount,
+      amount: Math.round(needsAttentionAmount * 100) / 100,
+    },
     transactionCount: totalTransactions,
     averageTransactionValue,
     countsByPaymentStatus: {
@@ -1381,8 +1486,9 @@ export async function getRevenueSummary(
       refunded: refundedCount,
       outstanding: outstandingCount,
       voided: voidedCount,
+      no_show: noShowCount,
     },
-    // Breakdown of outstanding by booking/order status (e.g. pending, confirmed, active)
+    // Breakdown of outstanding by booking/order status (e.g. pending, confirmed, active, completed)
     outstandingByBookingStatus: outstandingByStatusRounded,
   };
 
