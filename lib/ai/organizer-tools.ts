@@ -251,7 +251,7 @@ export const listUpcomingRentalBookingsDefinition: AIToolDefinition = {
 export const getRevenueSummaryDefinition: AIToolDefinition = {
   name: "getRevenueSummary",
   description:
-    "Returns revenue and sales financial statistics for a time period (this_month, last_month, all_time, or custom date range). Calculates total revenue, transaction counts, average order/rental value, and payment status breakdown (paid, refunded, unpaid). Strictly read-only and tenant-scoped.",
+    "Returns revenue and sales financial statistics for a time period (this_month, last_month, all_time, or custom date range). Filtered on created_at (booking/order creation date). Returns: totalRevenue (paid), totalRefunded, totalOutstanding (unpaid non-cancelled/expired), totalVoided (unpaid on cancelled/expired), outstandingByBookingStatus (outstanding breakdown by status), averageTransactionValue, and dateFieldNote explaining the filter. Always tell the user which date field is used (e.g. 'based on bookings created this month'). Strictly read-only and tenant-scoped.",
   parameters: {
     type: "object",
     properties: {
@@ -1233,6 +1233,9 @@ function resolveDateRange(
   return {};
 }
 
+// Status groups for unpaid breakdown
+const TERMINAL_STATUSES = new Set(["cancelled", "expired", "no_show"]);
+
 export async function getRevenueSummary(
   ctx: TenantToolContext,
   args: { period?: string; startDate?: string; endDate?: string } = {}
@@ -1243,15 +1246,26 @@ export async function getRevenueSummary(
     ctx?.capabilities ??
     (await loadOrganizerCapabilities(tenantId, admin));
 
+  // We always filter on created_at (the booking/order creation date), not payment date.
+  // The result includes a dateField annotation so the assistant can be transparent with the user.
   const { startIso, endIso } = resolveDateRange(args.period, args.startDate, args.endDate);
+  const dateField = "created_at";
 
   let totalPaid = 0;
   let totalRefunded = 0;
-  let totalUnpaid = 0;
+  // Outstanding = unpaid bookings that are NOT cancelled/expired (still actionable)
+  let totalOutstanding = 0;
+  // Voided = cancelled/expired bookings with unpaid amounts (write-off, not outstanding)
+  let totalVoided = 0;
+
   let paidCount = 0;
   let refundedCount = 0;
-  let unpaidCount = 0;
+  let outstandingCount = 0;
+  let voidedCount = 0;
   let currency = "USD";
+
+  // Breakdown of outstanding by booking status (e.g. pending, confirmed, active)
+  const outstandingByStatus: Record<string, number> = {};
 
   if (caps.hasRentals) {
     let query = admin
@@ -1259,8 +1273,8 @@ export async function getRevenueSummary(
       .select("rental_amount, snapshot_currency, payment_status, status, created_at")
       .eq("organizer_id", tenantId);
 
-    if (startIso) query = query.gte("created_at", startIso);
-    if (endIso) query = query.lte("created_at", endIso);
+    if (startIso) query = query.gte(dateField, startIso);
+    if (endIso) query = query.lte(dateField, endIso);
 
     const { data, error } = await query;
     if (error) {
@@ -1272,6 +1286,8 @@ export async function getRevenueSummary(
       const amt = Number(b.rental_amount) || 0;
       if (b.snapshot_currency) currency = b.snapshot_currency;
       const ps = (b.payment_status || "unpaid").toLowerCase();
+      const bookingStatus = (b.status || "pending").toLowerCase();
+
       if (ps === "paid") {
         totalPaid += amt;
         paidCount++;
@@ -1279,8 +1295,15 @@ export async function getRevenueSummary(
         totalRefunded += amt;
         refundedCount++;
       } else {
-        totalUnpaid += amt;
-        unpaidCount++;
+        // Unpaid — split between outstanding (active) and voided (cancelled/expired)
+        if (TERMINAL_STATUSES.has(bookingStatus)) {
+          totalVoided += amt;
+          voidedCount++;
+        } else {
+          totalOutstanding += amt;
+          outstandingCount++;
+          outstandingByStatus[bookingStatus] = (outstandingByStatus[bookingStatus] ?? 0) + amt;
+        }
       }
     }
   }
@@ -1291,8 +1314,8 @@ export async function getRevenueSummary(
       .select("total_amount, currency, payment_status, status, created_at")
       .eq("organizer_id", tenantId);
 
-    if (startIso) query = query.gte("created_at", startIso);
-    if (endIso) query = query.lte("created_at", endIso);
+    if (startIso) query = query.gte(dateField, startIso);
+    if (endIso) query = query.lte(dateField, endIso);
 
     const { data, error } = await query;
     if (error) {
@@ -1304,6 +1327,8 @@ export async function getRevenueSummary(
       const amt = Number(o.total_amount) || 0;
       if (o.currency) currency = o.currency;
       const ps = (o.payment_status || "unpaid").toLowerCase();
+      const orderStatus = (o.status || "pending").toLowerCase();
+
       if (ps === "paid") {
         totalPaid += amt;
         paidCount++;
@@ -1311,35 +1336,54 @@ export async function getRevenueSummary(
         totalRefunded += amt;
         refundedCount++;
       } else {
-        totalUnpaid += amt;
-        unpaidCount++;
+        const isVoided = orderStatus === "cancelled";
+        if (isVoided) {
+          totalVoided += amt;
+          voidedCount++;
+        } else {
+          totalOutstanding += amt;
+          outstandingCount++;
+          outstandingByStatus[orderStatus] = (outstandingByStatus[orderStatus] ?? 0) + amt;
+        }
       }
     }
   }
 
-  const totalTransactions = paidCount + refundedCount + unpaidCount;
+  const totalTransactions = paidCount + refundedCount + outstandingCount + voidedCount;
   const averageTransactionValue =
     paidCount > 0 ? Math.round((totalPaid / paidCount) * 100) / 100 : 0;
 
+  // Round all outstanding breakdown values
+  const outstandingByStatusRounded: Record<string, number> = {};
+  for (const [k, v] of Object.entries(outstandingByStatus)) {
+    outstandingByStatusRounded[k] = Math.round(v * 100) / 100;
+  }
+
   const summary = {
     period: args.period || "this_month",
+    // The model MUST tell the user which date field is used for filtering
+    dateField,
+    dateFieldNote: `Filtered on ${dateField} (booking/order creation date)`,
     dateRange: { start: startIso || "all_time", end: endIso || "all_time" },
     currency,
+    // Revenue earned (paid bookings)
     totalRevenue: Math.round(totalPaid * 100) / 100,
+    // Refunded amounts
     totalRefunded: Math.round(totalRefunded * 100) / 100,
-    totalUnpaid: Math.round(totalUnpaid * 100) / 100,
+    // Outstanding = unpaid and NOT cancelled/expired — still actionable
+    totalOutstanding: Math.round(totalOutstanding * 100) / 100,
+    // Voided = unpaid on cancelled/expired bookings — excluded from outstanding
+    totalVoided: Math.round(totalVoided * 100) / 100,
     transactionCount: totalTransactions,
     averageTransactionValue,
     countsByPaymentStatus: {
       paid: paidCount,
       refunded: refundedCount,
-      unpaid: unpaidCount,
+      outstanding: outstandingCount,
+      voided: voidedCount,
     },
-    totalsByPaymentStatus: {
-      paid: Math.round(totalPaid * 100) / 100,
-      refunded: Math.round(totalRefunded * 100) / 100,
-      unpaid: Math.round(totalUnpaid * 100) / 100,
-    },
+    // Breakdown of outstanding by booking/order status (e.g. pending, confirmed, active)
+    outstandingByBookingStatus: outstandingByStatusRounded,
   };
 
   logToolInvocation(ctx, null, "getRevenueSummary", args, "allowed", "success", totalTransactions);
