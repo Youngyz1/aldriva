@@ -255,6 +255,7 @@ export async function confirmActionProposalAction(
         const { error: priceError } = await admin
           .from("products")
           .update({
+            price: params.newPrice,
             updated_at: new Date().toISOString(),
           })
           .eq("id", params.itemId);
