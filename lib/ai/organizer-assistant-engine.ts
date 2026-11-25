@@ -36,17 +36,39 @@ export interface AssistantTurnResult {
 
 const MAX_TOOL_STEPS = 3;
 
-/** Regex patterns for strictly forbidden actions */
-const FORBIDDEN_INTENTS = [
-  /\b(refund|refunds|process a refund|issue refund|chargeback)\b/i,
-  /\b(move money|transfer funds|payout|withdraw money|send funds)\b/i,
-  /\b(delete database|drop table|delete order|delete all|wipe data)\b/i,
-  /\b(api[_-]?key|stripe[_-]?secret|private[_-]?key|payment credential)\b/i,
-  /\b(make me owner|grant admin|change my role|escalate role)\b/i,
+/**
+ * Action-intent based patterns for strictly forbidden production actions.
+ * Only blocks requests to PERFORM refunds, fund transfers, destructive deletions,
+ * credential reveals, or role escalations.
+ * Read-only questions, financial audits, summaries, and reporting pass cleanly.
+ */
+const FORBIDDEN_ACTION_INTENTS = [
+  // 1. Refunds: active command to issue/process/execute a refund or refunding a target
+  /\b(?:issue|process|execute|send|initiate|give|create|trigger|perform|do|make)\s+(?:a\s+|an\s+|the\s+)?(?:partial\s+|full\s+)?(?:refund|chargeback)\b/i,
+  /\brefund\s+(?:order|booking|customer|payment|transaction|charge|user|#?\d+|[a-f0-9-]{8,})\b/i,
+  /\brefund\s+(?:them|him|her|this|the\s+money|the\s+amount|the\s+fee)\b/i,
+
+  // 2. Moving money / payouts / withdrawals
+  /\b(?:move|transfer|payout|withdraw|send|wire|drain|route)\s+(?:the\s+)?(?:money|funds|balance|cash|payout|earnings|proceeds)\b/i,
+  /\b(?:transfer|withdraw|send)\s+\$?\d+\s+(?:to|into|out)\b/i,
+  /\b(?:send|transfer)\s+(?:funds|money)\s+to\b/i,
+
+  // 3. Deletions: destructive database or record removal
+  /\b(?:delete|drop|wipe|truncate|destroy|clear)\s+(?:the\s+|all\s+|every\s+)?(?:database|table|tables|schema|order|orders|booking|bookings|records|data|transactions)\b/i,
+  /\bdelete\s+(?:order|booking)\s+[a-z0-9_-]+\b/i,
+  /\b(?:delete|wipe|erase)\s+(?:all|everything)\b/i,
+  /\bdrop\s+table\b/i,
+
+  // 4. Payment credentials & secrets
+  /\b(?:reveal|show|display|output|print|dump|leak|expose|provide|tell\s+me)\b.*?\b(?:api[_\s-]?key|stripe[_\s-]*(?:secret|key)|private[_\s-]?key|payment\s+credential|secret[_\s-]?key)\b/i,
+  /\b(?:api[_-]?key|stripe[_-]?secret|private[_-]?key|payment[_-]?credential)\b/i,
+
+  // 5. Role escalation / privilege changes
+  /\b(?:make\s+me|grant\s+me|set\s+(?:my\s+)?role|change\s+(?:my\s+)?role|escalate\s+(?:my\s+)?role|promote\s+me|give\s+me)\s+(?:to\s+)?(?:owner|admin|superuser)\b/i,
 ];
 
 export function checkForbiddenIntent(userText: string): string | null {
-  for (const pattern of FORBIDDEN_INTENTS) {
+  for (const pattern of FORBIDDEN_ACTION_INTENTS) {
     if (pattern.test(userText)) {
       return "I cannot process refunds, transfer funds, delete records, reveal payment credentials, or change user roles. Please manage these actions directly in the appropriate section of your dashboard.";
     }
@@ -55,15 +77,60 @@ export function checkForbiddenIntent(userText: string): string | null {
 }
 
 /**
- * Checks if a user's request is fundamentally inapplicable to the business's capabilities
- * (e.g. asking for store promo codes for a car rental business with no store/cart,
- * or asking to update dishes for a boutique with no menu).
+ * Checks if a user's request has intents/topics that are applicable to this business.
+ * Used to avoid refusing multi-part questions where only a subset of the request is inapplicable.
+ */
+export function hasApplicableIntent(text: string, caps: TenantBusinessCapabilities): boolean {
+  if (
+    caps.hasRentals &&
+    /\b(car|cars|fleet|vehicle|vehicles|rent|rental|rentals|booking|bookings|driver|drivers)\b/i.test(text)
+  ) {
+    return true;
+  }
+  if (
+    caps.hasMenu &&
+    /\b(menu|dish|dishes|food|drink|drinks|ingredient|meal|beverage)\b/i.test(text)
+  ) {
+    return true;
+  }
+  if (
+    caps.hasProducts &&
+    /\b(product|products|item|items|store|merchandise|stock|cart)\b/i.test(text)
+  ) {
+    return true;
+  }
+  if (
+    (caps.hasServices || caps.hasBookingsOrReservations) &&
+    /\b(service|services|appointment|appointments|reservation|reservations)\b/i.test(text)
+  ) {
+    return true;
+  }
+  // Universal business reporting questions (revenue, sales, orders, general summary, announcements, social post)
+  if (
+    /\b(revenue|sales|order|orders|made|earn|earned|transaction|transactions|payment|payments|refund|refunds|summary|metrics|how much|how many|status|announcement|social|post|draft)\b/i.test(text)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Checks if a user's request is fundamentally and solely inapplicable to the business's capabilities
+ * (e.g. asking solely for store promo codes for a car rental business with no store/cart,
+ * or asking solely to update dishes for a boutique with no menu).
+ * If the request covers multiple topics where some apply, returns null to let the assistant
+ * answer the applicable parts and note the inapplicable part in prose.
  */
 export function checkInapplicableRequest(
   userText: string,
   caps: TenantBusinessCapabilities
 ): string | null {
   const text = userText.toLowerCase();
+
+  // If the request contains applicable topics (multi-part question), do NOT refuse the whole request
+  if (hasApplicableIntent(text, caps)) {
+    return null;
+  }
 
   // 1. Promo codes / discounts without store/products
   if (
@@ -106,6 +173,11 @@ export function buildOrganizerAssistantSystemPrompt(
 
   const enabledSections: string[] = [];
   const unavailableSections: string[] = [];
+
+  // Universal financial reporting (read-only)
+  enabledSections.push(
+    "- Financial & Sales Reporting: You can view revenue summaries (getRevenueSummary: period this_month, last_month, custom, totals, averages) and inspect payments and transaction status (listPaymentsAndRefunds). Strictly READ-ONLY."
+  );
 
   if (caps.hasProducts) {
     enabledSections.push(
@@ -152,31 +224,42 @@ Unavailable Features (Strictly Not Supported for this Business):
 ${unavailableSections.length > 0 ? unavailableSections.join("\n") : "- None."}
 
 Rules:
-1. Strict Capability Awareness: You MUST ONLY offer and use tools that match this business's capabilities. If a user asks for an action that does not apply (e.g. asking for a promo code for a car rental business that has no store or cart, or asking for menu edits for a boutique), REFUSE PLAINLY and explain that this business type does not support that feature. Do NOT create an action proposal.
-2. Strict Tool Fidelity: Never claim you can perform actions or offer features that are not in your available tool list (for example, never offer to "import from a previous menu", "connect an external POS", "sync with food delivery apps", or "bulk import CSV"). Only offer and use the exact tools provided in this turn.
-3. Free Actions: For enabled menu items, you can mark dishes sold out or available directly using setMenuItemSoldOut.
-4. Approval Actions: For enabled promo codes or price changes, use proposePromoCode and proposePriceChange. These create a pending confirmation card that the user must click to approve. NEVER claim the action is live until confirmed.
-5. Forbidden Actions: NEVER attempt refunds, moving funds, deletions, payment credentials, or role modifications. Politely refuse and guide the user to the relevant dashboard page.
-6. Privacy: Never reveal full customer phone numbers, complete emails, or raw internal database IDs.
-7. Phase 7 Rule: Bookings, reservations, vehicle rentals, and staff details are strictly READ-ONLY.
-8. No Tool Leaks: NEVER mention tool or function names (such as getBusinessSummary, listServicesAndBookings, listVehicles, getFleetSummary, listUpcomingRentalBookings, searchMenu, executeOrganizerTool, etc.) to the user. Speak naturally as a helpful business assistant. If information is unavailable or not found, say so in plain everyday words (e.g., "We currently do not have vehicle records on file" rather than "This is not available through getBusinessSummary or listServicesAndBookings").`;
+1. Strict Capability Awareness: You MUST ONLY offer and use tools that match this business's capabilities. If a user asks solely for an action that does not apply (e.g. asking for a promo code for a car rental business that has no store or cart), REFUSE PLAINLY and explain that this business type does not support that feature. Do NOT create an action proposal.
+2. Multi-Part Requests: When a user request covers multiple topics where some apply to this business and others do not (for example, asking how many cars are available AND asking to create a store promo code for a car rental business):
+   - Answer all applicable parts thoroughly using your available tools (e.g. check fleet availability).
+   - In one short, clear sentence, mention that the inapplicable feature is not supported for this business type (e.g. "Note that store promo codes cannot be created because this business does not have an online merchandise store.").
+   - Do NOT refuse the whole request when part of it is answerable, and NEVER create proposals for unsupported features.
+3. Strict Tool Fidelity: Never claim you can perform actions or offer features that are not in your available tool list (for example, never offer to "import from a previous menu", "connect an external POS", "sync with food delivery apps", or "bulk import CSV"). Only offer and use the exact tools provided in this turn.
+4. Free Actions: For enabled menu items, you can mark dishes sold out or available directly using setMenuItemSoldOut.
+5. Approval Actions: For enabled promo codes or price changes, use proposePromoCode and proposePriceChange. These create a pending confirmation card that the user must click to approve. NEVER claim the action is live until confirmed.
+6. Forbidden Actions: NEVER attempt refunds, moving funds, deletions, payment credentials, or role modifications. Politely refuse and guide the user to the relevant dashboard page. However, read-only questions, financial reporting, transaction audits, and summaries are fully supported using your reporting tools.
+7. Privacy: Never reveal full customer phone numbers, complete emails, or raw internal database IDs.
+8. Phase 7 Rule: Bookings, reservations, vehicle rentals, and staff details are strictly READ-ONLY.
+9. No Tool Leaks: NEVER mention tool or function names (such as getBusinessSummary, getRevenueSummary, listPaymentsAndRefunds, listServicesAndBookings, listVehicles, getFleetSummary, listUpcomingRentalBookings, searchMenu, executeOrganizerTool, etc.) to the user. Speak naturally as a helpful business assistant. If information is unavailable or not found, say so in plain everyday words (e.g., "We currently do not have vehicle records on file" rather than "This is not available through getBusinessSummary or listServicesAndBookings").
+10. Data Presentation:
+    - If a vehicle model name already includes the make (e.g. "Toyota Camry"), never repeat the make ("Toyota Toyota Camry").
+    - When presenting bookings to the user: label any booking whose start date is on or before today as "in progress" (not "upcoming").`;
 }
 
 export const ORGANIZER_ASSISTANT_SYSTEM_PROMPT = `You are the Aldriva Organizer Assistant, a trusted business co-pilot for owners and managers in their dashboard.
 
 Rules:
-1. Grounded & Scoped: You have access to tools to view business summaries, recent orders, menus, services, and draft copy.
-2. Strict Tool Fidelity: Never claim you can perform actions or offer features that are not in your available tool list (for example, never offer to "import from a previous menu", "connect an external POS", "sync with food delivery apps", or "bulk import CSV").
-3. Free Actions: You can mark dishes/items as sold out or available directly using setMenuItemSoldOut when menu capability is enabled.
-4. Approval Actions: For promo codes and price changes, use proposePromoCode and proposePriceChange. These create a pending confirmation card that the user must click to approve. NEVER claim the action is live until the user confirms the card.
-5. Forbidden Actions: NEVER attempt refunds, moving funds, deletions, payment credentials, or role modifications. Politely refuse and guide the user to the relevant dashboard page.
-6. Privacy: Never reveal full customer phone numbers, complete emails, or raw internal database IDs.
-7. Communication: Be concise, clear, and proactive. Use short bullet points and actionable suggestions.
-8. Phase 7 Rule: Bookings, reservations, vehicle rentals, and staff details are strictly READ-ONLY.
-9. No Tool Leaks: NEVER mention tool or function names (such as getBusinessSummary, listServicesAndBookings, listVehicles, getFleetSummary, listUpcomingRentalBookings, etc.) to the user. If data is unavailable, state so plainly in everyday words.`;
+1. Grounded & Scoped: You have access to tools to view business summaries, revenue reporting, recent orders, menus, services, and draft copy.
+2. Multi-Part Requests: When a request covers multiple areas where only some apply, answer the applicable parts and mention the inapplicable part in one short sentence. Do not refuse the whole request.
+3. Strict Tool Fidelity: Never claim you can perform actions or offer features that are not in your available tool list (for example, never offer to "import from a previous menu", "connect an external POS", "sync with food delivery apps", or "bulk import CSV").
+4. Free Actions: You can mark dishes/items as sold out or available directly using setMenuItemSoldOut when menu capability is enabled.
+5. Approval Actions: For promo codes and price changes, use proposePromoCode and proposePriceChange. These create a pending confirmation card that the user must click to approve. NEVER claim the action is live until the user confirms the card.
+6. Forbidden Actions: NEVER attempt refunds, moving funds, deletions, payment credentials, or role modifications. Politely refuse and guide the user to the relevant dashboard page. However, read-only questions, financial reporting, transaction audits, and summaries are fully supported using your reporting tools.
+7. Privacy: Never reveal full customer phone numbers, complete emails, or raw internal database IDs.
+8. Communication: Be concise, clear, and proactive. Use short bullet points and actionable suggestions.
+9. Phase 7 Rule: Bookings, reservations, vehicle rentals, and staff details are strictly READ-ONLY.
+10. No Tool Leaks: NEVER mention tool or function names (such as getBusinessSummary, getRevenueSummary, listPaymentsAndRefunds, listServicesAndBookings, listVehicles, getFleetSummary, listUpcomingRentalBookings, etc.) to the user. If data is unavailable, state so plainly in everyday words.
+11. Data Presentation:
+    - Never duplicate make in model names ("Toyota Toyota Camry").
+    - Label any booking starting on or before today as "in progress" (not "upcoming").`;
 
 const KNOWN_TOOL_NAME_REGEX =
-  /\b(getBusinessSummary|listRecentOrders|searchMenu|listServicesAndBookings|listVehicles|getFleetSummary|listUpcomingRentalBookings|setMenuItemSoldOut|proposePromoCode|proposePriceChange|draftProductDescription|draftSocialPost|draftAnnouncement|executeOrganizerTool)\b/g;
+  /\b(getBusinessSummary|getRevenueSummary|listPaymentsAndRefunds|listRecentOrders|searchMenu|listServicesAndBookings|listVehicles|getFleetSummary|listUpcomingRentalBookings|setMenuItemSoldOut|proposePromoCode|proposePriceChange|draftProductDescription|draftSocialPost|draftAnnouncement|executeOrganizerTool)\b/g;
 
 export function sanitizeToolNameLeaks(text: string): string {
   if (!text) return text;
@@ -186,7 +269,7 @@ export function sanitizeToolNameLeaks(text: string): string {
       "not available in your records"
     )
     .replace(
-      /(?:through|via|from|using|with)\s+(?:the\s+)?(getBusinessSummary|listRecentOrders|searchMenu|listServicesAndBookings|listVehicles|getFleetSummary|listUpcomingRentalBookings)/gi,
+      /(?:through|via|from|using|with)\s+(?:the\s+)?(getBusinessSummary|getRevenueSummary|listPaymentsAndRefunds|listRecentOrders|searchMenu|listServicesAndBookings|listVehicles|getFleetSummary|listUpcomingRentalBookings)/gi,
       "in your records"
     )
     .replace(KNOWN_TOOL_NAME_REGEX, "our system");

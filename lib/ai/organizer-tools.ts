@@ -248,8 +248,56 @@ export const listUpcomingRentalBookingsDefinition: AIToolDefinition = {
   scope: "tenant_scoped",
 };
 
+export const getRevenueSummaryDefinition: AIToolDefinition = {
+  name: "getRevenueSummary",
+  description:
+    "Returns revenue and sales financial statistics for a time period (this_month, last_month, all_time, or custom date range). Calculates total revenue, transaction counts, average order/rental value, and payment status breakdown (paid, refunded, unpaid). Strictly read-only and tenant-scoped.",
+  parameters: {
+    type: "object",
+    properties: {
+      period: {
+        type: "string",
+        enum: ["this_month", "last_month", "all_time", "custom"],
+        description: "Time period for the financial summary. Defaults to this_month.",
+      },
+      startDate: {
+        type: "string",
+        description: "ISO date string for start of custom range (e.g. 2026-11-01).",
+      },
+      endDate: {
+        type: "string",
+        description: "ISO date string for end of custom range (e.g. 2026-11-30).",
+      },
+    },
+  },
+  scope: "tenant_scoped",
+};
+
+export const listPaymentsAndRefundsDefinition: AIToolDefinition = {
+  name: "listPaymentsAndRefunds",
+  description:
+    "Lists payment, transaction, and refund records with safe audit columns (reference number, amount, payment status, customer name, date). Strictly excludes credit cards, CVVs, and payment credentials. Strictly read-only and tenant-scoped.",
+  parameters: {
+    type: "object",
+    properties: {
+      status: {
+        type: "string",
+        enum: ["all", "paid", "refunded", "unpaid"],
+        description: "Filter by payment status. Defaults to all.",
+      },
+      limit: {
+        type: "number",
+        description: "Maximum records to return (default 20, max 50).",
+      },
+    },
+  },
+  scope: "tenant_scoped",
+};
+
 export const ORGANIZER_AI_TOOL_DEFINITIONS: AIToolDefinition[] = [
   getBusinessSummaryDefinition,
+  getRevenueSummaryDefinition,
+  listPaymentsAndRefundsDefinition,
   listRecentOrdersDefinition,
   searchMenuDefinition,
   listServicesAndBookingsDefinition,
@@ -375,6 +423,8 @@ export function getToolsForCapabilities(
 ): AIToolDefinition[] {
   const tools: AIToolDefinition[] = [
     getBusinessSummaryDefinition,
+    getRevenueSummaryDefinition,
+    listPaymentsAndRefundsDefinition,
     draftSocialPostDefinition,
     draftAnnouncementDefinition,
   ];
@@ -905,6 +955,26 @@ export async function draftAnnouncement(
   return { announcementText: announcement, headline };
 }
 
+export function formatVehicleName(
+  make?: string | null,
+  model?: string | null,
+  year?: number | null
+): string {
+  const m = (make || "").trim();
+  const mod = (model || "").trim();
+  let full = mod;
+  if (!mod) {
+    full = m || "Vehicle";
+  } else if (!m) {
+    full = mod;
+  } else if (mod.toLowerCase().startsWith(m.toLowerCase())) {
+    full = mod;
+  } else {
+    full = `${m} ${mod}`;
+  }
+  return year ? `${full} (${year})` : full;
+}
+
 export async function listVehicles(
   ctx: TenantToolContext,
   args: { status?: string; categoryId?: string; limit?: number } = {}
@@ -952,10 +1022,11 @@ export async function listVehicles(
     const rawPlate = String(v.license_plate || "").trim();
     const plateSafe = rawPlate.length > 4 ? `***${rawPlate.slice(-4)}` : rawPlate;
     const catName = v.category?.name || "Standard";
+    const displayName = formatVehicleName(v.make, v.model, v.year);
 
     return {
       id: v.id,
-      name: `${v.make} ${v.model} (${v.year})`,
+      name: displayName,
       make: v.make,
       model: v.model,
       year: v.year,
@@ -1103,8 +1174,15 @@ export async function listUpcomingRentalBookings(
     if (b.vehicle) {
       const rawPlate = String(b.vehicle.license_plate || "").trim();
       const plateSafe = rawPlate.length > 4 ? `***${rawPlate.slice(-4)}` : rawPlate;
-      vehicleDesc = `${b.vehicle.make} ${b.vehicle.model} (${b.vehicle.year}) [${plateSafe}]`;
+      const vehName = formatVehicleName(b.vehicle.make, b.vehicle.model, b.vehicle.year);
+      vehicleDesc = `${vehName} [${plateSafe}]`;
     }
+
+    const startsAtDate = new Date(b.starts_at);
+    const now = new Date();
+    const isStarted = startsAtDate.getTime() <= now.getTime();
+    const timeframe = isStarted ? "in progress" : "upcoming";
+    const statusLabel = isStarted && (b.status === "confirmed" || b.status === "active") ? "in progress" : b.status;
 
     return {
       id: b.id,
@@ -1112,6 +1190,8 @@ export async function listUpcomingRentalBookings(
       startsAt: b.starts_at,
       endsAt: b.ends_at,
       status: b.status,
+      timeframe,
+      statusLabel,
       customerName: maskName(b.customer_name),
       categoryName: b.category?.name || "Standard",
       vehicle: vehicleDesc,
@@ -1127,6 +1207,239 @@ export async function listUpcomingRentalBookings(
     totalCount: count ?? bookings.length,
     returnedCount: screened.length,
     bookings: screened,
+  };
+}
+
+function resolveDateRange(
+  period?: string,
+  startDate?: string,
+  endDate?: string
+): { startIso?: string; endIso?: string } {
+  const now = new Date();
+  if (period === "this_month" || (!period && !startDate)) {
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0));
+    return { startIso: start.toISOString(), endIso: now.toISOString() };
+  }
+  if (period === "last_month") {
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1, 0, 0, 0));
+    const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0, 23, 59, 59, 999));
+    return { startIso: start.toISOString(), endIso: end.toISOString() };
+  }
+  if (period === "custom" || startDate) {
+    const startIso = startDate ? new Date(startDate).toISOString() : undefined;
+    const endIso = endDate ? new Date(endDate).toISOString() : now.toISOString();
+    return { startIso, endIso };
+  }
+  return {};
+}
+
+export async function getRevenueSummary(
+  ctx: TenantToolContext,
+  args: { period?: string; startDate?: string; endDate?: string } = {}
+): Promise<Record<string, unknown>> {
+  const tenantId = requireToolContext(ctx, "getRevenueSummary", args);
+  const admin = createSupabaseAdmin();
+  const caps =
+    ctx?.capabilities ??
+    (await loadOrganizerCapabilities(tenantId, admin));
+
+  const { startIso, endIso } = resolveDateRange(args.period, args.startDate, args.endDate);
+
+  let totalPaid = 0;
+  let totalRefunded = 0;
+  let totalUnpaid = 0;
+  let paidCount = 0;
+  let refundedCount = 0;
+  let unpaidCount = 0;
+  let currency = "USD";
+
+  if (caps.hasRentals) {
+    let query = admin
+      .from("rental_bookings")
+      .select("rental_amount, snapshot_currency, payment_status, status, created_at")
+      .eq("organizer_id", tenantId);
+
+    if (startIso) query = query.gte("created_at", startIso);
+    if (endIso) query = query.lte("created_at", endIso);
+
+    const { data, error } = await query;
+    if (error) {
+      logToolInvocation(ctx, null, "getRevenueSummary", args, "allowed", "error", 0, error.message);
+      throw new Error(`Failed to load rental revenue summary: ${error.message}`);
+    }
+
+    for (const b of (data || []) as any[]) {
+      const amt = Number(b.rental_amount) || 0;
+      if (b.snapshot_currency) currency = b.snapshot_currency;
+      const ps = (b.payment_status || "unpaid").toLowerCase();
+      if (ps === "paid") {
+        totalPaid += amt;
+        paidCount++;
+      } else if (ps === "refunded") {
+        totalRefunded += amt;
+        refundedCount++;
+      } else {
+        totalUnpaid += amt;
+        unpaidCount++;
+      }
+    }
+  }
+
+  if (caps.hasProducts || caps.hasMenu || (!caps.hasRentals && !caps.hasProducts && !caps.hasMenu)) {
+    let query = admin
+      .from("orders")
+      .select("total_amount, currency, payment_status, status, created_at")
+      .eq("organizer_id", tenantId);
+
+    if (startIso) query = query.gte("created_at", startIso);
+    if (endIso) query = query.lte("created_at", endIso);
+
+    const { data, error } = await query;
+    if (error) {
+      logToolInvocation(ctx, null, "getRevenueSummary", args, "allowed", "error", 0, error.message);
+      throw new Error(`Failed to load orders revenue summary: ${error.message}`);
+    }
+
+    for (const o of (data || []) as any[]) {
+      const amt = Number(o.total_amount) || 0;
+      if (o.currency) currency = o.currency;
+      const ps = (o.payment_status || "unpaid").toLowerCase();
+      if (ps === "paid") {
+        totalPaid += amt;
+        paidCount++;
+      } else if (ps === "refunded") {
+        totalRefunded += amt;
+        refundedCount++;
+      } else {
+        totalUnpaid += amt;
+        unpaidCount++;
+      }
+    }
+  }
+
+  const totalTransactions = paidCount + refundedCount + unpaidCount;
+  const averageTransactionValue =
+    paidCount > 0 ? Math.round((totalPaid / paidCount) * 100) / 100 : 0;
+
+  const summary = {
+    period: args.period || "this_month",
+    dateRange: { start: startIso || "all_time", end: endIso || "all_time" },
+    currency,
+    totalRevenue: Math.round(totalPaid * 100) / 100,
+    totalRefunded: Math.round(totalRefunded * 100) / 100,
+    totalUnpaid: Math.round(totalUnpaid * 100) / 100,
+    transactionCount: totalTransactions,
+    averageTransactionValue,
+    countsByPaymentStatus: {
+      paid: paidCount,
+      refunded: refundedCount,
+      unpaid: unpaidCount,
+    },
+    totalsByPaymentStatus: {
+      paid: Math.round(totalPaid * 100) / 100,
+      refunded: Math.round(totalRefunded * 100) / 100,
+      unpaid: Math.round(totalUnpaid * 100) / 100,
+    },
+  };
+
+  logToolInvocation(ctx, null, "getRevenueSummary", args, "allowed", "success", totalTransactions);
+  return summary;
+}
+
+export async function listPaymentsAndRefunds(
+  ctx: TenantToolContext,
+  args: { status?: string; limit?: number } = {}
+): Promise<Record<string, unknown>> {
+  const tenantId = requireToolContext(ctx, "listPaymentsAndRefunds", args);
+  const admin = createSupabaseAdmin();
+  const caps =
+    ctx?.capabilities ??
+    (await loadOrganizerCapabilities(tenantId, admin));
+
+  const limit = Math.min(Math.max(Number(args.limit) || 20, 1), 50);
+  const statusFilter = args.status && args.status !== "all" ? args.status.toLowerCase() : null;
+
+  const records: Array<Record<string, unknown>> = [];
+
+  if (caps.hasRentals) {
+    let query = admin
+      .from("rental_bookings")
+      .select(
+        "id, booking_number, rental_amount, snapshot_currency, payment_status, deposit_status, status, customer_name, created_at"
+      )
+      .eq("organizer_id", tenantId)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+
+    if (statusFilter) {
+      query = query.eq("payment_status", statusFilter);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      logToolInvocation(ctx, null, "listPaymentsAndRefunds", args, "allowed", "error", 0, error.message);
+      throw new Error(`Failed to load rental payments: ${error.message}`);
+    }
+
+    for (const b of (data || []) as any[]) {
+      records.push({
+        id: b.id,
+        referenceNumber: b.booking_number,
+        transactionType: "rental_booking",
+        amount: Number(b.rental_amount) || 0,
+        currency: b.snapshot_currency || "USD",
+        paymentStatus: b.payment_status || "unpaid",
+        depositStatus: b.deposit_status || "none",
+        status: b.status,
+        customerName: maskName(b.customer_name),
+        createdAt: b.created_at,
+      });
+    }
+  }
+
+  if (caps.hasProducts || caps.hasMenu || (!caps.hasRentals && !caps.hasProducts && !caps.hasMenu)) {
+    let query = admin
+      .from("orders")
+      .select("id, order_number, total_amount, currency, payment_status, status, customer_name, created_at")
+      .eq("organizer_id", tenantId)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+
+    if (statusFilter) {
+      query = query.eq("payment_status", statusFilter);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      logToolInvocation(ctx, null, "listPaymentsAndRefunds", args, "allowed", "error", 0, error.message);
+      throw new Error(`Failed to load orders payments: ${error.message}`);
+    }
+
+    for (const o of (data || []) as any[]) {
+      records.push({
+        id: o.id,
+        referenceNumber: o.order_number,
+        transactionType: "order",
+        amount: Number(o.total_amount) || 0,
+        currency: o.currency || "USD",
+        paymentStatus: o.payment_status || "unpaid",
+        status: o.status,
+        customerName: maskName(o.customer_name),
+        createdAt: o.created_at,
+      });
+    }
+  }
+
+  records.sort((a, b) => new Date(String(b.createdAt)).getTime() - new Date(String(a.createdAt)).getTime());
+  const sliced = records.slice(0, limit);
+
+  const screened = screenToolResult("listPaymentsAndRefunds", sliced as object[], "summary");
+  logToolInvocation(ctx, null, "listPaymentsAndRefunds", args, "allowed", "success", screened.length);
+
+  return {
+    totalReturned: screened.length,
+    statusFilter: statusFilter || "all",
+    transactions: screened,
   };
 }
 
@@ -1189,6 +1502,10 @@ export async function executeOrganizerTool(
   switch (toolName) {
     case "getBusinessSummary":
       return getBusinessSummary(ctx, args);
+    case "getRevenueSummary":
+      return getRevenueSummary(ctx, args as { period?: string; startDate?: string; endDate?: string });
+    case "listPaymentsAndRefunds":
+      return listPaymentsAndRefunds(ctx, args as { status?: string; limit?: number });
     case "listRecentOrders":
       return listRecentOrders(ctx, args as { limit?: number });
     case "searchMenu":
