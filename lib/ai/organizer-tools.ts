@@ -1370,10 +1370,13 @@ export async function getRevenueSummary(
   // Breakdown of outstanding by booking status (e.g. pending, confirmed, active, completed)
   const outstandingByStatus: Record<string, number> = {};
 
+  let unrecordedPartiallyPaidCount = 0;
+  const unrecordedPartiallyPaidBookings: string[] = [];
+
   if (caps.hasRentals) {
     let query = admin
       .from("rental_bookings")
-      .select("rental_amount, snapshot_currency, payment_status, status, created_at, amount_due_online")
+      .select("id, booking_number, rental_amount, snapshot_currency, payment_status, status, created_at")
       .eq("organizer_id", tenantId);
 
     if (startIso) query = query.gte(dateField, startIso);
@@ -1385,22 +1388,29 @@ export async function getRevenueSummary(
       throw new Error(`Failed to load rental revenue summary: ${error.message}`);
     }
 
-    // Query applied payments from rental_payments ledger where available (authoritative payments table)
+    // Query applied payments from rental_payments table (the authoritative payments ledger)
     const paymentsByBooking = new Map<string, number>();
+    const bookingsWithPayments = new Set<string>();
     try {
       const { data: payRows } = await admin
         .from("rental_payments")
-        .select("booking_id, amount, direction, applied")
-        .eq("organizer_id", ctx.tenantId)
+        .select("booking_id, amount, direction, kind, applied")
+        .eq("organizer_id", tenantId)
         .eq("applied", true);
 
       if (payRows) {
         for (const pr of payRows as any[]) {
+          if (!pr.booking_id) continue;
+          bookingsWithPayments.add(pr.booking_id);
           const cur = paymentsByBooking.get(pr.booking_id) || 0;
-          if (pr.direction === "credit") {
-            paymentsByBooking.set(pr.booking_id, cur + (Number(pr.amount) || 0));
-          } else if (pr.direction === "debit") {
-            paymentsByBooking.set(pr.booking_id, cur - (Number(pr.amount) || 0));
+          const amt = Number(pr.amount) || 0;
+          if (
+            pr.direction === "credit" &&
+            (!pr.kind || pr.kind === "rental_charge" || pr.kind === "advance" || pr.kind === "balance")
+          ) {
+            paymentsByBooking.set(pr.booking_id, cur + amt);
+          } else if (pr.direction === "debit" || pr.kind === "refund") {
+            paymentsByBooking.set(pr.booking_id, cur - amt);
           }
         }
       }
@@ -1414,15 +1424,10 @@ export async function getRevenueSummary(
       const ps = (b.payment_status || "unpaid").toLowerCase();
       const bookingStatus = (b.status || "pending").toLowerCase();
 
-      // True paid-amount ledger is rental_payments; fallback to rental_bookings.amount_due_online (advance online)
+      // Real source of money collected per booking is the rental_payments table (column: amount).
+      // Never use amount_due_online (advance online deposit requirement, not collected money).
+      const hasRecord = bookingsWithPayments.has(b.id);
       const ledgerPaid = paymentsByBooking.get(b.id);
-      const paidSoFar =
-        ledgerPaid !== undefined && ledgerPaid > 0
-          ? ledgerPaid
-          : Number(b.amount_due_online) ||
-            Number(b.paid_amount) ||
-            Number(b.amount_paid) ||
-            0;
 
       if (ps === "paid") {
         totalPaid += amt;
@@ -1437,46 +1442,54 @@ export async function getRevenueSummary(
         totalRefunded += amt;
         refundedCount++;
       } else if (ps === "partially_paid") {
-        // Compute balance = rental_amount - paidSoFar
-        const balance = Math.max(0, Math.round((amt - paidSoFar) * 100) / 100);
-
-        // Collected part counts toward revenue
-        if (paidSoFar > 0) {
-          totalPaid += paidSoFar;
-          paidCount++;
-        }
-
-        if (bookingStatus === "cancelled") {
-          // Cancelled booking with collected money needs attention
-          if (paidSoFar > 0) {
-            needsAttentionCount++;
-            needsAttentionAmount += paidSoFar;
-          }
-          // The uncollected balance is voided
-          if (balance > 0) {
-            totalVoided += balance;
-            voidedCount++;
-          }
-        } else if (bookingStatus === "expired") {
-          if (balance > 0) {
-            totalVoided += balance;
-            voidedCount++;
-          }
-        } else if (bookingStatus === "no_show") {
-          if (balance > 0) {
-            totalNoShow += balance;
-            noShowCount++;
-          }
+        if (!hasRecord || ledgerPaid === undefined || ledgerPaid <= 0) {
+          // No reliable payment record in rental_payments table:
+          // Do NOT guess 0, amount_due_online, or any arbitrary amount!
+          unrecordedPartiallyPaidCount++;
+          unrecordedPartiallyPaidBookings.push(b.booking_number || b.id);
         } else {
-          // Actionable status: pending, confirmed, active, completed
-          if (balance > 0) {
-            totalOutstanding += balance;
-            outstandingCount++;
-            outstandingByStatus[bookingStatus] = (outstandingByStatus[bookingStatus] ?? 0) + balance;
+          const paidSoFar = Math.max(0, Math.round(ledgerPaid * 100) / 100);
+          // Compute balance = rental_amount - paidSoFar
+          const balance = Math.max(0, Math.round((amt - paidSoFar) * 100) / 100);
 
-            if (bookingStatus === "completed") {
-              completedOutstandingCount++;
-              completedOutstandingAmount += balance;
+          // Collected part counts toward revenue
+          if (paidSoFar > 0) {
+            totalPaid += paidSoFar;
+            paidCount++;
+          }
+
+          if (bookingStatus === "cancelled") {
+            // Cancelled booking with collected money needs attention
+            if (paidSoFar > 0) {
+              needsAttentionCount++;
+              needsAttentionAmount += paidSoFar;
+            }
+            // The uncollected balance is voided
+            if (balance > 0) {
+              totalVoided += balance;
+              voidedCount++;
+            }
+          } else if (bookingStatus === "expired") {
+            if (balance > 0) {
+              totalVoided += balance;
+              voidedCount++;
+            }
+          } else if (bookingStatus === "no_show") {
+            if (balance > 0) {
+              totalNoShow += balance;
+              noShowCount++;
+            }
+          } else {
+            // Actionable status: pending, confirmed, active, completed
+            if (balance > 0) {
+              totalOutstanding += balance;
+              outstandingCount++;
+              outstandingByStatus[bookingStatus] = (outstandingByStatus[bookingStatus] ?? 0) + balance;
+
+              if (bookingStatus === "completed") {
+                completedOutstandingCount++;
+                completedOutstandingAmount += balance;
+              }
             }
           }
         }
@@ -1606,6 +1619,16 @@ export async function getRevenueSummary(
     },
     // Breakdown of outstanding by booking/order status (e.g. pending, confirmed, active, completed)
     outstandingByBookingStatus: outstandingByStatusRounded,
+    // When partially paid bookings lack records in rental_payments table:
+    paymentAmountsNotRecorded: unrecordedPartiallyPaidCount > 0,
+    unrecordedPartiallyPaid: {
+      count: unrecordedPartiallyPaidCount,
+      bookingNumbers: unrecordedPartiallyPaidBookings,
+      note:
+        unrecordedPartiallyPaidCount > 0
+          ? `payment amounts not recorded for ${unrecordedPartiallyPaidCount} partially paid booking(s) (${unrecordedPartiallyPaidBookings.join(", ")})`
+          : null,
+    },
   };
 
   logToolInvocation(ctx, null, "getRevenueSummary", args, "allowed", "success", totalTransactions);
@@ -1647,12 +1670,59 @@ export async function listPaymentsAndRefunds(
       throw new Error(`Failed to load rental payments: ${error.message}`);
     }
 
+    // Query rental_payments table (the authoritative payments ledger) for applied amounts
+    const paymentsByBooking = new Map<string, number>();
+    const bookingsWithPayments = new Set<string>();
+    try {
+      const { data: payRows } = await admin
+        .from("rental_payments")
+        .select("booking_id, amount, direction, kind, applied")
+        .eq("organizer_id", tenantId)
+        .eq("applied", true);
+
+      if (payRows) {
+        for (const pr of payRows as any[]) {
+          if (!pr.booking_id) continue;
+          bookingsWithPayments.add(pr.booking_id);
+          const cur = paymentsByBooking.get(pr.booking_id) || 0;
+          const amt = Number(pr.amount) || 0;
+          if (
+            pr.direction === "credit" &&
+            (!pr.kind || pr.kind === "rental_charge" || pr.kind === "advance" || pr.kind === "balance")
+          ) {
+            paymentsByBooking.set(pr.booking_id, cur + amt);
+          } else if (pr.direction === "debit" || pr.kind === "refund") {
+            paymentsByBooking.set(pr.booking_id, cur - amt);
+          }
+        }
+      }
+    } catch {
+      // Table may not exist or query failed
+    }
+
     for (const b of (data || []) as any[]) {
+      const amt = Number(b.rental_amount) || 0;
+      const ps = (b.payment_status || "unpaid").toLowerCase();
+      const hasRecord = bookingsWithPayments.has(b.id);
+      const ledgerPaid = paymentsByBooking.get(b.id);
+
+      let paidAmount: number | string = 0;
+      if (hasRecord && ledgerPaid !== undefined && ledgerPaid > 0) {
+        paidAmount = Math.max(0, Math.round(ledgerPaid * 100) / 100);
+      } else if (ps === "paid") {
+        paidAmount = amt;
+      } else if (ps === "partially_paid") {
+        paidAmount = "payment amounts not recorded";
+      } else {
+        paidAmount = 0;
+      }
+
       records.push({
         id: b.id,
         referenceNumber: b.booking_number,
         transactionType: "rental_booking",
-        amount: Number(b.rental_amount) || 0,
+        amount: amt,
+        paidAmount,
         currency: b.snapshot_currency || "USD",
         paymentStatus: b.payment_status || "unpaid",
         depositStatus: b.deposit_status || "none",
@@ -1682,11 +1752,21 @@ export async function listPaymentsAndRefunds(
     }
 
     for (const o of (data || []) as any[]) {
+      const orderTotal = Number(o.total_amount) || 0;
+      const orderPs = (o.payment_status || "unpaid").toLowerCase();
+      const orderPaidAmount: number | string =
+        orderPs === "paid"
+          ? orderTotal
+          : orderPs === "partially_paid"
+            ? "payment amounts not recorded"
+            : 0;
+
       records.push({
         id: o.id,
         referenceNumber: o.order_number,
         transactionType: "order",
-        amount: Number(o.total_amount) || 0,
+        amount: orderTotal,
+        paidAmount: orderPaidAmount,
         currency: o.currency || "USD",
         paymentStatus: o.payment_status || "unpaid",
         status: o.status,

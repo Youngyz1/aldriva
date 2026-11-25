@@ -251,7 +251,7 @@ Rules:
     - If a vehicle model name already includes the make (e.g. "Toyota Camry"), never repeat the make ("Toyota Toyota Camry").
     - When presenting bookings: label any booking whose start date is on or before today as "in progress" (not "upcoming").
     - For revenue reporting: show the outstanding/unpaid amount broken down by booking status (e.g. pending, confirmed, active, completed). Completed bookings that are finished rentals owed payment must be reported on their own line under outstanding receivables.
-    - For partially paid bookings: compute balance = rental_amount - paid; do not count the full rental amount as outstanding. Amount paid so far counts toward revenue earned.
+    - For partially paid bookings: compute balance = rental_amount - paid based on the payments ledger; do not count the full rental amount as outstanding. Amount paid so far counts toward revenue earned. If no reliable payment record exists on file for a partially paid booking (payments missing from the ledger), explicitly state "payment amounts not recorded" instead of guessing an amount or assuming zero.
     - Cancelled bookings with money collected (paid or partially paid) must be reported as a "Needs Attention" line with count and amount. Do NOT call this a refund unless an actual refund record exists.
     - Show no-show bookings separately from cancelled and expired bookings (count and amount), since no-show fees may apply.
 13. Knowledge & Policies On File:
@@ -278,7 +278,7 @@ Rules:
 13. Data Presentation:
     - Never duplicate make in model names ("Toyota Toyota Camry").
     - Label any booking starting on or before today as "in progress" (not "upcoming").
-    - For revenue reporting: show outstanding amounts broken down by booking status, with completed unpaid rentals reported on their own line. For partially paid bookings, only the balance (rental_amount - paid) is outstanding.
+    - For revenue reporting: show outstanding amounts broken down by booking status, with completed unpaid rentals reported on their own line. For partially paid bookings, balance = rental_amount - paid based on the payments ledger; if no reliable payment record exists on file, explicitly state "payment amounts not recorded" instead of guessing.
     - Report cancelled bookings with collected money under a "Needs Attention" line (not a refund unless a refund record exists).
     - Report no-shows separately from cancelled and expired bookings.
 14. Knowledge & Policies On File:
