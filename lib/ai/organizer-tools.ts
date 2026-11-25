@@ -25,6 +25,7 @@ import {
 } from "./tools/tenant/tool-context";
 import { ENTITY_ROLES_CONTENT_WRITE, ENTITY_ROLES_MANAGE } from "@/lib/entity-auth";
 import { getCapabilitiesForBusinesses } from "@/lib/org-dashboard-modules";
+import { validateKnowledgeNoteContent } from "./organizer-knowledge";
 
 export interface ActionProposalResult {
   proposalId: string;
@@ -294,10 +295,32 @@ export const listPaymentsAndRefundsDefinition: AIToolDefinition = {
   scope: "tenant_scoped",
 };
 
+export const proposeKnowledgeNoteDefinition: AIToolDefinition = {
+  name: "proposeKnowledgeNote",
+  description:
+    "Proposes creating or saving a short titled knowledge note (policy, rules, hours, guidelines) for this business. Creates an interactive approval proposal card that the organizer must click Confirm on to save. Never saves anything directly without human confirmation.",
+  parameters: {
+    type: "object",
+    properties: {
+      title: {
+        type: "string",
+        description: "Short title for the note (max 100 characters, e.g. 'Holiday Closures: Christmas' or 'Cancellation Policy').",
+      },
+      body: {
+        type: "string",
+        description: "Clear factual content of the policy or rule (max 1,500 characters). Must not contain customer emails, phone numbers, or secrets.",
+      },
+    },
+    required: ["title", "body"],
+  },
+  scope: "tenant_scoped",
+};
+
 export const ORGANIZER_AI_TOOL_DEFINITIONS: AIToolDefinition[] = [
   getBusinessSummaryDefinition,
   getRevenueSummaryDefinition,
   listPaymentsAndRefundsDefinition,
+  proposeKnowledgeNoteDefinition,
   listRecentOrdersDefinition,
   searchMenuDefinition,
   listServicesAndBookingsDefinition,
@@ -425,6 +448,7 @@ export function getToolsForCapabilities(
     getBusinessSummaryDefinition,
     getRevenueSummaryDefinition,
     listPaymentsAndRefundsDefinition,
+    proposeKnowledgeNoteDefinition,
     draftSocialPostDefinition,
     draftAnnouncementDefinition,
   ];
@@ -892,6 +916,73 @@ export async function proposePriceChange(
   return {
     proposalId: data.id,
     actionType: "price_change",
+    title,
+    description,
+    parameters,
+    requiredRole: "manager",
+    status: "pending",
+    expiresAt,
+  };
+}
+
+export async function proposeKnowledgeNote(
+  ctx: TenantToolContext,
+  args: {
+    title: string;
+    body: string;
+  }
+): Promise<ActionProposalResult> {
+  const tenantId = requireToolContext(ctx, "proposeKnowledgeNote", args);
+
+  if (!ENTITY_ROLES_MANAGE.includes(ctx.role)) {
+    logToolInvocation(ctx, null, "proposeKnowledgeNote", args, "denied", "error", 0, "Insufficient role for proposing knowledge note");
+    throw new Error("Permission denied: proposing knowledge notes requires manager, admin, or owner role.");
+  }
+
+  const validation = validateKnowledgeNoteContent(args.title, args.body);
+  if (!validation.valid) {
+    throw new Error(validation.error || "Invalid knowledge note content.");
+  }
+
+  const rawTitle = String(args.title || "").trim();
+  const rawBody = String(args.body || "").trim();
+
+  const title = `Save Knowledge Note: ${rawTitle}`;
+  const description = rawBody.length > 120 ? `${rawBody.slice(0, 117)}...` : rawBody;
+  const parameters = {
+    title: rawTitle,
+    body: rawBody,
+  };
+
+  const admin = createSupabaseAdmin();
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+  const { data, error } = await admin
+    .from("organizer_ai_proposals")
+    .insert({
+      tenant_id: tenantId,
+      user_id: ctx.userId,
+      conversation_id: ctx.conversationId || null,
+      action_type: "save_knowledge_note",
+      title,
+      description,
+      parameters,
+      required_role: "manager",
+      status: "pending",
+      expires_at: expiresAt,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    logToolInvocation(ctx, null, "proposeKnowledgeNote", args, "allowed", "error", 0, error?.message);
+    throw new Error(`Failed to store proposal: ${error?.message || "unknown error"}`);
+  }
+
+  logToolInvocation(ctx, null, "proposeKnowledgeNote", args, "allowed", "success", 1);
+  return {
+    proposalId: data.id,
+    actionType: "save_knowledge_note",
     title,
     description,
     parameters,
@@ -1710,6 +1801,8 @@ export async function executeOrganizerTool(
         itemId: string;
         newPrice: number;
       });
+    case "proposeKnowledgeNote":
+      return proposeKnowledgeNote(ctx, args as { title: string; body: string });
     case "draftProductDescription":
       return draftProductDescription(ctx, args as { productName: string; keyFeatures?: string[]; tone?: string });
     case "draftSocialPost":

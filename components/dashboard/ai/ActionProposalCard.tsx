@@ -8,6 +8,7 @@ import {
   IconTag,
   IconCurrencyDollar,
   IconAlertCircle,
+  IconBook,
 } from "@tabler/icons-react";
 import { confirmActionProposalAction, rejectActionProposalAction } from "@/lib/actions/organizer-ai";
 
@@ -86,6 +87,8 @@ export default function ActionProposalCard({
   const icon =
     proposal.actionType === "promo_code_create" ? (
       <IconTag className="h-5 w-5 text-orange-600" />
+    ) : proposal.actionType === "save_knowledge_note" ? (
+      <IconBook className="h-5 w-5 text-orange-600" />
     ) : (
       <IconCurrencyDollar className="h-5 w-5 text-orange-600" />
     );

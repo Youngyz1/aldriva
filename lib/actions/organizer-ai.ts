@@ -265,6 +265,42 @@ export async function confirmActionProposalAction(
         }
       }
       executionResult = { itemId: params.itemId, newPrice: params.newPrice };
+    } else if (proposal.action_type === "save_knowledge_note") {
+      const params = proposal.parameters as {
+        title: string;
+        body: string;
+      };
+
+      // Check 100 notes limit per tenant
+      const { count, error: countErr } = await admin
+        .from("organizer_ai_knowledge_notes")
+        .select("id", { count: "exact", head: true })
+        .eq("tenant_id", organizerId);
+
+      if (countErr) {
+        throw new Error("Failed to verify note count.");
+      }
+      if ((count || 0) >= 100) {
+        throw new Error("Maximum limit of 100 knowledge notes reached for this business.");
+      }
+
+      const { data: note, error: insertErr } = await admin
+        .from("organizer_ai_knowledge_notes")
+        .insert({
+          tenant_id: organizerId,
+          title: params.title.trim(),
+          body: params.body.trim(),
+          created_by: user.id,
+          updated_by: user.id,
+        })
+        .select("id, title")
+        .single();
+
+      if (insertErr || !note) {
+        throw new Error(`Failed to save knowledge note: ${insertErr?.message || "Unknown error"}`);
+      }
+
+      executionResult = { noteId: note.id, title: note.title };
     } else {
       throw new Error(`Unsupported action type: ${proposal.action_type}`);
     }
