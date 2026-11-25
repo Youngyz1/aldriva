@@ -1294,19 +1294,44 @@ export async function getRevenueSummary(
       throw new Error(`Failed to load rental revenue summary: ${error.message}`);
     }
 
+    // Query applied payments from rental_payments ledger where available (authoritative payments table)
+    const paymentsByBooking = new Map<string, number>();
+    try {
+      const { data: payRows } = await admin
+        .from("rental_payments")
+        .select("booking_id, amount, direction, applied")
+        .eq("organizer_id", ctx.tenantId)
+        .eq("applied", true);
+
+      if (payRows) {
+        for (const pr of payRows as any[]) {
+          const cur = paymentsByBooking.get(pr.booking_id) || 0;
+          if (pr.direction === "credit") {
+            paymentsByBooking.set(pr.booking_id, cur + (Number(pr.amount) || 0));
+          } else if (pr.direction === "debit") {
+            paymentsByBooking.set(pr.booking_id, cur - (Number(pr.amount) || 0));
+          }
+        }
+      }
+    } catch {
+      // Table may not exist or not be mocked in unit test contexts
+    }
+
     for (const b of (data || []) as any[]) {
       const amt = Number(b.rental_amount) || 0;
       if (b.snapshot_currency) currency = b.snapshot_currency;
       const ps = (b.payment_status || "unpaid").toLowerCase();
       const bookingStatus = (b.status || "pending").toLowerCase();
 
-      // The real column on rental_bookings storing advance/online paid amount is amount_due_online
-      // Fallback to paid_amount or amount_paid if populated on custom records/mocks
+      // True paid-amount ledger is rental_payments; fallback to rental_bookings.amount_due_online (advance online)
+      const ledgerPaid = paymentsByBooking.get(b.id);
       const paidSoFar =
-        Number(b.amount_due_online) ||
-        Number(b.paid_amount) ||
-        Number(b.amount_paid) ||
-        0;
+        ledgerPaid !== undefined && ledgerPaid > 0
+          ? ledgerPaid
+          : Number(b.amount_due_online) ||
+            Number(b.paid_amount) ||
+            Number(b.amount_paid) ||
+            0;
 
       if (ps === "paid") {
         totalPaid += amt;

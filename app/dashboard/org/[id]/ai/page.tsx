@@ -4,7 +4,8 @@ import { requireTenantContext } from "@/lib/tenant-context";
 import { getEntityRole, ENTITY_ROLES_ALL } from "@/lib/entity-auth";
 import { getPendingProposalsAction } from "@/lib/actions/organizer-ai";
 import { loadOrganizerCapabilities } from "@/lib/ai/organizer-tools";
-import OrganizerAiChat from "@/components/dashboard/ai/OrganizerAiChat";
+import { loadBusinessProfile, loadKnowledgeNotes } from "@/lib/ai/organizer-knowledge";
+import OrganizerAiTabs from "@/components/dashboard/ai/OrganizerAiTabs";
 import { ActionProposalData } from "@/components/dashboard/ai/ActionProposalCard";
 
 interface OrganizerAiPageProps {
@@ -32,11 +33,16 @@ export default async function OrganizerAiPage({ params }: OrganizerAiPageProps) 
     notFound();
   }
 
-  // 3. Load active pending proposals and tenant capabilities
-  const [pendingRows, capabilities] = await Promise.all([
+  const canEdit = ["owner", "admin", "manager"].includes(role);
+
+  // 3. Load active pending proposals, tenant capabilities, business profile, and knowledge notes
+  const [pendingRows, capabilities, profile, notes] = await Promise.all([
     getPendingProposalsAction(organizerId),
     loadOrganizerCapabilities(organizerId),
+    loadBusinessProfile(organizerId),
+    loadKnowledgeNotes(organizerId),
   ]);
+
   const pendingProposals: ActionProposalData[] = (pendingRows || []).map((row: any) => ({
     proposalId: row.id,
     actionType: row.action_type,
@@ -56,15 +62,18 @@ export default async function OrganizerAiPage({ params }: OrganizerAiPageProps) 
           AI Business Assistant
         </h1>
         <p className="mt-1 text-sm text-zinc-500">
-          Discuss metrics, inspect orders, check catalog availability, draft promotions, and review proposed store changes.
+          Discuss metrics, inspect orders, review fleet & catalog, manage business knowledge, and review proposed changes.
         </p>
       </div>
 
-      {/* Main AI Chat Interface */}
-      <OrganizerAiChat
+      {/* Main Tabs Interface: Assistant Chat + Knowledge Base */}
+      <OrganizerAiTabs
         orgId={organizerId}
         initialProposals={pendingProposals}
         capabilities={capabilities}
+        initialProfile={profile}
+        initialNotes={notes}
+        canEdit={canEdit}
       />
     </div>
   );
