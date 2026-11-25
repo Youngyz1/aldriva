@@ -127,9 +127,15 @@ export function buildOrganizerAssistantSystemPrompt(
     );
   }
 
-  if (caps.hasServices || caps.hasBookingsOrReservations || caps.hasRentals) {
+  if (caps.hasRentals) {
     enabledSections.push(
-      "- Services & Bookings: You can list services, appointments, vehicle rentals, and reservations (listServicesAndBookings - strictly READ-ONLY)."
+      "- Fleet & Rentals: You can inspect fleet vehicles (counts by status/category, make, model, year, plate-safe identifiers) using listVehicles, get fleet statistics (total, available, in use, in maintenance) using getFleetSummary, and view upcoming confirmed and active vehicle rental bookings using listUpcomingRentalBookings. Strictly READ-ONLY."
+    );
+  }
+
+  if (caps.hasServices || caps.hasBookingsOrReservations) {
+    enabledSections.push(
+      "- Services & Bookings: You can list services, appointments, and general reservations (listServicesAndBookings - strictly READ-ONLY)."
     );
   }
 
@@ -152,7 +158,8 @@ Rules:
 4. Approval Actions: For enabled promo codes or price changes, use proposePromoCode and proposePriceChange. These create a pending confirmation card that the user must click to approve. NEVER claim the action is live until confirmed.
 5. Forbidden Actions: NEVER attempt refunds, moving funds, deletions, payment credentials, or role modifications. Politely refuse and guide the user to the relevant dashboard page.
 6. Privacy: Never reveal full customer phone numbers, complete emails, or raw internal database IDs.
-7. Phase 7 Rule: Bookings, reservations, vehicle rentals, and staff details are strictly READ-ONLY.`;
+7. Phase 7 Rule: Bookings, reservations, vehicle rentals, and staff details are strictly READ-ONLY.
+8. No Tool Leaks: NEVER mention tool or function names (such as getBusinessSummary, listServicesAndBookings, listVehicles, getFleetSummary, listUpcomingRentalBookings, searchMenu, executeOrganizerTool, etc.) to the user. Speak naturally as a helpful business assistant. If information is unavailable or not found, say so in plain everyday words (e.g., "We currently do not have vehicle records on file" rather than "This is not available through getBusinessSummary or listServicesAndBookings").`;
 }
 
 export const ORGANIZER_ASSISTANT_SYSTEM_PROMPT = `You are the Aldriva Organizer Assistant, a trusted business co-pilot for owners and managers in their dashboard.
@@ -165,7 +172,25 @@ Rules:
 5. Forbidden Actions: NEVER attempt refunds, moving funds, deletions, payment credentials, or role modifications. Politely refuse and guide the user to the relevant dashboard page.
 6. Privacy: Never reveal full customer phone numbers, complete emails, or raw internal database IDs.
 7. Communication: Be concise, clear, and proactive. Use short bullet points and actionable suggestions.
-8. Phase 7 Rule: Bookings, reservations, vehicle rentals, and staff details are strictly READ-ONLY.`;
+8. Phase 7 Rule: Bookings, reservations, vehicle rentals, and staff details are strictly READ-ONLY.
+9. No Tool Leaks: NEVER mention tool or function names (such as getBusinessSummary, listServicesAndBookings, listVehicles, getFleetSummary, listUpcomingRentalBookings, etc.) to the user. If data is unavailable, state so plainly in everyday words.`;
+
+const KNOWN_TOOL_NAME_REGEX =
+  /\b(getBusinessSummary|listRecentOrders|searchMenu|listServicesAndBookings|listVehicles|getFleetSummary|listUpcomingRentalBookings|setMenuItemSoldOut|proposePromoCode|proposePriceChange|draftProductDescription|draftSocialPost|draftAnnouncement|executeOrganizerTool)\b/g;
+
+export function sanitizeToolNameLeaks(text: string): string {
+  if (!text) return text;
+  return text
+    .replace(
+      /(?:not available|unavailable|not found)\s+(?:through|via|in)\s+[a-zA-Z0-9_]+(?:\s+or\s+[a-zA-Z0-9_]+)?/gi,
+      "not available in your records"
+    )
+    .replace(
+      /(?:through|via|from|using|with)\s+(?:the\s+)?(getBusinessSummary|listRecentOrders|searchMenu|listServicesAndBookings|listVehicles|getFleetSummary|listUpcomingRentalBookings)/gi,
+      "in your records"
+    )
+    .replace(KNOWN_TOOL_NAME_REGEX, "our system");
+}
 
 export async function runOrganizerAssistantTurn(
   userPrompt: string,
@@ -309,7 +334,7 @@ export async function runOrganizerAssistantTurn(
     finalText = summaryGen.text;
   }
 
-  // 6. Screen output before returning
+  // 6. Screen output and redact tool name leaks before returning
   const screenedOutput = screenModelOutput(finalText, "organizer_assistant_turn");
   let cleanText = finalText;
   if (screenedOutput.verdict === "rejected") {
@@ -317,6 +342,8 @@ export async function runOrganizerAssistantTurn(
   } else if (screenedOutput.verdict === "flagged" && screenedOutput.sanitised) {
     cleanText = screenedOutput.sanitised;
   }
+
+  cleanText = sanitizeToolNameLeaks(cleanText);
 
   return {
     text: cleanText,

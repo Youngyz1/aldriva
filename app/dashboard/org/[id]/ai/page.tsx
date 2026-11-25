@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { requireTenantContext } from "@/lib/tenant-context";
 import { getEntityRole, ENTITY_ROLES_ALL } from "@/lib/entity-auth";
 import { getPendingProposalsAction } from "@/lib/actions/organizer-ai";
+import { loadOrganizerCapabilities } from "@/lib/ai/organizer-tools";
 import OrganizerAiChat from "@/components/dashboard/ai/OrganizerAiChat";
 import { ActionProposalData } from "@/components/dashboard/ai/ActionProposalCard";
 
@@ -31,8 +32,11 @@ export default async function OrganizerAiPage({ params }: OrganizerAiPageProps) 
     notFound();
   }
 
-  // 3. Load active pending proposals for this tenant
-  const pendingRows = await getPendingProposalsAction(organizerId);
+  // 3. Load active pending proposals and tenant capabilities
+  const [pendingRows, capabilities] = await Promise.all([
+    getPendingProposalsAction(organizerId),
+    loadOrganizerCapabilities(organizerId),
+  ]);
   const pendingProposals: ActionProposalData[] = (pendingRows || []).map((row: any) => ({
     proposalId: row.id,
     actionType: row.action_type,
@@ -57,7 +61,11 @@ export default async function OrganizerAiPage({ params }: OrganizerAiPageProps) 
       </div>
 
       {/* Main AI Chat Interface */}
-      <OrganizerAiChat orgId={organizerId} initialProposals={pendingProposals} />
+      <OrganizerAiChat
+        orgId={organizerId}
+        initialProposals={pendingProposals}
+        capabilities={capabilities}
+      />
     </div>
   );
 }

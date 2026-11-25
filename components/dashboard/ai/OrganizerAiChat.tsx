@@ -10,6 +10,8 @@ import {
   IconEdit,
   IconUser,
   IconLoader2,
+  IconCar,
+  IconCalendar,
 } from "@tabler/icons-react";
 import ActionProposalCard, { ActionProposalData } from "./ActionProposalCard";
 import { sendOrganizerMessageAction } from "@/lib/actions/organizer-ai";
@@ -22,26 +24,129 @@ interface ChatMessage {
   createdAt: Date;
 }
 
+export interface OrganizerAiChatCapabilities {
+  hasRentals?: boolean;
+  hasMenu?: boolean;
+  hasProducts?: boolean;
+  hasServices?: boolean;
+}
+
 interface OrganizerAiChatProps {
   orgId: string;
   initialProposals?: ActionProposalData[];
+  capabilities?: OrganizerAiChatCapabilities | null;
 }
 
-const QUICK_ACTIONS = [
-  { label: "Business Summary", prompt: "Give me an overview summary of our business metrics, menu, and orders.", icon: IconChartBar },
-  { label: "Recent Orders", prompt: "What are our latest recent orders and their current status?", icon: IconBuildingStore },
-  { label: "Search Menu", prompt: "Search our menu items and tell me what is currently available or sold out.", icon: IconBuildingStore },
-  { label: "Propose 10% Promo", prompt: "Create a 10% promo code with code SAVE10 for our store.", icon: IconTag },
-  { label: "Draft Announcement", prompt: "Draft a friendly announcement to our customers about upcoming weekend specials.", icon: IconEdit },
-];
+export default function OrganizerAiChat({
+  orgId,
+  initialProposals = [],
+  capabilities = null,
+}: OrganizerAiChatProps) {
+  const quickActions = (() => {
+    // 1. Rental business: Fleet Summary, Upcoming Bookings, Draft Announcement
+    if (capabilities?.hasRentals) {
+      return [
+        {
+          label: "Fleet Summary",
+          prompt: "Give me an operational summary of our fleet: how many total vehicles do we have, how many are available, in use, and in maintenance?",
+          icon: IconCar,
+        },
+        {
+          label: "Upcoming Bookings",
+          prompt: "What are our upcoming confirmed and active vehicle rental bookings?",
+          icon: IconCalendar,
+        },
+        {
+          label: "Draft Announcement",
+          prompt: "Draft a friendly announcement to our customers about upcoming weekend vehicle availability.",
+          icon: IconEdit,
+        },
+      ];
+    }
 
-export default function OrganizerAiChat({ orgId, initialProposals = [] }: OrganizerAiChatProps) {
+    // 2. Restaurant business: orders, menu, promo
+    if (capabilities?.hasMenu) {
+      return [
+        {
+          label: "Recent Orders",
+          prompt: "What are our latest recent orders and their current status?",
+          icon: IconBuildingStore,
+        },
+        {
+          label: "Search Menu",
+          prompt: "Search our menu items and tell me what is currently available or sold out.",
+          icon: IconBuildingStore,
+        },
+        {
+          label: "Propose 10% Promo",
+          prompt: "Create a 10% promo code with code SAVE10 for our store.",
+          icon: IconTag,
+        },
+      ];
+    }
+
+    // 3. Store business: orders, promo
+    if (capabilities?.hasProducts) {
+      return [
+        {
+          label: "Recent Orders",
+          prompt: "What are our latest recent orders and their current status?",
+          icon: IconBuildingStore,
+        },
+        {
+          label: "Propose 10% Promo",
+          prompt: "Create a 10% promo code with code SAVE10 for our store.",
+          icon: IconTag,
+        },
+      ];
+    }
+
+    // Default general fallback
+    return [
+      {
+        label: "Business Summary",
+        prompt: "Give me an overview summary of our business metrics, catalog, and orders.",
+        icon: IconChartBar,
+      },
+      {
+        label: "Recent Orders",
+        prompt: "What are our latest recent orders and their current status?",
+        icon: IconBuildingStore,
+      },
+      {
+        label: "Draft Announcement",
+        prompt: "Draft a friendly announcement to our customers about upcoming weekend specials.",
+        icon: IconEdit,
+      },
+    ];
+  })();
+
+  const welcomeText = (() => {
+    if (capabilities?.hasRentals) {
+      return "Hello! I am your Aldriva Business Assistant. I can help you check fleet availability, view upcoming rental bookings, and compose announcements. How can I help you today?";
+    }
+    if (capabilities?.hasMenu) {
+      return "Hello! I am your Aldriva Business Assistant. I can help you check orders, review menu items, toggle sold-out availability, draft promo codes, and compose announcements. How can I help you today?";
+    }
+    if (capabilities?.hasProducts) {
+      return "Hello! I am your Aldriva Business Assistant. I can help you check orders, draft promo codes, and compose announcements. How can I help you today?";
+    }
+    return "Hello! I am your Aldriva Business Assistant. I can help you check orders, review catalog items, draft announcements, and answer business questions. How can I help you today?";
+  })();
+
+  const placeholderText = capabilities?.hasRentals
+    ? "Ask about fleet status, upcoming rental bookings, or draft announcements..."
+    : capabilities?.hasMenu
+    ? "Ask about orders, menus, sold-out items, promo codes, or draft copy..."
+    : capabilities?.hasProducts
+    ? "Ask about orders, promo codes, or draft copy..."
+    : "Ask about orders, catalog availability, or draft copy...";
+
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome-1",
       role: "assistant",
-      content:
-        "Hello! I am your Aldriva Business Assistant. I can help you check orders, review menu items, toggle sold-out availability, draft promo codes, and compose announcements. How can I help you today?",
+      content: welcomeText,
       createdAt: new Date(),
     },
   ]);
@@ -217,7 +322,7 @@ export default function OrganizerAiChat({ orgId, initialProposals = [] }: Organi
       <div className="border-t border-zinc-100 bg-zinc-50/50 px-4 py-2">
         <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
           <span className="text-[11px] font-medium uppercase text-zinc-400 shrink-0">Quick:</span>
-          {QUICK_ACTIONS.map((action, i) => (
+          {quickActions.map((action, i) => (
             <button
               key={i}
               type="button"
@@ -244,7 +349,7 @@ export default function OrganizerAiChat({ orgId, initialProposals = [] }: Organi
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask about orders, menus, promo codes, or draft copy..."
+          placeholder={placeholderText}
           disabled={loading}
           className="flex-1 rounded-lg border border-zinc-300 px-3.5 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:border-orange-600 focus:outline-none focus:ring-1 focus:ring-orange-600 disabled:bg-zinc-50"
         />

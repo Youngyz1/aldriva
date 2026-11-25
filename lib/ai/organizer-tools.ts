@@ -186,11 +186,76 @@ export const draftAnnouncementDefinition: AIToolDefinition = {
   scope: "tenant_scoped",
 };
 
+export const listVehiclesDefinition: AIToolDefinition = {
+  name: "listVehicles",
+  description:
+    "Lists physical fleet inventory with counts by operational status and category, vehicle make/model/year, and plate-safe identifier. Strictly read-only and tenant-scoped. Available only for businesses with rental/fleet capability.",
+  parameters: {
+    type: "object",
+    properties: {
+      status: {
+        type: "string",
+        enum: ["available", "rented", "maintenance", "out_of_service"],
+        description: "Optional filter by vehicle status.",
+      },
+      categoryId: {
+        type: "string",
+        description: "Optional filter by vehicle category ID.",
+      },
+      limit: {
+        type: "number",
+        description: "Maximum number of vehicles to return (default 20, max 50).",
+      },
+    },
+  },
+  scope: "tenant_scoped",
+};
+
+export const getFleetSummaryDefinition: AIToolDefinition = {
+  name: "getFleetSummary",
+  description:
+    "Returns operational fleet summary metrics: total vehicles, available, in use (rented), in maintenance, and out of service, with category breakdown. Strictly read-only and tenant-scoped. Available only for businesses with rental/fleet capability.",
+  parameters: {
+    type: "object",
+    properties: {
+      businessId: {
+        type: "string",
+        description: "Optional filter by business ID.",
+      },
+    },
+  },
+  scope: "tenant_scoped",
+};
+
+export const listUpcomingRentalBookingsDefinition: AIToolDefinition = {
+  name: "listUpcomingRentalBookings",
+  description:
+    "Lists upcoming confirmed, active, and pending vehicle rental bookings. Excludes sensitive driver license and DOB data. Strictly read-only and tenant-scoped. Available only for businesses with rental/fleet capability.",
+  parameters: {
+    type: "object",
+    properties: {
+      status: {
+        type: "string",
+        enum: ["confirmed", "active", "pending"],
+        description: "Optional filter by booking status.",
+      },
+      limit: {
+        type: "number",
+        description: "Maximum bookings to return (default 10, max 30).",
+      },
+    },
+  },
+  scope: "tenant_scoped",
+};
+
 export const ORGANIZER_AI_TOOL_DEFINITIONS: AIToolDefinition[] = [
   getBusinessSummaryDefinition,
   listRecentOrdersDefinition,
   searchMenuDefinition,
   listServicesAndBookingsDefinition,
+  listVehiclesDefinition,
+  getFleetSummaryDefinition,
+  listUpcomingRentalBookingsDefinition,
   setMenuItemSoldOutDefinition,
   proposePromoCodeDefinition,
   proposePriceChangeDefinition,
@@ -244,7 +309,7 @@ export async function loadOrganizerCapabilities(
     );
 
     // Check catalog presence so existing rows are never stranded
-    const [menuRes, servRes] = await Promise.all([
+    const [menuRes, servRes, vehRes] = await Promise.all([
       adminClient
         .from("menu_items")
         .select("id", { count: "exact", head: true })
@@ -253,16 +318,23 @@ export async function loadOrganizerCapabilities(
         .from("services")
         .select("id", { count: "exact", head: true })
         .eq("organizer_id", tenantId),
+      adminClient
+        .from("vehicles")
+        .select("id", { count: "exact", head: true })
+        .eq("organizer_id", tenantId),
     ]);
 
     const hasMenuRows = (menuRes?.count ?? 0) > 0;
     const hasServiceRows = (servRes?.count ?? 0) > 0;
+    const hasVehicleRows = (vehRes?.count ?? 0) > 0;
 
     const hasMenu = rawCaps.includes("MENU") || hasMenuRows;
     const hasProducts = rawCaps.includes("PRODUCTS");
     const hasServices = rawCaps.includes("SERVICES") || hasServiceRows;
     const hasRentals =
-      rawCaps.includes("VEHICLE_RENTAL") || rawCaps.includes("VEHICLES");
+      rawCaps.includes("VEHICLE_RENTAL") ||
+      rawCaps.includes("VEHICLES") ||
+      hasVehicleRows;
     const hasBookingsOrReservations =
       rawCaps.includes("BOOKINGS") ||
       rawCaps.includes("RESERVATIONS") ||
@@ -331,10 +403,15 @@ export function getToolsForCapabilities(
 
   if (
     caps.hasServices ||
-    caps.hasBookingsOrReservations ||
-    caps.hasRentals
+    caps.hasBookingsOrReservations
   ) {
     tools.push(listServicesAndBookingsDefinition);
+  }
+
+  if (caps.hasRentals) {
+    tools.push(listVehiclesDefinition);
+    tools.push(getFleetSummaryDefinition);
+    tools.push(listUpcomingRentalBookingsDefinition);
   }
 
   if (caps.hasProducts || caps.hasMenu || caps.hasServices) {
@@ -828,6 +905,231 @@ export async function draftAnnouncement(
   return { announcementText: announcement, headline };
 }
 
+export async function listVehicles(
+  ctx: TenantToolContext,
+  args: { status?: string; categoryId?: string; limit?: number } = {}
+): Promise<Record<string, unknown>> {
+  const tenantId = requireToolContext(ctx, "listVehicles", args);
+  const limit = Math.min(Math.max(Number(args.limit) || 20, 1), 50);
+  const admin = createSupabaseAdmin();
+
+  let query = admin
+    .from("vehicles")
+    .select(
+      `
+      id,
+      make,
+      model,
+      year,
+      license_plate,
+      fuel_type,
+      status,
+      is_active,
+      category:vehicle_categories(id, name)
+    `,
+      { count: "exact" }
+    )
+    .eq("organizer_id", tenantId)
+    .order("created_at", { ascending: false });
+
+  if (args.status && typeof args.status === "string" && args.status.trim()) {
+    query = query.eq("status", args.status.trim());
+  }
+  if (args.categoryId && typeof args.categoryId === "string" && args.categoryId.trim()) {
+    query = query.eq("category_id", args.categoryId.trim());
+  }
+
+  query = query.limit(limit);
+
+  const { data, count, error } = await query;
+
+  if (error) {
+    logToolInvocation(ctx, null, "listVehicles", args, "allowed", "error", 0, error.message);
+    throw new Error(`Failed to list vehicles: ${error.message}`);
+  }
+
+  const vehicles = (data || []).map((v: any) => {
+    const rawPlate = String(v.license_plate || "").trim();
+    const plateSafe = rawPlate.length > 4 ? `***${rawPlate.slice(-4)}` : rawPlate;
+    const catName = v.category?.name || "Standard";
+
+    return {
+      id: v.id,
+      name: `${v.make} ${v.model} (${v.year})`,
+      make: v.make,
+      model: v.model,
+      year: v.year,
+      category: catName,
+      status: v.status || "available",
+      fuelType: v.fuel_type || "gasoline",
+      plateSafe,
+    };
+  });
+
+  const countsByStatus: Record<string, number> = {
+    available: 0,
+    rented: 0,
+    maintenance: 0,
+    out_of_service: 0,
+  };
+  const countsByCategory: Record<string, number> = {};
+
+  for (const v of vehicles) {
+    if (v.status in countsByStatus) {
+      countsByStatus[v.status]++;
+    }
+    countsByCategory[v.category] = (countsByCategory[v.category] || 0) + 1;
+  }
+
+  const screened = screenToolResult("listVehicles", vehicles as object[], "summary");
+  logToolInvocation(ctx, null, "listVehicles", args, "allowed", "success", screened.length);
+
+  return {
+    totalCount: count ?? vehicles.length,
+    returnedCount: screened.length,
+    countsByStatus,
+    countsByCategory,
+    vehicles: screened,
+  };
+}
+
+export async function getFleetSummary(
+  ctx: TenantToolContext,
+  args: { businessId?: string } = {}
+): Promise<Record<string, unknown>> {
+  const tenantId = requireToolContext(ctx, "getFleetSummary", args);
+  const admin = createSupabaseAdmin();
+
+  let query = admin
+    .from("vehicles")
+    .select("id, status, is_active, category:vehicle_categories(id, name)")
+    .eq("organizer_id", tenantId);
+
+  if (args.businessId && typeof args.businessId === "string" && args.businessId.trim()) {
+    query = query.eq("business_id", args.businessId.trim());
+  }
+
+  const { data, error } = await query;
+
+  if (error) {
+    logToolInvocation(ctx, null, "getFleetSummary", args, "allowed", "error", 0, error.message);
+    throw new Error(`Failed to load fleet summary: ${error.message}`);
+  }
+
+  const rows = (data || []) as any[];
+  let available = 0;
+  let inUse = 0;
+  let inMaintenance = 0;
+  let outOfService = 0;
+  const byCategory: Record<string, { total: number; available: number }> = {};
+
+  for (const row of rows) {
+    const st = row.status || "available";
+    if (st === "available") available++;
+    else if (st === "rented") inUse++;
+    else if (st === "maintenance") inMaintenance++;
+    else if (st === "out_of_service") outOfService++;
+
+    const catName = row.category?.name || "Standard";
+    if (!byCategory[catName]) {
+      byCategory[catName] = { total: 0, available: 0 };
+    }
+    byCategory[catName].total++;
+    if (st === "available") {
+      byCategory[catName].available++;
+    }
+  }
+
+  const summary = {
+    totalVehicles: rows.length,
+    available,
+    inUse,
+    inMaintenance,
+    outOfService,
+    categoriesCount: Object.keys(byCategory).length,
+    byCategory,
+  };
+
+  logToolInvocation(ctx, null, "getFleetSummary", args, "allowed", "success", rows.length);
+  return summary;
+}
+
+export async function listUpcomingRentalBookings(
+  ctx: TenantToolContext,
+  args: { status?: string; limit?: number } = {}
+): Promise<Record<string, unknown>> {
+  const tenantId = requireToolContext(ctx, "listUpcomingRentalBookings", args);
+  const limit = Math.min(Math.max(Number(args.limit) || 10, 1), 30);
+  const admin = createSupabaseAdmin();
+  const nowIso = new Date().toISOString();
+
+  let query = admin
+    .from("rental_bookings")
+    .select(
+      `
+      id,
+      booking_number,
+      starts_at,
+      ends_at,
+      status,
+      rental_amount,
+      snapshot_currency,
+      customer_name,
+      vehicle:vehicles(make, model, year, license_plate),
+      category:vehicle_categories(name)
+    `,
+      { count: "exact" }
+    )
+    .eq("organizer_id", tenantId)
+    .gte("ends_at", nowIso)
+    .order("starts_at", { ascending: true })
+    .limit(limit);
+
+  if (args.status && typeof args.status === "string" && args.status.trim()) {
+    query = query.eq("status", args.status.trim());
+  } else {
+    query = query.in("status", ["confirmed", "active", "pending"]);
+  }
+
+  const { data, count, error } = await query;
+
+  if (error) {
+    logToolInvocation(ctx, null, "listUpcomingRentalBookings", args, "allowed", "error", 0, error.message);
+    throw new Error(`Failed to load rental bookings: ${error.message}`);
+  }
+
+  const bookings = (data || []).map((b: any) => {
+    let vehicleDesc: string | null = null;
+    if (b.vehicle) {
+      const rawPlate = String(b.vehicle.license_plate || "").trim();
+      const plateSafe = rawPlate.length > 4 ? `***${rawPlate.slice(-4)}` : rawPlate;
+      vehicleDesc = `${b.vehicle.make} ${b.vehicle.model} (${b.vehicle.year}) [${plateSafe}]`;
+    }
+
+    return {
+      id: b.id,
+      bookingNumber: b.booking_number,
+      startsAt: b.starts_at,
+      endsAt: b.ends_at,
+      status: b.status,
+      customerName: maskName(b.customer_name),
+      categoryName: b.category?.name || "Standard",
+      vehicle: vehicleDesc,
+      rentalAmount: Number(b.rental_amount) || 0,
+      currency: b.snapshot_currency || "USD",
+    };
+  });
+
+  const screened = screenToolResult("listUpcomingRentalBookings", bookings as object[], "summary");
+  logToolInvocation(ctx, null, "listUpcomingRentalBookings", args, "allowed", "success", screened.length);
+
+  return {
+    totalCount: count ?? bookings.length,
+    returnedCount: screened.length,
+    bookings: screened,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 3. Central Dispatcher
 // ---------------------------------------------------------------------------
@@ -862,6 +1164,15 @@ export async function executeOrganizerTool(
       logToolInvocation(ctx, null, toolName, args, "denied", "error", 0, "Business has no menu capability");
       throw new Error("This business does not have a food or beverage menu. Menu operations are not applicable.");
     }
+    if (
+      (toolName === "listVehicles" ||
+        toolName === "getFleetSummary" ||
+        toolName === "listUpcomingRentalBookings") &&
+      !caps.hasRentals
+    ) {
+      logToolInvocation(ctx, null, toolName, args, "denied", "error", 0, "Business has no rental capability");
+      throw new Error("This business does not have rental or fleet capabilities. Rental operations are not applicable.");
+    }
     if (toolName === "proposePriceChange") {
       const pArgs = args as { itemType?: string };
       if (pArgs.itemType === "menu_item" && !caps.hasMenu) {
@@ -884,6 +1195,12 @@ export async function executeOrganizerTool(
       return searchMenu(ctx, args as { query?: string });
     case "listServicesAndBookings":
       return listServicesAndBookings(ctx, args as { limit?: number });
+    case "listVehicles":
+      return listVehicles(ctx, args as { status?: string; categoryId?: string; limit?: number });
+    case "getFleetSummary":
+      return getFleetSummary(ctx, args as { businessId?: string });
+    case "listUpcomingRentalBookings":
+      return listUpcomingRentalBookings(ctx, args as { status?: string; limit?: number });
     case "setMenuItemSoldOut":
       return setMenuItemSoldOut(ctx, args as { menuItemId: string; isSoldOut: boolean });
     case "proposePromoCode":
