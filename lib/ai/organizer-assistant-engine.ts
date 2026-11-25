@@ -18,11 +18,13 @@ import { getTenantAIProvider } from "./tenant-provider";
 import { AIMessage } from "./types";
 import { screenUntrustedInput } from "./input-guard";
 import { screenModelOutput } from "./output-guard";
-import { TenantToolContext } from "./tools/tenant/tool-context";
+import { TenantToolContext, TenantBusinessCapabilities } from "./tools/tenant/tool-context";
 import {
   ORGANIZER_AI_TOOL_DEFINITIONS,
   executeOrganizerTool,
   ActionProposalResult,
+  loadOrganizerCapabilities,
+  getToolsForCapabilities,
 } from "./organizer-tools";
 
 export interface AssistantTurnResult {
@@ -52,16 +54,118 @@ export function checkForbiddenIntent(userText: string): string | null {
   return null;
 }
 
+/**
+ * Checks if a user's request is fundamentally inapplicable to the business's capabilities
+ * (e.g. asking for store promo codes for a car rental business with no store/cart,
+ * or asking to update dishes for a boutique with no menu).
+ */
+export function checkInapplicableRequest(
+  userText: string,
+  caps: TenantBusinessCapabilities
+): string | null {
+  const text = userText.toLowerCase();
+
+  // 1. Promo codes / discounts without store/products
+  if (
+    !caps.hasProducts &&
+    /\b(promo|discount|coupon|voucher)\s*(code|discount)?\b/i.test(text)
+  ) {
+    const typeLabel =
+      caps.businessTypes.length > 0 ? caps.businessTypes.join(", ") : "this business";
+    return `This business (${typeLabel}) does not have an online store or product cart, so store promo codes cannot be created. Promo codes only apply to businesses with store products.`;
+  }
+
+  // 2. Menu operations without menu
+  if (
+    !caps.hasMenu &&
+    /\b(menu|dish|dishes|sold out|recipe|specials?|drinks?)\b/i.test(text) &&
+    !/\b(event|social|post|announcement)\b/i.test(text)
+  ) {
+    const typeLabel =
+      caps.businessTypes.length > 0 ? caps.businessTypes.join(", ") : "this business";
+    return `This business (${typeLabel}) does not have a food or beverage menu. Menu management is only available for restaurants and food services.`;
+  }
+
+  // 3. Product price changes without products
+  if (
+    !caps.hasProducts &&
+    !caps.hasMenu &&
+    /\b(change price|update price|set price|pricing)\b/i.test(text)
+  ) {
+    return `This business does not have a product catalog or menu. Price changes can only be proposed for menu items or store products.`;
+  }
+
+  return null;
+}
+
+export function buildOrganizerAssistantSystemPrompt(
+  caps: TenantBusinessCapabilities
+): string {
+  const businessTypesDesc =
+    caps.businessTypes.length > 0 ? caps.businessTypes.join(", ") : "General Business";
+
+  const enabledSections: string[] = [];
+  const unavailableSections: string[] = [];
+
+  if (caps.hasProducts) {
+    enabledSections.push(
+      "- Store & Products: You can draft promo codes (proposePromoCode) and propose product price changes (proposePriceChange)."
+    );
+  } else {
+    unavailableSections.push(
+      "- Store & Products: This business does NOT have a store or products. Store-wide promo codes and product discounts are NOT supported. You must NOT offer or create promo codes."
+    );
+  }
+
+  if (caps.hasMenu) {
+    enabledSections.push(
+      "- Menu Management: You can search the menu (searchMenu), mark items sold out or available (setMenuItemSoldOut), and propose dish price changes (proposePriceChange)."
+    );
+  } else {
+    unavailableSections.push(
+      "- Menu Management: This business does NOT have a food/beverage menu. Menu searches, sold-out toggles, and dish price changes are NOT supported."
+    );
+  }
+
+  if (caps.hasServices || caps.hasBookingsOrReservations || caps.hasRentals) {
+    enabledSections.push(
+      "- Services & Bookings: You can list services, appointments, vehicle rentals, and reservations (listServicesAndBookings - strictly READ-ONLY)."
+    );
+  }
+
+  return `You are the Aldriva Organizer Assistant, a trusted business co-pilot for owners and managers in their dashboard.
+
+Business Context:
+- Type: ${businessTypesDesc}
+- Capabilities: ${caps.capabilities.length > 0 ? caps.capabilities.join(", ") : "General"}
+
+Applicable Features:
+${enabledSections.length > 0 ? enabledSections.join("\n") : "- General business overview, summary, and copywriting."}
+
+Unavailable Features (Strictly Not Supported for this Business):
+${unavailableSections.length > 0 ? unavailableSections.join("\n") : "- None."}
+
+Rules:
+1. Strict Capability Awareness: You MUST ONLY offer and use tools that match this business's capabilities. If a user asks for an action that does not apply (e.g. asking for a promo code for a car rental business that has no store or cart, or asking for menu edits for a boutique), REFUSE PLAINLY and explain that this business type does not support that feature. Do NOT create an action proposal.
+2. Strict Tool Fidelity: Never claim you can perform actions or offer features that are not in your available tool list (for example, never offer to "import from a previous menu", "connect an external POS", "sync with food delivery apps", or "bulk import CSV"). Only offer and use the exact tools provided in this turn.
+3. Free Actions: For enabled menu items, you can mark dishes sold out or available directly using setMenuItemSoldOut.
+4. Approval Actions: For enabled promo codes or price changes, use proposePromoCode and proposePriceChange. These create a pending confirmation card that the user must click to approve. NEVER claim the action is live until confirmed.
+5. Forbidden Actions: NEVER attempt refunds, moving funds, deletions, payment credentials, or role modifications. Politely refuse and guide the user to the relevant dashboard page.
+6. Privacy: Never reveal full customer phone numbers, complete emails, or raw internal database IDs.
+7. Phase 7 Rule: Bookings, reservations, vehicle rentals, and staff details are strictly READ-ONLY.`;
+}
+
 export const ORGANIZER_ASSISTANT_SYSTEM_PROMPT = `You are the Aldriva Organizer Assistant, a trusted business co-pilot for owners and managers in their dashboard.
 
 Rules:
 1. Grounded & Scoped: You have access to tools to view business summaries, recent orders, menus, services, and draft copy.
-2. Free Actions: You can mark dishes/items as sold out or available directly using setMenuItemSoldOut.
-3. Approval Actions: For promo codes and price changes, use proposePromoCode and proposePriceChange. These create a pending confirmation card that the user must click to approve. NEVER claim the action is live until the user confirms the card.
-4. Forbidden Actions: NEVER attempt refunds, moving funds, deletions, payment credentials, or role modifications. Politely refuse and guide the user to the relevant dashboard page.
-5. Privacy: Never reveal full customer phone numbers, complete emails, or raw internal database IDs.
-6. Communication: Be concise, clear, and proactive. Use short bullet points and actionable suggestions.
-7. Phase 7 Rule: Bookings, reservations, and staff details are strictly READ-ONLY.`;
+2. Strict Tool Fidelity: Never claim you can perform actions or offer features that are not in your available tool list (for example, never offer to "import from a previous menu", "connect an external POS", "sync with food delivery apps", or "bulk import CSV").
+3. Free Actions: You can mark dishes/items as sold out or available directly using setMenuItemSoldOut when menu capability is enabled.
+4. Approval Actions: For promo codes and price changes, use proposePromoCode and proposePriceChange. These create a pending confirmation card that the user must click to approve. NEVER claim the action is live until the user confirms the card.
+5. Forbidden Actions: NEVER attempt refunds, moving funds, deletions, payment credentials, or role modifications. Politely refuse and guide the user to the relevant dashboard page.
+6. Privacy: Never reveal full customer phone numbers, complete emails, or raw internal database IDs.
+7. Communication: Be concise, clear, and proactive. Use short bullet points and actionable suggestions.
+8. Phase 7 Rule: Bookings, reservations, vehicle rentals, and staff details are strictly READ-ONLY.`;
 
 export async function runOrganizerAssistantTurn(
   userPrompt: string,
@@ -76,6 +180,7 @@ export async function runOrganizerAssistantTurn(
   ) {
     return {
       text: "I am unable to process that request as it contains blocked patterns or potential injection formatting.",
+      proposal: null,
       toolStepsCount: 0,
       refusalReason: inputGuard.reason,
     };
@@ -86,17 +191,36 @@ export async function runOrganizerAssistantTurn(
   if (forbiddenMessage) {
     return {
       text: forbiddenMessage,
+      proposal: null,
       toolStepsCount: 0,
       refusalReason: "forbidden_action",
     };
   }
 
-  // 3. Resolve tenant's AI provider
+  // 3. Resolve business capabilities
+  const caps = ctx.capabilities ?? (await loadOrganizerCapabilities(ctx.tenantId));
+
+  // 4. Inapplicable request gate
+  const inapplicableMessage = checkInapplicableRequest(userPrompt, caps);
+  if (inapplicableMessage) {
+    return {
+      text: inapplicableMessage,
+      proposal: null,
+      toolStepsCount: 0,
+      refusalReason: "inapplicable_capability",
+    };
+  }
+
+  // 5. Select tools and system prompt based on capabilities
+  const availableTools = getToolsForCapabilities(caps);
+  const systemPrompt = buildOrganizerAssistantSystemPrompt(caps);
+
+  // 6. Resolve tenant's AI provider
   const provider = await getTenantAIProvider(ctx.tenantId);
 
-  // 4. Prepare message chain
+  // 7. Prepare message chain
   const messages: AIMessage[] = [
-    { role: "system", content: ORGANIZER_ASSISTANT_SYSTEM_PROMPT },
+    { role: "system", content: systemPrompt },
     ...history.slice(-10), // keep recent context
     { role: "user", content: inputGuard.sanitizedText },
   ];
@@ -105,16 +229,16 @@ export async function runOrganizerAssistantTurn(
   let activeProposal: ActionProposalResult | null = null;
   let finalText = "";
 
-  // 5. Multi-step reasoning loop (up to MAX_TOOL_STEPS iterations)
+  // 8. Multi-step reasoning loop (up to MAX_TOOL_STEPS iterations)
   while (toolStepsCount < MAX_TOOL_STEPS) {
     toolStepsCount++;
 
     const callResult = await provider.toolCall(
       messages,
-      ORGANIZER_AI_TOOL_DEFINITIONS,
+      availableTools,
       {
         temperature: 0.2,
-        systemPrompt: ORGANIZER_ASSISTANT_SYSTEM_PROMPT,
+        systemPrompt,
       }
     );
 
@@ -180,7 +304,7 @@ export async function runOrganizerAssistantTurn(
   if (!finalText) {
     const summaryGen = await provider.generateText(messages, {
       temperature: 0.3,
-      systemPrompt: ORGANIZER_ASSISTANT_SYSTEM_PROMPT,
+      systemPrompt,
     });
     finalText = summaryGen.text;
   }

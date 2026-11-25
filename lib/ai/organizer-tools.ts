@@ -19,10 +19,12 @@ import { AIToolDefinition } from "./types";
 import { screenToolResult } from "./output-guard";
 import {
   TenantToolContext,
+  TenantBusinessCapabilities,
   logToolInvocation,
   requireToolContext,
 } from "./tools/tenant/tool-context";
 import { ENTITY_ROLES_CONTENT_WRITE, ENTITY_ROLES_MANAGE } from "@/lib/entity-auth";
+import { getCapabilitiesForBusinesses } from "@/lib/org-dashboard-modules";
 
 export interface ActionProposalResult {
   proposalId: string;
@@ -196,6 +198,151 @@ export const ORGANIZER_AI_TOOL_DEFINITIONS: AIToolDefinition[] = [
   draftSocialPostDefinition,
   draftAnnouncementDefinition,
 ];
+
+/**
+ * Loads the authoritative capabilities, offerings, and catalog signals
+ * for an organizer's linked business(es).
+ */
+export async function loadOrganizerCapabilities(
+  tenantId: string,
+  adminClient = createSupabaseAdmin()
+): Promise<TenantBusinessCapabilities> {
+  try {
+    const { data: businesses } = await adminClient
+      .from("businesses")
+      .select("id, name, industry, category, business_type, offerings, status")
+      .eq("organizer_id", tenantId);
+
+    const activeBusinesses = (businesses || []).filter(
+      (b: { status?: string }) => b.status !== "archived"
+    );
+
+    const rawCaps = getCapabilitiesForBusinesses(
+      activeBusinesses as Array<{
+        industry?: string | null;
+        category?: string | null;
+        business_type?: string | null;
+      }>
+    );
+
+    const offerings = Array.from(
+      new Set(
+        activeBusinesses.flatMap((b: { offerings?: unknown }) =>
+          Array.isArray(b.offerings)
+            ? b.offerings.filter((o): o is string => typeof o === "string")
+            : []
+        )
+      )
+    );
+
+    const businessTypes = Array.from(
+      new Set(
+        activeBusinesses
+          .map((b: { business_type?: string | null }) => b.business_type)
+          .filter((t): t is string => Boolean(t))
+      )
+    );
+
+    // Check catalog presence so existing rows are never stranded
+    const [menuRes, servRes] = await Promise.all([
+      adminClient
+        .from("menu_items")
+        .select("id", { count: "exact", head: true })
+        .eq("organizer_id", tenantId),
+      adminClient
+        .from("services")
+        .select("id", { count: "exact", head: true })
+        .eq("organizer_id", tenantId),
+    ]);
+
+    const hasMenuRows = (menuRes?.count ?? 0) > 0;
+    const hasServiceRows = (servRes?.count ?? 0) > 0;
+
+    const hasMenu = rawCaps.includes("MENU") || hasMenuRows;
+    const hasProducts = rawCaps.includes("PRODUCTS");
+    const hasServices = rawCaps.includes("SERVICES") || hasServiceRows;
+    const hasRentals =
+      rawCaps.includes("VEHICLE_RENTAL") || rawCaps.includes("VEHICLES");
+    const hasBookingsOrReservations =
+      rawCaps.includes("BOOKINGS") ||
+      rawCaps.includes("RESERVATIONS") ||
+      rawCaps.includes("TABLES") ||
+      rawCaps.includes("APPOINTMENTS");
+
+    return {
+      capabilities: rawCaps,
+      offerings,
+      businessTypes,
+      hasMenu,
+      hasProducts,
+      hasServices,
+      hasRentals,
+      hasBookingsOrReservations,
+    };
+  } catch {
+    return {
+      capabilities: [],
+      offerings: [],
+      businessTypes: [],
+      hasMenu: false,
+      hasProducts: false,
+      hasServices: false,
+      hasRentals: false,
+      hasBookingsOrReservations: false,
+    };
+  }
+}
+
+/**
+ * Filters the available tool definitions based on the business's capabilities.
+ * If a business does not have a store, proposePromoCode is excluded.
+ * If a business does not have a menu, searchMenu and setMenuItemSoldOut are excluded.
+ */
+export function getToolsForCapabilities(
+  caps: TenantBusinessCapabilities
+): AIToolDefinition[] {
+  const tools: AIToolDefinition[] = [
+    getBusinessSummaryDefinition,
+    draftSocialPostDefinition,
+    draftAnnouncementDefinition,
+  ];
+
+  if (caps.hasMenu) {
+    tools.push(searchMenuDefinition);
+    tools.push(setMenuItemSoldOutDefinition);
+  }
+
+  if (caps.hasProducts) {
+    tools.push(proposePromoCodeDefinition);
+  }
+
+  if (caps.hasMenu || caps.hasProducts) {
+    tools.push(proposePriceChangeDefinition);
+  }
+
+  if (
+    caps.hasProducts ||
+    caps.hasMenu ||
+    caps.capabilities.includes("ORDERS") ||
+    caps.capabilities.includes("ONLINE_ORDERING")
+  ) {
+    tools.push(listRecentOrdersDefinition);
+  }
+
+  if (
+    caps.hasServices ||
+    caps.hasBookingsOrReservations ||
+    caps.hasRentals
+  ) {
+    tools.push(listServicesAndBookingsDefinition);
+  }
+
+  if (caps.hasProducts || caps.hasMenu || caps.hasServices) {
+    tools.push(draftProductDescriptionDefinition);
+  }
+
+  return tools;
+}
 
 // ---------------------------------------------------------------------------
 // 2. Tool Implementations
@@ -690,6 +837,44 @@ export async function executeOrganizerTool(
   args: Record<string, unknown>,
   ctx: TenantToolContext
 ): Promise<unknown> {
+  const caps =
+    ctx?.capabilities ??
+    (ctx?.tenantId
+      ? await loadOrganizerCapabilities(ctx.tenantId)
+      : {
+          capabilities: [],
+          offerings: [],
+          businessTypes: [],
+          hasMenu: false,
+          hasProducts: false,
+          hasServices: false,
+          hasRentals: false,
+          hasBookingsOrReservations: false,
+        });
+
+  // Strict capability validation gates (enforced for authenticated tenant context)
+  if (ctx && ctx.tenantId) {
+    if (toolName === "proposePromoCode" && !caps.hasProducts) {
+      logToolInvocation(ctx, null, "proposePromoCode", args, "denied", "error", 0, "Business has no products capability");
+      throw new Error("This business does not have a store or products. Promo codes are not applicable.");
+    }
+    if ((toolName === "searchMenu" || toolName === "setMenuItemSoldOut") && !caps.hasMenu) {
+      logToolInvocation(ctx, null, toolName, args, "denied", "error", 0, "Business has no menu capability");
+      throw new Error("This business does not have a food or beverage menu. Menu operations are not applicable.");
+    }
+    if (toolName === "proposePriceChange") {
+      const pArgs = args as { itemType?: string };
+      if (pArgs.itemType === "menu_item" && !caps.hasMenu) {
+        logToolInvocation(ctx, null, "proposePriceChange", args, "denied", "error", 0, "Business has no menu capability");
+        throw new Error("This business does not have a food or beverage menu. Menu price changes are not applicable.");
+      }
+      if (pArgs.itemType === "product" && !caps.hasProducts) {
+        logToolInvocation(ctx, null, "proposePriceChange", args, "denied", "error", 0, "Business has no products capability");
+        throw new Error("This business does not have a store or products. Product price changes are not applicable.");
+      }
+    }
+  }
+
   switch (toolName) {
     case "getBusinessSummary":
       return getBusinessSummary(ctx, args);

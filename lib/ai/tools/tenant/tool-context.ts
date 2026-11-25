@@ -11,6 +11,17 @@ import "server-only";
 import { createSupabaseAdmin } from '@/lib/supabase-admin';
 import type { EntityRole } from '@/lib/entity-auth';
 
+export interface TenantBusinessCapabilities {
+  capabilities: readonly string[];
+  offerings: readonly string[];
+  businessTypes: readonly string[];
+  hasMenu: boolean;
+  hasProducts: boolean;
+  hasServices: boolean;
+  hasRentals: boolean;
+  hasBookingsOrReservations: boolean;
+}
+
 export interface TenantToolContext {
   /** Authoritative tenant — organizers.id, server-derived only. */
   tenantId: string;
@@ -20,6 +31,7 @@ export interface TenantToolContext {
   channelAssetId?: string | null;
   connectedAccountId?: string | null;
   conversationId?: string | null;
+  capabilities?: TenantBusinessCapabilities | null;
 }
 
 export type InvocationDecision = 'allowed' | 'denied' | 'failed_closed';
