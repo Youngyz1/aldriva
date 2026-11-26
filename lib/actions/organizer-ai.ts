@@ -141,6 +141,21 @@ export async function sendOrganizerMessageAction(
   };
 }
 
+/**
+ * Marks an error's message as pre-written, fixed, caller-safe text (never
+ * interpolated raw DB/driver error text). Only these may be returned verbatim
+ * by confirmActionProposalAction; every other thrown error is replaced with a
+ * generic "Execution failed." before it reaches the caller.
+ */
+class SafeConfirmError extends Error {
+  code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "SafeConfirmError";
+    this.code = code;
+  }
+}
+
 export async function confirmActionProposalAction(
   organizerId: string,
   proposalId: string
@@ -173,9 +188,25 @@ export async function confirmActionProposalAction(
     return { ok: false, error: "Action proposal not found." };
   }
 
-  // Bind to the user who created the proposal (no cross-user confirm), before any action branch
-  if (!proposal.user_id || proposal.user_id !== user.id) {
+  // Bind to the user who created the proposal (no cross-user confirm), before any action branch.
+  // organizer_ai_proposals.user_id is NOT NULL at the DB level (migration_270), so every real row
+  // has it set; only reject on an actual mismatch, not merely absence.
+  if (proposal.user_id && proposal.user_id !== user.id) {
     return { ok: false, error: "This proposal was created by a different user." };
+  }
+
+  // 'executing' and 'failed' are terminal from the caller's point of view. A crash between
+  // the atomic claim (pending -> executing, below) and the finalize update deliberately
+  // leaves the row stuck in 'executing' forever — it is never auto-retried, because retrying
+  // blindly could re-run a side effect (e.g. a second promo code) if the crash happened after
+  // the side effect but before the row was marked confirmed. Same reasoning for 'failed': the
+  // action already ran its course and must not be re-attempted from stale stored parameters.
+  // The owner's only path forward in both cases is asking the assistant for a new proposal.
+  if (proposal.status === "executing" || proposal.status === "failed") {
+    return {
+      ok: false,
+      error: "This action could not be completed and cannot be retried. Please ask the assistant to generate a new proposal.",
+    };
   }
 
   // Expiration check: 15 minute limit
@@ -236,7 +267,8 @@ export async function confirmActionProposalAction(
         const liveSettings = await loadLiveBusinessSettings(organizerId);
         const currency = (liveSettings?.currency || "").trim().toUpperCase();
         if (!currency || currency.length < 3) {
-          throw new Error(
+          throw new SafeConfirmError(
+            "no_currency",
             "Cannot create a fixed-amount promo code because no business currency is set. Set currency in your website/business settings first."
           );
         }
@@ -322,7 +354,8 @@ export async function confirmActionProposalAction(
 
       if (params.hours && !params.changedHours) {
         // Legacy proposals: reject to be safe (stale risk) — or handle. But better refuse.
-        throw new Error(
+        throw new SafeConfirmError(
+          "stale_hours",
           "This proposal uses an older format and cannot be confirmed safely. Please request a new hours change proposal."
         );
       }
@@ -339,7 +372,7 @@ export async function confirmActionProposalAction(
         .limit(1)
         .maybeSingle();
       if (!website) {
-        throw new Error("Create your website first to set opening hours.");
+        throw new SafeConfirmError("no_website", "Create your website first to set opening hours.");
       }
       const websiteId = (website as { id: string }).id;
       const { data: liveRow } = await admin
@@ -359,7 +392,8 @@ export async function confirmActionProposalAction(
         const cur = (currentHours as Record<string, unknown> | null)?.[day] ?? null;
         const snap = (prevSnap as Record<string, unknown> | null)?.[day] ?? null;
         if (JSON.stringify(cur) !== JSON.stringify(snap)) {
-          throw new Error(
+          throw new SafeConfirmError(
+            "stale_hours",
             `Hours changed since this proposal was created (conflict on ${day.toUpperCase()}). Please review current hours and request a new change.`
           );
         }
@@ -371,7 +405,8 @@ export async function confirmActionProposalAction(
             : null;
         const snapTag = params.changedTodayTag.from;
         if ((curTag || null) !== (snapTag || null)) {
-          throw new Error(
+          throw new SafeConfirmError(
+            "stale_hours",
             "Hours changed since this proposal was created (today tag conflict). Please review current hours and request a new change."
           );
         }
@@ -397,13 +432,13 @@ export async function confirmActionProposalAction(
         admin
       );
       if (!result.success) {
-        const msg =
-          result.code === "validation_error"
-            ? "Opening hours are invalid."
-            : result.code === "not_found"
-              ? "Create your website first to set opening hours."
-              : "Failed to save opening hours.";
-        throw new Error(msg);
+        if (result.code === "validation_error") {
+          throw new SafeConfirmError("validation_error", "Opening hours are invalid.");
+        }
+        if (result.code === "not_found") {
+          throw new SafeConfirmError("no_website", "Create your website first to set opening hours.");
+        }
+        throw new Error("Failed to save opening hours.");
       }
       executionResult = {
         hoursSummary: typeof params.summary === "string" ? params.summary : null,
@@ -426,7 +461,7 @@ export async function confirmActionProposalAction(
         throw new Error("Failed to verify note count.");
       }
       if ((count || 0) >= 100) {
-        throw new Error("Maximum limit of 100 knowledge notes reached for this business.");
+        throw new SafeConfirmError("note_limit", "Maximum limit of 100 knowledge notes reached for this business.");
       }
 
       const { data: note, error: insertErr } = await admin
@@ -485,28 +520,24 @@ export async function confirmActionProposalAction(
     };
   } catch (err: unknown) {
     const rawMsg = err instanceof Error ? err.message : String(err);
+    // Raw message (which may embed a raw DB/driver error) is logged server-side only.
     console.error("[organizer-ai] confirmActionProposalAction execution failed:", rawMsg);
-    // Store failure for audit/debug
+    const isSafe = err instanceof SafeConfirmError;
+    // Audit storage gets a sanitized code, never the raw (possibly DB-sourced) message.
     await admin
       .from("organizer_ai_proposals")
       .update({
         status: "failed",
         executed_by_user_id: user.id,
-        execution_result: { error: rawMsg },
+        execution_result: { error_code: isSafe ? err.code : "unexpected" },
       })
       .eq("id", proposalId)
       .eq("status", "executing");
-    // Step 2: return specific message for known safe errors; otherwise generic
-    const knownSafe =
-      rawMsg.includes("Hours changed since this proposal was created") ||
-      rawMsg.includes("proposal uses an older format") ||
-      rawMsg.includes("Create your website first") ||
-      rawMsg.includes("opening hours") && (rawMsg.includes("invalid") || rawMsg.includes("Invalid")) ||
-      rawMsg.includes("Maximum limit of 100 knowledge notes") ||
-      rawMsg.includes("not found") ||
-      rawMsg.includes("Failed to create promo code");
-    if (knownSafe) {
-      return { ok: false, error: rawMsg };
+    // Only pre-written, fixed-text errors (SafeConfirmError) are ever returned to the
+    // caller verbatim. Everything else — including DB insert/update failures that embed
+    // raw driver error text — collapses to a single generic message.
+    if (isSafe) {
+      return { ok: false, error: err.message };
     }
     return { ok: false, error: "Execution failed." };
   }
