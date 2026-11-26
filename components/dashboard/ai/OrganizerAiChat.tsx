@@ -237,7 +237,7 @@ export default function OrganizerAiChat({
             <p className="text-xs text-zinc-500">Business insights, catalog assistance & action proposals</p>
           </div>
         </div>
-        <div className="text-xs text-zinc-400">Phase 13 Co-pilot</div>
+        <div className="text-xs text-zinc-400">Beta</div>
       </div>
 
       {/* Pending proposals notification banner (if any) */}

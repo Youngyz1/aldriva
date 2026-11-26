@@ -125,17 +125,21 @@ export default function ActionProposalCard({
         )}
       </div>
 
-      <p className="mt-2 text-sm text-zinc-600">{proposal.description}</p>
+      {/* For store_hours_update the before→after block below already shows the full change;
+          showing the generic description too would print the same line twice. */}
+      {proposal.actionType !== "store_hours_update" && (
+        <p className="mt-2 text-sm text-zinc-600">{proposal.description}</p>
+      )}
 
       {/* Parameter details preview */}
       {proposal.actionType === "store_hours_update" ? (
         <div className="mt-3 rounded-lg bg-zinc-50 p-2.5 text-xs text-zinc-700">
-          <div className="font-medium text-zinc-900">Proposed changes (before → after):</div>
+          <div className="font-medium text-zinc-900">Proposed change (before → after):</div>
           <div className="mt-1 space-y-0.5">
             {typeof proposal.parameters.summary === "string" ? (
               <p className="text-zinc-800">{proposal.parameters.summary}</p>
             ) : (
-              <p className="text-zinc-500">See description above.</p>
+              <p className="text-zinc-500">{proposal.description}</p>
             )}
           </div>
         </div>

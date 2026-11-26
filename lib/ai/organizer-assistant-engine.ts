@@ -484,7 +484,8 @@ export async function runOrganizerAssistantTurn(
 
     // If an approval action was created, we break out to prompt the user to confirm
     if (hasProposalAction && activeProposal) {
-      finalText = `I have drafted a proposal for: **${activeProposal.title}**.\n\nPlease review the details below and confirm or dismiss the change.`;
+      // Chat text renders as plain text (no markdown parsing), so no ** markup here.
+      finalText = `I have drafted a proposal for: ${activeProposal.title}.\n\nPlease review the details below and confirm or dismiss the change.`;
       break;
     }
   }

@@ -30,7 +30,6 @@ import {
   validateKnowledgeNoteContent,
   isQuestionOrNonInstruction,
   extractOwnerWordsForNote,
-  formatHoursDisplay,
 } from "./organizer-knowledge-shared";
 
 export interface ActionProposalResult {
@@ -323,6 +322,35 @@ export const proposeKnowledgeNoteDefinition: AIToolDefinition = {
 };
 
 const HOURS_DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+
+const HOURS_DAY_FULL_NAMES: Record<string, string> = {
+  mon: "Monday",
+  tue: "Tuesday",
+  wed: "Wednesday",
+  thu: "Thursday",
+  fri: "Friday",
+  sat: "Saturday",
+  sun: "Sunday",
+};
+
+/** "09:00" -> "9:00 AM". Stored hours are always validated 24-hour HH:MM (website-hours.ts). */
+function formatTime12h(value: string): string {
+  const [hStr, mStr] = value.split(":");
+  const h24 = Number(hStr);
+  const period = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${mStr} ${period}`;
+}
+
+/** Single-day range for the hours-change proposal summary (e.g. "9:00 AM–5:00 PM", "Closed", "Not on file"). */
+function formatDayRangeForSummary(
+  entry: { open?: string; close?: string; closed?: boolean } | null | undefined
+): string {
+  if (!entry) return "Not on file";
+  if (entry.closed) return "Closed";
+  if (entry.open && entry.close) return `${formatTime12h(entry.open)}–${formatTime12h(entry.close)}`;
+  return "Not on file";
+}
 
 const dayHoursSchema = {
   type: "object",
@@ -1316,15 +1344,18 @@ export async function proposeStoreHours(
     throw new Error("No changes requested: the proposed hours match the current hours.");
   }
 
-  // Build preview of before/after for changed days.
+  // Build preview of before/after for changed days, e.g. "Monday: 9:00 AM–11:00 PM → 9:00 AM–5:00 PM".
   const lines: string[] = [];
   for (const day of HOURS_DAY_KEYS) {
     if (!(day in changedHours)) continue;
-    const from = (previousHours as Record<string, unknown> | null)?.[day] ?? null;
-    const to = (changedHours as Record<string, unknown>)[day];
-    lines.push(
-      `${day.toUpperCase()}: ${formatHoursDisplay({ [day]: from } as Record<string, unknown>)} → ${formatHoursDisplay({ [day]: to } as Record<string, unknown>)}`
-    );
+    const from = (previousHours as Record<string, unknown> | null)?.[day] as
+      | { open?: string; close?: string; closed?: boolean }
+      | null
+      | undefined;
+    const to = (changedHours as Record<string, unknown>)[day] as
+      | { open?: string; close?: string; closed?: boolean }
+      | undefined;
+    lines.push(`${HOURS_DAY_FULL_NAMES[day]}: ${formatDayRangeForSummary(from)} → ${formatDayRangeForSummary(to)}`);
   }
   if (changedTodayTag) {
     lines.push(
