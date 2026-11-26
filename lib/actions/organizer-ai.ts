@@ -19,6 +19,7 @@ import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { runOrganizerAssistantTurn, AssistantTurnResult } from "@/lib/ai/organizer-assistant-engine";
 import { TenantToolContext, logToolInvocation } from "@/lib/ai/tools/tenant/tool-context";
 import { saveOperationalHoursWithClient } from "@/lib/operational-settings";
+import { normalizeContent, normalizeHours, type ContentHours } from "@/lib/website-content";
 import { AIMessage } from "@/lib/ai/types";
 
 export interface SendMessageResult {
@@ -171,29 +172,31 @@ export async function confirmActionProposalAction(
     return { ok: false, error: "Action proposal not found." };
   }
 
-  // Bind to the user who created the proposal (no cross-user confirm)
+  // Bind to the user who created the proposal (no cross-user confirm), before any action branch
   if (proposal.user_id && proposal.user_id !== user.id) {
     return { ok: false, error: "This proposal was created by a different user." };
-  }
-
-  // Single-use check: must be in 'pending' status
-  if (proposal.status !== "pending") {
-    return {
-      ok: false,
-      error: `This proposal is already ${proposal.status} and cannot be executed again.`,
-    };
   }
 
   // Expiration check: 15 minute limit
   const isExpired = new Date(proposal.expires_at).getTime() < Date.now();
   if (isExpired) {
+    // Best-effort mark expired (only if still pending)
     await admin
       .from("organizer_ai_proposals")
       .update({ status: "expired" })
-      .eq("id", proposalId);
+      .eq("id", proposalId)
+      .eq("status", "pending");
     return {
       ok: false,
       error: "This proposal has expired. Please ask the assistant to generate a new proposal.",
+    };
+  }
+
+  // Atomic single-use: only proceed if still pending
+  if (proposal.status !== "pending") {
+    return {
+      ok: false,
+      error: `This proposal is already ${proposal.status} and cannot be executed again.`,
     };
   }
 
@@ -273,18 +276,88 @@ export async function confirmActionProposalAction(
       executionResult = { itemId: params.itemId, newPrice: params.newPrice };
     } else if (proposal.action_type === "store_hours_update") {
       const params = proposal.parameters as {
-        hours?: unknown;
-        today_tag?: unknown;
-        previousHours?: unknown;
+        changedHours?: Record<string, unknown>;
+        previousHoursSnapshot?: Record<string, unknown> | null;
+        changedTodayTag?: { from: string | null; to: string } | null;
         summary?: string;
+        // legacy shape fallback
+        hours?: unknown;
       };
-      // Only the merged hours set by the proposal are applied; client-supplied extras
-      // (today_tag in a separate field) must not change the write. Use exactly the
-      // stored hours object.
-      const hoursToSave = params.hours;
+
+      if (params.hours && !params.changedHours) {
+        // Legacy proposals: reject to be safe (stale risk) — or handle. But better refuse.
+        throw new Error(
+          "This proposal uses an older format and cannot be confirmed safely. Please request a new hours change proposal."
+        );
+      }
+
+      const changedHours = (params.changedHours || {}) as Record<string, unknown>;
+      const prevSnap = (params.previousHoursSnapshot || null) as Record<string, unknown> | null;
+
+      // Re-read current live hours to detect staleness
+      const { data: website } = await admin
+        .from("tenant_websites")
+        .select("id")
+        .eq("tenant_id", organizerId)
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      if (!website) {
+        throw new Error("Create your website first to set opening hours.");
+      }
+      const websiteId = (website as { id: string }).id;
+      const { data: liveRow } = await admin
+        .from("website_content")
+        .select("content")
+        .eq("website_id", websiteId)
+        .maybeSingle();
+      const liveDoc = normalizeContent(
+        ((liveRow as { content?: unknown } | null)?.content ?? {}) as Record<string, unknown>
+      );
+      const currentHours = normalizeHours(liveDoc.hours) ?? null;
+
+      // Stale check: for each changed day, current must equal snapshot
+      const dayKeys = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+      for (const day of dayKeys) {
+        if (!(day in changedHours)) continue;
+        const cur = (currentHours as Record<string, unknown> | null)?.[day] ?? null;
+        const snap = (prevSnap as Record<string, unknown> | null)?.[day] ?? null;
+        if (JSON.stringify(cur) !== JSON.stringify(snap)) {
+          throw new Error(
+            `Hours changed since this proposal was created (conflict on ${day.toUpperCase()}). Please review current hours and request a new change.`
+          );
+        }
+      }
+      if (params.changedTodayTag) {
+        const curTag =
+          typeof (currentHours as Record<string, unknown> | null)?.today_tag === "string"
+            ? ((currentHours as Record<string, unknown>).today_tag as string).trim()
+            : null;
+        const snapTag = params.changedTodayTag.from;
+        if ((curTag || null) !== (snapTag || null)) {
+          throw new Error(
+            "Hours changed since this proposal was created (today tag conflict). Please review current hours and request a new change."
+          );
+        }
+      }
+
+      // Merge: start from current live hours, overlay changed days and tag
+      const merged: ContentHours = {
+        ...((currentHours || {}) as ContentHours),
+      };
+      for (const day of dayKeys) {
+        if (day in changedHours) {
+          (merged as Record<string, unknown>)[day] = changedHours[day];
+        }
+      }
+      if (params.changedTodayTag) {
+        merged.today_tag = params.changedTodayTag.to;
+      } else if (merged.today_tag && !params.changedTodayTag && prevSnap && "today_tag" in prevSnap) {
+        // no change to tag requested
+      }
 
       const result = await saveOperationalHoursWithClient(
-        { organizerId, hours: hoursToSave },
+        { organizerId, hours: merged },
         admin
       );
       if (!result.success) {
@@ -341,8 +414,8 @@ export async function confirmActionProposalAction(
       throw new Error(`Unsupported action type: ${proposal.action_type}`);
     }
 
-    // Mark proposal confirmed
-    const { error: updateError } = await admin
+    // Mark proposal confirmed (atomic single-use guard)
+    const { data: updatedRows, error: updateError } = await admin
       .from("organizer_ai_proposals")
       .update({
         status: "confirmed",
@@ -350,10 +423,16 @@ export async function confirmActionProposalAction(
         executed_by_user_id: user.id,
         execution_result: executionResult,
       })
-      .eq("id", proposalId);
+      .eq("id", proposalId)
+      .eq("status", "pending")
+      .select("id");
 
     if (updateError) {
       console.error("[organizer-ai] Failed to mark proposal confirmed:", updateError.message);
+      return { ok: false, error: "Failed to finalize confirmation. Please retry." };
+    }
+    if (!updatedRows || updatedRows.length === 0) {
+      return { ok: false, error: "This proposal was already confirmed or is no longer pending." };
     }
 
     // Audit log

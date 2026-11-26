@@ -1235,10 +1235,10 @@ export async function proposeStoreHours(
   if (args.hours && typeof args.hours === "object" && !Array.isArray(args.hours)) {
     Object.assign(rawHours, args.hours as Record<string, unknown>);
   }
-  if (typeof args.today_tag === "string" && args.today_tag.trim()) {
-    rawHours.today_tag = args.today_tag.trim();
-  }
+  const wantsTodayTag =
+    typeof args.today_tag === "string" && args.today_tag.trim().length > 0;
 
+  // Validate only day keys that were provided (plus optional today_tag handled separately)
   const validation = validateProposedHours(rawHours);
   if (!validation.valid) {
     logToolInvocation(
@@ -1291,19 +1291,54 @@ export async function proposeStoreHours(
   );
   const previousHours = normalizeHours(liveDoc.hours) ?? null;
 
-  // Merge the requested days into the current live week. Days the owner did
-  // not mention keep their current hours instead of silently disappearing.
-  const mergedHours: ContentHours = {
-    ...(previousHours ?? {}),
-    ...validation.hours,
-  };
+  // Store only the days the owner asked to change (not a full merged snapshot).
+  const changedHours: ContentHours = {};
+  for (const day of HOURS_DAY_KEYS) {
+    if (day in validation.hours) {
+      (changedHours as Record<string, unknown>)[day] =
+        (validation.hours as Record<string, unknown>)[day];
+    }
+  }
+  let changedTodayTag: { from: string | null; to: string } | null = null;
+  if (wantsTodayTag) {
+    const toTag = (args.today_tag || "").trim();
+    const fromTag =
+      typeof previousHours?.today_tag === "string" && previousHours.today_tag.trim()
+        ? previousHours.today_tag.trim()
+        : null;
+    if (fromTag !== toTag) {
+      changedTodayTag = { from: fromTag, to: toTag };
+    }
+  }
 
-  const summary = formatHoursDisplay(mergedHours as unknown as Record<string, unknown>);
+  const hasDayChanges = Object.keys(changedHours).length > 0;
+  if (!hasDayChanges && !changedTodayTag) {
+    throw new Error("No changes requested: the proposed hours match the current hours.");
+  }
+
+  // Build preview of before/after for changed days.
+  const lines: string[] = [];
+  for (const day of HOURS_DAY_KEYS) {
+    if (!(day in changedHours)) continue;
+    const from = (previousHours as Record<string, unknown> | null)?.[day] ?? null;
+    const to = (changedHours as Record<string, unknown>)[day];
+    lines.push(
+      `${day.toUpperCase()}: ${formatHoursDisplay({ [day]: from } as Record<string, unknown>)} → ${formatHoursDisplay({ [day]: to } as Record<string, unknown>)}`
+    );
+  }
+  if (changedTodayTag) {
+    lines.push(
+      `Today tag: ${changedTodayTag.from ?? "not set"} → ${changedTodayTag.to}`
+    );
+  }
+  const summary = lines.join("; ");
+
   const title = "Update Opening Hours";
-  const description = `Set opening hours: ${summary}`;
+  const description = `Proposed changes: ${summary}`;
   const parameters = {
-    hours: mergedHours,
-    previousHours,
+    changedHours,
+    previousHoursSnapshot: previousHours ?? null,
+    ...(changedTodayTag ? { changedTodayTag } : {}),
     summary,
   };
 

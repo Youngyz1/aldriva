@@ -128,17 +128,32 @@ export default function ActionProposalCard({
       <p className="mt-2 text-sm text-zinc-600">{proposal.description}</p>
 
       {/* Parameter details preview */}
-      <div className="mt-3 rounded-lg bg-zinc-50 p-2.5 text-xs text-zinc-700">
-        <div className="font-medium text-zinc-900">Stored Parameters:</div>
-        <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3">
-          {Object.entries(proposal.parameters).map(([key, val]) => (
-            <div key={key}>
-              <span className="text-zinc-500">{key}:</span>{" "}
-              <span className="font-mono text-zinc-800">{String(val ?? "none")}</span>
-            </div>
-          ))}
+      {proposal.actionType === "store_hours_update" ? (
+        <div className="mt-3 rounded-lg bg-zinc-50 p-2.5 text-xs text-zinc-700">
+          <div className="font-medium text-zinc-900">Proposed changes (before → after):</div>
+          <div className="mt-1 space-y-0.5">
+            {typeof proposal.parameters.summary === "string" ? (
+              <p className="text-zinc-800">{proposal.parameters.summary}</p>
+            ) : (
+              <p className="text-zinc-500">See description above.</p>
+            )}
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="mt-3 rounded-lg bg-zinc-50 p-2.5 text-xs text-zinc-700">
+          <div className="font-medium text-zinc-900">Stored Parameters:</div>
+          <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3">
+            {Object.entries(proposal.parameters).map(([key, val]) => (
+              <div key={key}>
+                <span className="text-zinc-500">{key}:</span>{" "}
+                <span className="font-mono text-zinc-800">
+                  {typeof val === "object" ? JSON.stringify(val) : String(val ?? "none")}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {feedback && (
         <div
