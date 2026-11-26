@@ -20,6 +20,7 @@ import { runOrganizerAssistantTurn, AssistantTurnResult } from "@/lib/ai/organiz
 import { TenantToolContext, logToolInvocation } from "@/lib/ai/tools/tenant/tool-context";
 import { saveOperationalHoursWithClient } from "@/lib/operational-settings";
 import { normalizeContent, normalizeHours, type ContentHours } from "@/lib/website-content";
+import { loadLiveBusinessSettings } from "@/lib/ai/organizer-knowledge";
 import { AIMessage } from "@/lib/ai/types";
 
 export interface SendMessageResult {
@@ -173,14 +174,13 @@ export async function confirmActionProposalAction(
   }
 
   // Bind to the user who created the proposal (no cross-user confirm), before any action branch
-  if (proposal.user_id && proposal.user_id !== user.id) {
+  if (!proposal.user_id || proposal.user_id !== user.id) {
     return { ok: false, error: "This proposal was created by a different user." };
   }
 
   // Expiration check: 15 minute limit
   const isExpired = new Date(proposal.expires_at).getTime() < Date.now();
   if (isExpired) {
-    // Best-effort mark expired (only if still pending)
     await admin
       .from("organizer_ai_proposals")
       .update({ status: "expired" })
@@ -192,12 +192,19 @@ export async function confirmActionProposalAction(
     };
   }
 
-  // Atomic single-use: only proceed if still pending
-  if (proposal.status !== "pending") {
-    return {
-      ok: false,
-      error: `This proposal is already ${proposal.status} and cannot be executed again.`,
-    };
+  // Atomic claim: pending -> executing (before any side effect)
+  const { data: claimedRows, error: claimError } = await admin
+    .from("organizer_ai_proposals")
+    .update({
+      status: "executing",
+      executed_by_user_id: user.id,
+    })
+    .eq("id", proposalId)
+    .eq("tenant_id", organizerId)
+    .eq("status", "pending")
+    .select("id");
+  if (claimError || !claimedRows || claimedRows.length === 0) {
+    return { ok: false, error: "This proposal was already confirmed or is no longer pending." };
   }
 
   // Execute stored parameters based on action_type
@@ -226,8 +233,15 @@ export async function confirmActionProposalAction(
       if (params.discountType === "percentage") {
         insertPayload.percent_off = Math.round(Number(params.discountValue));
       } else {
+        const liveSettings = await loadLiveBusinessSettings(organizerId);
+        const currency = (liveSettings?.currency || "").trim().toUpperCase();
+        if (!currency || currency.length < 3) {
+          throw new Error(
+            "Cannot create a fixed-amount promo code because no business currency is set. Set currency in your website/business settings first."
+          );
+        }
         insertPayload.fixed_off_minor = Math.round(Number(params.discountValue) * 100);
-        insertPayload.fixed_currency = "USD";
+        insertPayload.fixed_currency = currency;
       }
 
       const { data: promo, error: promoError } = await admin
@@ -261,6 +275,28 @@ export async function confirmActionProposalAction(
           throw new Error(`Failed to update menu item price: ${priceError.message}`);
         }
       } else {
+        // Products are tenant-scoped via businesses.organizer_id (see lib/ai/tools/tenant/tenant-products.ts).
+        const { data: product, error: prodFetchErr } = await admin
+          .from("products")
+          .select("id, business_id")
+          .eq("id", params.itemId)
+          .maybeSingle();
+        if (prodFetchErr || !product) {
+          throw new Error("Product not found.");
+        }
+        const bizId = (product as { business_id?: string | null }).business_id;
+        if (!bizId) {
+          throw new Error("Product is not linked to a business and cannot be updated here.");
+        }
+        const { data: biz, error: bizErr } = await admin
+          .from("businesses")
+          .select("id")
+          .eq("id", bizId)
+          .eq("organizer_id", organizerId)
+          .maybeSingle();
+        if (bizErr || !biz) {
+          throw new Error("Product not found for this organization.");
+        }
         const { error: priceError } = await admin
           .from("products")
           .update({
@@ -414,8 +450,8 @@ export async function confirmActionProposalAction(
       throw new Error(`Unsupported action type: ${proposal.action_type}`);
     }
 
-    // Mark proposal confirmed (atomic single-use guard)
-    const { data: updatedRows, error: updateError } = await admin
+    // Finalize confirmed
+    await admin
       .from("organizer_ai_proposals")
       .update({
         status: "confirmed",
@@ -424,18 +460,8 @@ export async function confirmActionProposalAction(
         execution_result: executionResult,
       })
       .eq("id", proposalId)
-      .eq("status", "pending")
-      .select("id");
+      .eq("status", "executing");
 
-    if (updateError) {
-      console.error("[organizer-ai] Failed to mark proposal confirmed:", updateError.message);
-      return { ok: false, error: "Failed to finalize confirmation. Please retry." };
-    }
-    if (!updatedRows || updatedRows.length === 0) {
-      return { ok: false, error: "This proposal was already confirmed or is no longer pending." };
-    }
-
-    // Audit log
     const ctx: TenantToolContext = {
       tenantId: organizerId,
       userId: user.id,
@@ -457,7 +483,31 @@ export async function confirmActionProposalAction(
       message: `Action confirmed successfully: ${proposal.title}.`,
       result: executionResult,
     };
-  } catch {
+  } catch (err: unknown) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    console.error("[organizer-ai] confirmActionProposalAction execution failed:", rawMsg);
+    // Store failure for audit/debug
+    await admin
+      .from("organizer_ai_proposals")
+      .update({
+        status: "failed",
+        executed_by_user_id: user.id,
+        execution_result: { error: rawMsg },
+      })
+      .eq("id", proposalId)
+      .eq("status", "executing");
+    // Step 2: return specific message for known safe errors; otherwise generic
+    const knownSafe =
+      rawMsg.includes("Hours changed since this proposal was created") ||
+      rawMsg.includes("proposal uses an older format") ||
+      rawMsg.includes("Create your website first") ||
+      rawMsg.includes("opening hours") && (rawMsg.includes("invalid") || rawMsg.includes("Invalid")) ||
+      rawMsg.includes("Maximum limit of 100 knowledge notes") ||
+      rawMsg.includes("not found") ||
+      rawMsg.includes("Failed to create promo code");
+    if (knownSafe) {
+      return { ok: false, error: rawMsg };
+    }
     return { ok: false, error: "Execution failed." };
   }
 }
