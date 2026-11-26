@@ -222,12 +222,8 @@ export function wrapLiveSettingsInSystemContainer(settings: LiveBusinessSettings
     lines.push(`Address: ${settings.address.fullFormatted}`);
   }
 
-  if (settings.hours) {
-    const hoursStr = formatHoursDisplay(settings.hours);
-    lines.push(`Opening Hours: ${hoursStr}`);
-  } else {
-    lines.push("Opening Hours: Not configured in website settings");
-  }
+  const hoursStr = formatHoursDisplay(settings.hours);
+  lines.push(`Opening Hours: ${hoursStr}`);
 
   lines.push(`Timezone: ${settings.timezone}`);
   lines.push(`Currency: ${settings.currency}`);
@@ -315,6 +311,11 @@ export async function loadLiveBusinessSettings(
     metadata?: unknown;
   } | null;
 
+  // Hours source (named explicitly): PUBLISHED website content —
+  // table "website_content", JSONB column "content", field "hours".
+  // Draft rows in "website_content_drafts" are not live and are intentionally
+  // not treated as authoritative here. When no live hours exist the display
+  // helper returns "Not on file" (never "closed").
   let hours: Record<string, { open?: string; close?: string; closed?: boolean }> | string | null =
     null;
   if (web?.id) {

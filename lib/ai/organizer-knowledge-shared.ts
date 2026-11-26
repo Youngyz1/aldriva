@@ -142,8 +142,8 @@ export interface LiveBusinessSettings {
 export function formatHoursDisplay(
   hours: Record<string, unknown> | string | null | undefined
 ): string {
-  if (!hours) return "No opening hours set";
-  if (typeof hours === "string") return hours.trim() || "No opening hours set";
+  if (!hours) return "Not on file";
+  if (typeof hours === "string") return hours.trim() || "Not on file";
   const days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
   const dayLabels: Record<string, string> = {
     mon: "Mon",
@@ -157,13 +157,13 @@ export function formatHoursDisplay(
   const parts: string[] = [];
   for (const day of days) {
     const entry = hours[day] as { open?: string; close?: string; closed?: boolean } | undefined;
-    if (!entry || entry.closed) {
-      parts.push(`${dayLabels[day]}: Closed`);
-    } else if (entry.open && entry.close) {
+    if (entry && !entry.closed && entry.open && entry.close) {
       parts.push(`${dayLabels[day]}: ${entry.open}–${entry.close}`);
+    } else if (entry && entry.closed) {
+      parts.push(`${dayLabels[day]}: Closed`);
     }
   }
-  return parts.length > 0 ? parts.join(", ") : "No opening hours set";
+  return parts.length > 0 ? parts.join(", ") : "Not on file";
 }
 
 /**
@@ -174,10 +174,13 @@ export function formatHoursDisplay(
 export function isQuestionOrNonInstruction(prompt: string): boolean {
   if (!prompt || typeof prompt !== "string") return true;
   const p = prompt.trim().toLowerCase();
+  if (!p) return true;
 
-  // Any question ending with ? or starting with inquiry phrasing is ALWAYS a question
+  // Any message ending with a question mark is a question, even when it happens
+  // to contain directive-like words (e.g. "do you remember that we close at 5?").
   if (p.endsWith("?")) return true;
 
+  // Inquiry phrasing at the start is always a question, never an instruction.
   if (
     /^(?:so\s+no|is\s+there|are\s+there|do\s+we|does\s+the|what\s+is|what\s+are|how\s+do|how\s+does|can\s+you\s+(?:tell|check|show)|could\s+you|why\s+is|where\s+is|any\s+|have\s+we|has\s+the|did\s+we)\b/i.test(
       p
@@ -186,57 +189,52 @@ export function isQuestionOrNonInstruction(prompt: string): boolean {
     return true;
   }
 
-  // Explicit directive verbs that instruct the assistant to save or remember
-  const hasExplicitSaveDirective =
-    /\b(?:remember\s+(?:that|our|this|the|a|to)?|remember:|note\s+(?:that|our|this|the|a)?|note:|save\s+(?:this|our|a|the)?\s*(?:policy|note)?|record\s+(?:that|our|this)?|store\s+(?:this|our|that)|add\s+(?:a\s+)?note|keep\s+in\s+mind\s+that)\b/i.test(
-      prompt
+  // A save/remember directive only counts when it opens the message, optionally
+  // after a polite lead-in ("please", "can you"). A directive buried mid-sentence
+  // is conversation, not an instruction to store anything.
+  const directiveAtStart =
+    /^(?:(?:please|can\s+you)[,:]?\s+)*(?:remember|note|save|record|store|add\s+(?:a\s+)?note|keep\s+in\s+mind)\b/i.test(
+      p
     );
 
-  if (hasExplicitSaveDirective) {
-    return false;
-  }
-
-  return true; // Default to requiring explicit save directive
+  return !directiveAtStart;
 }
 
 /**
  * Extracts or verifies that the proposed note text comes directly from the owner's words.
- * Never allows the model to invent or fabricate policies.
+ * Only text cut verbatim from the owner's message may be stored; otherwise no proposal.
+ * The word-overlap fallback is completely removed.
  */
-export function extractOwnerWordsForNote(prompt: string, modelBody: string): string | null {
+export function extractOwnerWordsForNote(prompt: string, modelBody?: string): string | null {
   if (!prompt || typeof prompt !== "string") return null;
   const cleanPrompt = prompt.trim();
   const cleanBody = (modelBody || "").trim();
 
-  // 1. Direct verbatim match: if the model passed text that is verbatim in the owner's prompt
-  if (cleanBody && cleanPrompt.toLowerCase().includes(cleanBody.toLowerCase())) {
-    const startIdx = cleanPrompt.toLowerCase().indexOf(cleanBody.toLowerCase());
-    return cleanPrompt.slice(startIdx, startIdx + cleanBody.length).trim();
+  // 1. If the model supplied body text:
+  // It MUST be a verbatim substring of the owner's message.
+  // Model-padded text or invented clauses are rejected fail-closed.
+  if (cleanBody) {
+    const idx = cleanPrompt.toLowerCase().indexOf(cleanBody.toLowerCase());
+    if (idx !== -1) {
+      // Cut verbatim from the owner's message preserving original casing/formatting
+      return cleanPrompt.slice(idx, idx + cleanBody.length).trim();
+    }
+    return null;
   }
 
-  // 2. Extract the owner's exact clause following the save/remember directive
+  // 2. If modelBody was omitted, extract the verbatim clause after the explicit directive
   const directiveMatch = cleanPrompt.match(
-    /\b(?:remember\s+(?:that|our|this|the|a|to)?|remember:|note\s+(?:that|our|this|the|a)?|note:|save\s+(?:this|our|a|the)?\s*(?:policy|note)?|record\s+(?:that|our|this)?|store\s+(?:this|our|that)|add\s+(?:a\s+)?note|keep\s+in\s+mind\s+that)[:\s]+(.+)$/i
+    /\b(?:remember\s+(?:that|our|this|the|a|to)?|remember:|note\s+(?:that|our|this|the|a)?|note:|save\s+(?:this|our|a|the)?\s*(?:policy|note)?|record\s+(?:that|our|this)?|store\s+(?:this|our|that)|add\s+(?:a\s+)?note|keep\s+in\s+mind\s+that)[:\s]+([\s\S]+)$/i
   );
 
   if (directiveMatch && directiveMatch[1]) {
-    const ownerClause = directiveMatch[1].trim().replace(/^["':\s]+|["'\s]+$/g, "");
-    if (ownerClause.length > 0) {
-      // If the model supplied a body, ensure it is not an invented policy foreign to the owner's words
-      if (cleanBody) {
-        const ownerLower = ownerClause.toLowerCase();
-        const bodyWords = cleanBody
-          .toLowerCase()
-          .split(/\s+/)
-          .filter((w) => w.length > 3);
-        if (bodyWords.length > 0) {
-          const matchCount = bodyWords.filter((w) => ownerLower.includes(w)).length;
-          if (matchCount / bodyWords.length < 0.25) {
-            return null;
-          }
-        }
+    const rawClause = directiveMatch[1].trim().replace(/^["':\s]+|["'\s]+$/g, "");
+    if (rawClause.length > 0) {
+      const idx = cleanPrompt.indexOf(rawClause);
+      if (idx !== -1) {
+        return cleanPrompt.slice(idx, idx + rawClause.length).trim();
       }
-      return ownerClause;
+      return rawClause;
     }
   }
 

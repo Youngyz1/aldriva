@@ -29,7 +29,7 @@ import {
   validateKnowledgeNoteContent,
   isQuestionOrNonInstruction,
   extractOwnerWordsForNote,
-} from "./organizer-knowledge";
+} from "./organizer-knowledge-shared";
 
 export interface ActionProposalResult {
   proposalId: string;

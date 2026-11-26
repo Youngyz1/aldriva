@@ -51,6 +51,21 @@ interface KnowledgeTabProps {
   canEdit?: boolean;
 }
 
+const STARTER_TEMPLATES = [
+  {
+    title: "Cancellation Policy",
+    prompt: "Tell the assistant your cancellation rules (e.g. free cancellation up to 48 hours before…)",
+  },
+  {
+    title: "Security Deposit Policy",
+    prompt: "Tell the assistant your deposit requirements (e.g. a refundable deposit of $X is held at pickup…)",
+  },
+  {
+    title: "Fuel & Return Policy",
+    prompt: "Tell the assistant how vehicles or items must be returned (e.g. returned with a full tank; missing fuel charged at…)",
+  },
+];
+
 export default function KnowledgeTab({
   orgId,
   initialProfile = null,
@@ -219,23 +234,23 @@ export default function KnowledgeTab({
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 text-sm">
             <div>
               <span className="text-xs font-medium text-zinc-500">Name</span>
-              <p className="font-medium text-zinc-900">{initialLiveSettings?.name || "Not set"}</p>
+              <p className="font-medium text-zinc-900">{initialLiveSettings?.name || "Not on file"}</p>
             </div>
             <div>
               <span className="text-xs font-medium text-zinc-500">Type</span>
-              <p className="font-medium text-zinc-900">{initialLiveSettings?.type || "Not set"}</p>
+              <p className="font-medium text-zinc-900">{initialLiveSettings?.type || "Not on file"}</p>
             </div>
             <div>
               <span className="text-xs font-medium text-zinc-500">Timezone</span>
-              <p className="font-mono text-xs text-zinc-800">{initialLiveSettings?.timezone || "UTC"}</p>
+              <p className="font-mono text-xs text-zinc-800">{initialLiveSettings?.timezone || "Not on file"}</p>
             </div>
             <div>
               <span className="text-xs font-medium text-zinc-500">Currency</span>
-              <p className="font-mono text-xs font-semibold text-zinc-800">{initialLiveSettings?.currency || "USD"}</p>
+              <p className="font-mono text-xs font-semibold text-zinc-800">{initialLiveSettings?.currency || "Not on file"}</p>
             </div>
             <div className="sm:col-span-2">
               <span className="text-xs font-medium text-zinc-500">Address</span>
-              <p className="text-zinc-800">{initialLiveSettings?.address?.fullFormatted || "No physical address configured"}</p>
+              <p className="text-zinc-800">{initialLiveSettings?.address?.fullFormatted || "Not on file"}</p>
             </div>
             <div className="sm:col-span-2">
               <span className="text-xs font-medium text-zinc-500">Contact</span>
@@ -244,7 +259,7 @@ export default function KnowledgeTab({
                   initialLiveSettings?.contact?.email ? `Email: ${initialLiveSettings.contact.email}` : null,
                   initialLiveSettings?.contact?.phone ? `Phone: ${initialLiveSettings.contact.phone}` : null,
                   initialLiveSettings?.contact?.website ? `Website: ${initialLiveSettings.contact.website}` : null,
-                ].filter(Boolean).join(" • ") || "No public contact details configured"}
+                ].filter(Boolean).join(" • ") || "Not on file"}
               </p>
             </div>
             <div className="sm:col-span-2">
@@ -266,7 +281,7 @@ export default function KnowledgeTab({
                     </span>
                   ))
                 ) : (
-                  <span className="text-zinc-400 text-xs">No specific offerings configured</span>
+                  <span className="text-zinc-400 text-xs">Not on file</span>
                 )}
               </div>
             </div>
@@ -457,7 +472,7 @@ export default function KnowledgeTab({
           </div>
         </div>
 
-        {/* Empty State with Example Notes */}
+        {/* Empty State with Starter Templates */}
         {notes.length === 0 ? (
           <div className="rounded-xl border border-dashed border-zinc-300 p-8 text-center bg-zinc-50/50 space-y-6">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-zinc-100 text-zinc-600">
@@ -471,6 +486,39 @@ export default function KnowledgeTab({
                 the assistant answers using your exact on-file policy.
               </p>
             </div>
+
+            {/* Blank starter templates — title and prompt text only, nothing prefilled */}
+            {canEdit && (
+              <div className="text-left max-w-2xl mx-auto space-y-3 pt-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+                  Common notes to add:
+                </p>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  {STARTER_TEMPLATES.map((tmpl, idx) => (
+                    <div
+                      key={idx}
+                      className="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-4 space-y-2"
+                    >
+                      <div>
+                        <h4 className="text-xs font-semibold text-zinc-900">{tmpl.title}</h4>
+                        <p className="text-xs text-zinc-400 mt-1 leading-relaxed italic">
+                          {tmpl.prompt}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openCreateDialog({ title: tmpl.title, body: "" })}
+                        className="text-xs h-7 mt-2"
+                      >
+                        Start this note
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {canEdit && (
               <div className="pt-2">
