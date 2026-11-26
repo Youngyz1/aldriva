@@ -235,7 +235,20 @@ export async function confirmActionProposalAction(
     .eq("tenant_id", organizerId)
     .eq("status", "pending")
     .select("id");
-  if (claimError || !claimedRows || claimedRows.length === 0) {
+  if (claimError) {
+    // The database itself refused the claim write (e.g. a constraint violation) — this is a
+    // different failure than "someone else already confirmed it" and must not be reported
+    // to the owner as if it were a normal race. Real error stays server-side only.
+    console.error(
+      "[organizer-ai] confirmActionProposalAction: claim update was refused by the database:",
+      claimError.message || claimError
+    );
+    return {
+      ok: false,
+      error: "We couldn't start processing this action. Please try again in a moment or ask the assistant for a new proposal.",
+    };
+  }
+  if (!claimedRows || claimedRows.length === 0) {
     return { ok: false, error: "This proposal was already confirmed or is no longer pending." };
   }
 

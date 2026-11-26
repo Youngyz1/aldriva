@@ -144,6 +144,7 @@
   "app/admin/users/identity-verifications/identity-verifications.test.ts",
   "e2e/admin-smoke.unit.ts",
   "lib/security/__tests__/no-autonomous-production-actions.test.cjs",
+  "lib/security/__tests__/organizer-ai-proposals-schema-contract.test.cjs",
   "lib/workforce/__tests__/office.test.cjs",
   "lib/workforce/__tests__/tree.test.cjs",
   "lib/workforce/__tests__/agent-detail.test.cjs",
