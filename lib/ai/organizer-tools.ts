@@ -943,50 +943,64 @@ export async function proposeKnowledgeNote(
     throw new Error("Permission denied: proposing knowledge notes requires manager, admin, or owner role.");
   }
 
-  // Guard: Teach-by-chat explicit instruction check
+  // Guard: the server-set owner prompt is the only source of truth for note text.
+  // Without it we cannot verify the owner's words, so we fail closed.
+  const ownerPrompt = (ctx.activeUserPrompt || "").trim();
+  if (!ownerPrompt) {
+    logToolInvocation(
+      ctx,
+      null,
+      "proposeKnowledgeNote",
+      args,
+      "denied",
+      "error",
+      0,
+      "Rejected: no active owner prompt to verify the note text"
+    );
+    throw new Error(
+      "Cannot propose knowledge note: no owner instruction is available to verify the note text."
+    );
+  }
+
+  // Guard: Teach-by-chat explicit instruction check.
   // Questions (e.g. 'so no refund policy set up yet?') must never create proposals.
-  if (ctx.activeUserPrompt) {
-    const prompt = ctx.activeUserPrompt.trim();
-    if (isQuestionOrNonInstruction(prompt)) {
-      logToolInvocation(
-        ctx,
-        null,
-        "proposeKnowledgeNote",
-        args,
-        "denied",
-        "error",
-        0,
-        "Rejected: prompt is a question, not an explicit instruction to save"
-      );
-      throw new Error(
-        "Cannot propose knowledge note: the organizer asked a question, not an explicit instruction to remember or save something. Answer questions directly in plain text with 'I don't have that on file' if nothing is stored."
-      );
-    }
+  if (isQuestionOrNonInstruction(ownerPrompt)) {
+    logToolInvocation(
+      ctx,
+      null,
+      "proposeKnowledgeNote",
+      args,
+      "denied",
+      "error",
+      0,
+      "Rejected: prompt is a question, not an explicit instruction to save"
+    );
+    throw new Error(
+      "Cannot propose knowledge note: the organizer asked a question, not an explicit instruction to remember or save something. Answer questions directly in plain text with 'I don't have that on file' if nothing is stored."
+    );
   }
 
   const rawTitle = String(args.title || "").trim();
-  let rawBody = String(args.body || "").trim();
 
-  // Guard: Note text must come from the owner's words, never invented by the model
-  if (ctx.activeUserPrompt) {
-    const ownerWords = extractOwnerWordsForNote(ctx.activeUserPrompt, rawBody);
-    if (!ownerWords) {
-      logToolInvocation(
-        ctx,
-        null,
-        "proposeKnowledgeNote",
-        args,
-        "denied",
-        "error",
-        0,
-        "Rejected: note text was not found in owner words"
-      );
-      throw new Error(
-        "Cannot propose knowledge note: the note content must come from the owner's words, never invented by the model."
-      );
-    }
-    rawBody = ownerWords;
+  // The model-supplied body is deliberately ignored. The stored text is the
+  // clause cut verbatim from the owner's message after the directive.
+  const ownerWords = extractOwnerWordsForNote(ownerPrompt);
+  if (!ownerWords) {
+    logToolInvocation(
+      ctx,
+      null,
+      "proposeKnowledgeNote",
+      args,
+      "denied",
+      "error",
+      0,
+      "Rejected: owner message has no explicit save directive with a note clause"
+    );
+    throw new Error(
+      "Cannot propose knowledge note: the owner's message does not contain an explicit instruction with note text to save."
+    );
   }
+  const rawBody = ownerWords;
 
   const validation = validateKnowledgeNoteContent(rawTitle, rawBody);
   if (!validation.valid) {

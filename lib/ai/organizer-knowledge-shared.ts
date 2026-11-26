@@ -201,42 +201,38 @@ export function isQuestionOrNonInstruction(prompt: string): boolean {
 }
 
 /**
- * Extracts or verifies that the proposed note text comes directly from the owner's words.
- * Only text cut verbatim from the owner's message may be stored; otherwise no proposal.
- * The word-overlap fallback is completely removed.
+ * Extracts the note text from the owner's message: ONLY the clause that follows
+ * an explicit save/remember directive, cut exactly as the owner typed it
+ * (case preserved, multi-line preserved). The model's proposed body is ignored
+ * entirely — it can never be stored, truncated, or rephrased into the note.
+ *
+ * Returns null when the message has no explicit directive or no substantive
+ * clause after it (e.g. "Remember our policy" with nothing to save).
  */
-export function extractOwnerWordsForNote(prompt: string, modelBody?: string): string | null {
+export function extractOwnerWordsForNote(prompt: string): string | null {
   if (!prompt || typeof prompt !== "string") return null;
   const cleanPrompt = prompt.trim();
-  const cleanBody = (modelBody || "").trim();
+  if (!cleanPrompt) return null;
 
-  // 1. If the model supplied body text:
-  // It MUST be a verbatim substring of the owner's message.
-  // Model-padded text or invented clauses are rejected fail-closed.
-  if (cleanBody) {
-    const idx = cleanPrompt.toLowerCase().indexOf(cleanBody.toLowerCase());
-    if (idx !== -1) {
-      // Cut verbatim from the owner's message preserving original casing/formatting
-      return cleanPrompt.slice(idx, idx + cleanBody.length).trim();
-    }
+  // The directive must open the message (optionally after a polite lead-in),
+  // matching the same rule used by isQuestionOrNonInstruction.
+  const directiveMatch = cleanPrompt.match(
+    /^(?:(?:please|can\s+you|could\s+you)[,:]?\s+)*(?:remember(?:\s+that)?(?:\s+(?:our|this|the|a)\s+(?:policy|note|rule|preference))?|note(?:\s+that)?(?:\s+(?:our|this|the|a)\s+(?:policy|note|rule|preference))?|save(?:\s+(?:this|our|a|the)\s+(?:policy|note|rule|preference))?|record(?:\s+that)?|store(?:\s+(?:this|our|that)\s+(?:policy|note|rule|preference))?|add\s+(?:a\s+)?note|keep\s+in\s+mind\s+that)\s*[:\-–—,]?\s*([\s\S]+)$/i
+  );
+
+  if (!directiveMatch || !directiveMatch[1]) return null;
+
+  const clause = directiveMatch[1].trim();
+  if (!clause) return null;
+
+  // A directive with no clause (e.g. "Remember our policy" / "Note that") must
+  // not become a note containing only the directive's connector or noun.
+  if (
+    /^(?:(?:our|this|the|a)\s+)?(?:policy|note|rule|preference)[.!]?$/i.test(clause) ||
+    /^(?:that|this|it|them|to|our|the|a)[.!]?$/i.test(clause)
+  ) {
     return null;
   }
 
-  // 2. If modelBody was omitted, extract the verbatim clause after the explicit directive
-  const directiveMatch = cleanPrompt.match(
-    /\b(?:remember\s+(?:that|our|this|the|a|to)?|remember:|note\s+(?:that|our|this|the|a)?|note:|save\s+(?:this|our|a|the)?\s*(?:policy|note)?|record\s+(?:that|our|this)?|store\s+(?:this|our|that)|add\s+(?:a\s+)?note|keep\s+in\s+mind\s+that)[:\s]+([\s\S]+)$/i
-  );
-
-  if (directiveMatch && directiveMatch[1]) {
-    const rawClause = directiveMatch[1].trim().replace(/^["':\s]+|["'\s]+$/g, "");
-    if (rawClause.length > 0) {
-      const idx = cleanPrompt.indexOf(rawClause);
-      if (idx !== -1) {
-        return cleanPrompt.slice(idx, idx + rawClause.length).trim();
-      }
-      return rawClause;
-    }
-  }
-
-  return null;
+  return clause;
 }
