@@ -189,9 +189,10 @@ export async function confirmActionProposalAction(
   }
 
   // Bind to the user who created the proposal (no cross-user confirm), before any action branch.
-  // organizer_ai_proposals.user_id is NOT NULL at the DB level (migration_270), so every real row
-  // has it set; only reject on an actual mismatch, not merely absence.
-  if (proposal.user_id && proposal.user_id !== user.id) {
+  // Fail closed: a row with no user_id is refused exactly like a mismatch. organizer_ai_proposals.user_id
+  // is NOT NULL at the DB level (migration_270), so a null here only happens if that constraint is ever
+  // bypassed (e.g. a service-role write outside the normal insert path) — treat it as untrusted, not benign.
+  if (!proposal.user_id || proposal.user_id !== user.id) {
     return { ok: false, error: "This proposal was created by a different user." };
   }
 
