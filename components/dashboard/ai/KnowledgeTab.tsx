@@ -11,7 +11,6 @@ import {
   IconLoader2,
   IconBuilding,
   IconMapPin,
-  IconClock,
   IconSpeakerphone,
   IconShield,
   IconPhoneCall,
@@ -74,11 +73,15 @@ export default function KnowledgeTab({
   canEdit = true,
 }: KnowledgeTabProps) {
   // ── Profile State ──────────────────────────────────────────────────────────
-  const [profile, setProfile] = useState<BusinessProfile>({
-    tenant_id: orgId,
+  const [profile, setProfile] = useState<{
+    what_business_does: string;
+    location: string;
+    tone_of_voice: string;
+    house_rules: string;
+    contact_routing: string;
+  }>({
     what_business_does: initialProfile?.what_business_does || "",
     location: initialProfile?.location || "",
-    opening_hours: initialProfile?.opening_hours || "",
     tone_of_voice: initialProfile?.tone_of_voice || "",
     house_rules: initialProfile?.house_rules || "",
     contact_routing: initialProfile?.contact_routing || "",
@@ -107,9 +110,18 @@ export default function KnowledgeTab({
     setProfileError(null);
 
     try {
-      const res = await saveBusinessProfileAction(orgId, profile);
+      const res = await saveBusinessProfileAction(orgId, {
+        ...profile,
+        opening_hours: initialProfile?.opening_hours || "",
+      });
       if (res.ok && res.data) {
-        setProfile(res.data);
+        setProfile({
+          what_business_does: res.data.what_business_does || "",
+          location: res.data.location || "",
+          tone_of_voice: res.data.tone_of_voice || "",
+          house_rules: res.data.house_rules || "",
+          contact_routing: res.data.contact_routing || "",
+        });
         setProfileSuccess(true);
         setTimeout(() => setProfileSuccess(false), 4000);
       } else {
@@ -299,7 +311,7 @@ export default function KnowledgeTab({
                 Business Profile
               </h2>
               <p className="mt-1 text-sm text-zinc-500">
-                Core identity, opening hours, tone, and rules. Always included in the assistant’s context.
+                Core identity, tone, and rules. Always included in the assistant’s context.
               </p>
             </div>
             {!canEdit && (
@@ -343,21 +355,6 @@ export default function KnowledgeTab({
                 placeholder="e.g. Terminal 2, Arrivals Hall, Zurich Airport"
               />
               <p className="text-xs text-zinc-400">Pickup desk, storefront address, or service region.</p>
-            </div>
-
-            {/* Opening hours */}
-            <div className="space-y-2">
-              <label className="text-sm font-semibold text-zinc-800 flex items-center gap-1.5">
-                <IconClock className="h-4 w-4 text-zinc-400" />
-                Opening hours (text)
-              </label>
-              <Input
-                value={profile.opening_hours}
-                onChange={(e) => setProfile({ ...profile, opening_hours: e.target.value })}
-                disabled={!canEdit || savingProfile}
-                placeholder="e.g. Mon–Sat 08:00–20:00, Sun 10:00–18:00. Closed on Christmas Day."
-              />
-              <p className="text-xs text-zinc-400">Regular hours and standard holiday closures.</p>
             </div>
 
             {/* Tone of voice */}

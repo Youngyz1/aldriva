@@ -89,6 +89,8 @@ export default function ActionProposalCard({
       <IconTag className="h-5 w-5 text-orange-600" />
     ) : proposal.actionType === "save_knowledge_note" ? (
       <IconBook className="h-5 w-5 text-orange-600" />
+    ) : proposal.actionType === "store_hours_update" ? (
+      <IconClock className="h-5 w-5 text-orange-600" />
     ) : (
       <IconCurrencyDollar className="h-5 w-5 text-orange-600" />
     );

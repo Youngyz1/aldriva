@@ -25,10 +25,12 @@ import {
 } from "./tools/tenant/tool-context";
 import { ENTITY_ROLES_CONTENT_WRITE, ENTITY_ROLES_MANAGE } from "@/lib/entity-auth";
 import { getCapabilitiesForBusinesses } from "@/lib/org-dashboard-modules";
+import { normalizeContent, normalizeHours, type ContentHours } from "@/lib/website-content";
 import {
   validateKnowledgeNoteContent,
   isQuestionOrNonInstruction,
   extractOwnerWordsForNote,
+  formatHoursDisplay,
 } from "./organizer-knowledge-shared";
 
 export interface ActionProposalResult {
@@ -320,11 +322,55 @@ export const proposeKnowledgeNoteDefinition: AIToolDefinition = {
   scope: "tenant_scoped",
 };
 
+const HOURS_DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+
+const dayHoursSchema = {
+  type: "object",
+  description: "Either { open, close } for an open day, or { closed: true } for a closed day.",
+  properties: {
+    open: { type: "string", description: "24-hour opening time, e.g. 09:00." },
+    close: { type: "string", description: "24-hour closing time, e.g. 17:00." },
+    closed: { type: "boolean", description: "True when the business is closed all day." },
+  },
+};
+
+export const proposeStoreHoursDefinition: AIToolDefinition = {
+  name: "proposeStoreHours",
+  description:
+    "Proposes an update to the business's weekly opening hours. Use ONLY when the organizer explicitly asks to set, change, update, or store opening hours (e.g. 'set our hours to 9-5 Monday to Friday', 'we now close at 6 on Saturdays'). NEVER for questions (e.g. 'what are our hours?'). Do not call this if the business has no website or hours record. Include only the days that change; omitted days keep their current hours. Send { closed: true } to close a day. The owner must confirm the preview before anything is written. If hours are currently not on file, say 'not on file', never 'closed'.",
+  parameters: {
+    type: "object",
+    properties: {
+      hours: {
+        type: "object",
+        description:
+          "Days to change, keyed mon, tue, wed, thu, fri, sat, sun. Each day is { open: 'HH:MM', close: 'HH:MM' } or { closed: true }. Use 24-hour times.",
+        properties: {
+          mon: dayHoursSchema,
+          tue: dayHoursSchema,
+          wed: dayHoursSchema,
+          thu: dayHoursSchema,
+          fri: dayHoursSchema,
+          sat: dayHoursSchema,
+          sun: dayHoursSchema,
+        },
+      },
+      today_tag: {
+        type: "string",
+        description: "Optional short highlight shown on the website, e.g. 'Open late Fridays'.",
+      },
+    },
+    required: ["hours"],
+  },
+  scope: "tenant_scoped",
+};
+
 export const ORGANIZER_AI_TOOL_DEFINITIONS: AIToolDefinition[] = [
   getBusinessSummaryDefinition,
   getRevenueSummaryDefinition,
   listPaymentsAndRefundsDefinition,
   proposeKnowledgeNoteDefinition,
+  proposeStoreHoursDefinition,
   listRecentOrdersDefinition,
   searchMenuDefinition,
   listServicesAndBookingsDefinition,
@@ -384,7 +430,7 @@ export async function loadOrganizerCapabilities(
     );
 
     // Check catalog presence so existing rows are never stranded
-    const [menuRes, servRes, vehRes] = await Promise.all([
+    const [menuRes, servRes, vehRes, websiteRes] = await Promise.all([
       adminClient
         .from("menu_items")
         .select("id", { count: "exact", head: true })
@@ -397,11 +443,18 @@ export async function loadOrganizerCapabilities(
         .from("vehicles")
         .select("id", { count: "exact", head: true })
         .eq("organizer_id", tenantId),
+      adminClient
+        .from("tenant_websites")
+        .select("id", { count: "exact", head: true })
+        .eq("tenant_id", tenantId),
     ]);
 
     const hasMenuRows = (menuRes?.count ?? 0) > 0;
     const hasServiceRows = (servRes?.count ?? 0) > 0;
     const hasVehicleRows = (vehRes?.count ?? 0) > 0;
+    const websiteData = (websiteRes as { data?: unknown } | null)?.data;
+    const hasWebsite =
+      (websiteRes?.count ?? 0) > 0 || (Array.isArray(websiteData) && websiteData.length > 0);
 
     const hasMenu = rawCaps.includes("MENU") || hasMenuRows;
     const hasProducts = rawCaps.includes("PRODUCTS");
@@ -425,6 +478,7 @@ export async function loadOrganizerCapabilities(
       hasServices,
       hasRentals,
       hasBookingsOrReservations,
+      hasWebsite,
     };
   } catch {
     return {
@@ -436,6 +490,7 @@ export async function loadOrganizerCapabilities(
       hasServices: false,
       hasRentals: false,
       hasBookingsOrReservations: false,
+      hasWebsite: false,
     };
   }
 }
@@ -456,6 +511,11 @@ export function getToolsForCapabilities(
     draftSocialPostDefinition,
     draftAnnouncementDefinition,
   ];
+
+  // Opening-hours changes require a website/hours record to write to.
+  if (caps.hasWebsite) {
+    tools.push(proposeStoreHoursDefinition);
+  }
 
   if (caps.hasMenu) {
     tools.push(searchMenuDefinition);
@@ -1043,6 +1103,237 @@ export async function proposeKnowledgeNote(
   return {
     proposalId: data.id,
     actionType: "save_knowledge_note",
+    title,
+    description,
+    parameters,
+    requiredRole: "manager",
+    status: "pending",
+    expiresAt,
+  };
+}
+
+export function isExplicitHoursInstruction(prompt: string): boolean {
+  if (!prompt || typeof prompt !== "string") return false;
+  const p = prompt.trim().toLowerCase();
+  if (!p || p.endsWith("?")) return false;
+
+  // Inquiry phrasing is never an instruction to change hours.
+  if (
+    /^(?:what|when|where|are|is|do|does|can\s+you\s+(?:tell|show|check)|could\s+you\s+(?:tell|show|check)|show\s+me|tell\s+me|list|check|any)\b/.test(
+      p
+    )
+  ) {
+    return false;
+  }
+
+  const polite = "(?:(?:please|can\\s+you|could\\s+you)[,:]?\\s+)*";
+  const dayWord =
+    "(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?|monday|tuesday|wednesday|thursday|friday|saturday|sunday";
+
+  return (
+    new RegExp(
+      `^${polite}(?:set|change|update|adjust|make|store|save|put|move)\\b[\\s\\S]*\\b(?:hours?|opening|closing|open|close|closed)\\b`,
+      "i"
+    ).test(p) ||
+    new RegExp(`^${polite}(?:open|close)\\s+(?:at|from|on|by)\\b`, "i").test(p) ||
+    new RegExp(
+      `^${polite}(?:set|change|update|adjust|make)\\s+(?:our\\s+|the\\s+)?(?:${dayWord})\\b`,
+      "i"
+    ).test(p) ||
+    new RegExp(
+      `^${polite}(?:our|the)\\s+(?:new\\s+)?(?:opening\\s+)?hours\\s+(?:are|will\\s+be|should\\s+be)\\b`,
+      "i"
+    ).test(p) ||
+    /^(?:from\s+now\s+on|going\s+forward)[,:]?\s+[\s\S]*\b(?:hours?|open|close|closed)\b/.test(p)
+  );
+}
+
+const HOURS_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export function validateProposedHours(
+  raw: unknown
+): { valid: true; hours: ContentHours } | { valid: false; error: string } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { valid: false, error: "Opening hours must be an object keyed by day." };
+  }
+  const input = raw as Record<string, unknown>;
+  let provided = 0;
+
+  for (const day of HOURS_DAY_KEYS) {
+    if (!(day in input)) continue;
+    provided++;
+    const slot = input[day];
+    if (!slot || typeof slot !== "object" || Array.isArray(slot)) {
+      return { valid: false, error: `Invalid hours for ${day}.` };
+    }
+    const daySlot = slot as Record<string, unknown>;
+    if (daySlot.closed === true) continue;
+    if (
+      typeof daySlot.open !== "string" ||
+      typeof daySlot.close !== "string" ||
+      !HOURS_TIME_RE.test(daySlot.open) ||
+      !HOURS_TIME_RE.test(daySlot.close)
+    ) {
+      return {
+        valid: false,
+        error: `Invalid opening or closing time for ${day}. Use 24-hour HH:MM.`,
+      };
+    }
+  }
+
+  if (provided === 0) {
+    return { valid: false, error: "Provide hours for at least one day." };
+  }
+
+  const normalized = normalizeHours(input);
+  if (!normalized) {
+    return { valid: false, error: "Opening hours are invalid." };
+  }
+  return { valid: true, hours: normalized };
+}
+
+export async function proposeStoreHours(
+  ctx: TenantToolContext,
+  args: { hours: unknown; today_tag?: string }
+): Promise<ActionProposalResult> {
+  const tenantId = requireToolContext(ctx, "proposeStoreHours", args);
+
+  if (!ENTITY_ROLES_MANAGE.includes(ctx.role)) {
+    logToolInvocation(
+      ctx,
+      null,
+      "proposeStoreHours",
+      args,
+      "denied",
+      "error",
+      0,
+      "Insufficient role for proposing opening-hours update"
+    );
+    throw new Error(
+      "Permission denied: changing opening hours requires manager, admin, or owner role."
+    );
+  }
+
+  const ownerPrompt = (ctx.activeUserPrompt || "").trim();
+  if (!ownerPrompt || !isExplicitHoursInstruction(ownerPrompt)) {
+    logToolInvocation(
+      ctx,
+      null,
+      "proposeStoreHours",
+      args,
+      "denied",
+      "error",
+      0,
+      "Rejected: prompt is not an explicit instruction to change opening hours"
+    );
+    throw new Error(
+      "Cannot propose an opening-hours change: the organizer must explicitly ask to set, change, or update hours. Answer questions directly, and if hours are not on file, say 'not on file' — never 'closed'."
+    );
+  }
+
+  const rawHours: Record<string, unknown> = {};
+  if (args.hours && typeof args.hours === "object" && !Array.isArray(args.hours)) {
+    Object.assign(rawHours, args.hours as Record<string, unknown>);
+  }
+  if (typeof args.today_tag === "string" && args.today_tag.trim()) {
+    rawHours.today_tag = args.today_tag.trim();
+  }
+
+  const validation = validateProposedHours(rawHours);
+  if (!validation.valid) {
+    logToolInvocation(
+      ctx,
+      null,
+      "proposeStoreHours",
+      args,
+      "denied",
+      "error",
+      0,
+      validation.error
+    );
+    throw new Error(validation.error);
+  }
+
+  const admin = createSupabaseAdmin();
+  const { data: website, error: websiteError } = await admin
+    .from("tenant_websites")
+    .select("id")
+    .eq("tenant_id", tenantId)
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+
+  if (websiteError || !website) {
+    logToolInvocation(
+      ctx,
+      null,
+      "proposeStoreHours",
+      args,
+      "denied",
+      "error",
+      0,
+      "Business has no website or opening-hours record"
+    );
+    throw new Error(
+      "This business does not have a website or opening-hours record, so opening hours cannot be changed here."
+    );
+  }
+
+  const websiteId = (website as { id: string }).id;
+  const { data: liveRow } = await admin
+    .from("website_content")
+    .select("content")
+    .eq("website_id", websiteId)
+    .maybeSingle();
+
+  const liveDoc = normalizeContent(
+    ((liveRow as { content?: unknown } | null)?.content ?? {}) as Record<string, unknown>
+  );
+  const previousHours = normalizeHours(liveDoc.hours) ?? null;
+
+  // Merge the requested days into the current live week. Days the owner did
+  // not mention keep their current hours instead of silently disappearing.
+  const mergedHours: ContentHours = {
+    ...(previousHours ?? {}),
+    ...validation.hours,
+  };
+
+  const summary = formatHoursDisplay(mergedHours as unknown as Record<string, unknown>);
+  const title = "Update Opening Hours";
+  const description = `Set opening hours: ${summary}`;
+  const parameters = {
+    hours: mergedHours,
+    previousHours,
+    summary,
+  };
+
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  const { data, error } = await admin
+    .from("organizer_ai_proposals")
+    .insert({
+      tenant_id: tenantId,
+      user_id: ctx.userId,
+      conversation_id: ctx.conversationId || null,
+      action_type: "store_hours_update",
+      title,
+      description,
+      parameters,
+      required_role: "manager",
+      status: "pending",
+      expires_at: expiresAt,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    logToolInvocation(ctx, null, "proposeStoreHours", args, "allowed", "error", 0, error?.message);
+    throw new Error(`Failed to store proposal: ${error?.message || "unknown error"}`);
+  }
+
+  logToolInvocation(ctx, null, "proposeStoreHours", args, "allowed", "success", 1);
+  return {
+    proposalId: data.id,
+    actionType: "store_hours_update",
     title,
     description,
     parameters,
@@ -1871,6 +2162,7 @@ export async function executeOrganizerTool(
           hasServices: false,
           hasRentals: false,
           hasBookingsOrReservations: false,
+          hasWebsite: false,
         });
 
   // Strict capability validation gates (enforced for authenticated tenant context)
@@ -1882,6 +2174,21 @@ export async function executeOrganizerTool(
     if ((toolName === "searchMenu" || toolName === "setMenuItemSoldOut") && !caps.hasMenu) {
       logToolInvocation(ctx, null, toolName, args, "denied", "error", 0, "Business has no menu capability");
       throw new Error("This business does not have a food or beverage menu. Menu operations are not applicable.");
+    }
+    if (toolName === "proposeStoreHours" && !caps.hasWebsite) {
+      logToolInvocation(
+        ctx,
+        null,
+        "proposeStoreHours",
+        args,
+        "denied",
+        "error",
+        0,
+        "Business has no website or opening-hours record"
+      );
+      throw new Error(
+        "This business does not have a website or opening-hours record, so opening hours cannot be changed here."
+      );
     }
     if (
       (toolName === "listVehicles" ||
@@ -1943,6 +2250,8 @@ export async function executeOrganizerTool(
       });
     case "proposeKnowledgeNote":
       return proposeKnowledgeNote(ctx, args as { title: string; body: string });
+    case "proposeStoreHours":
+      return proposeStoreHours(ctx, args as { hours: unknown; today_tag?: string });
     case "draftProductDescription":
       return draftProductDescription(ctx, args as { productName: string; keyFeatures?: string[]; tone?: string });
     case "draftSocialPost":

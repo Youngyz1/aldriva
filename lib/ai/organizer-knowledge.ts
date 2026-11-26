@@ -77,7 +77,6 @@ export function wrapProfileInUntrustedContainer(profile: BusinessProfile | null)
   const fields = [
     profile.what_business_does ? `What the business does: ${profile.what_business_does}` : null,
     profile.location ? `Location: ${profile.location}` : null,
-    profile.opening_hours ? `Opening hours: ${profile.opening_hours}` : null,
     profile.tone_of_voice ? `Tone of voice: ${profile.tone_of_voice}` : null,
     profile.house_rules ? `House rules: ${profile.house_rules}` : null,
     profile.contact_routing ? `Contact routing: ${profile.contact_routing}` : null,

@@ -20,6 +20,8 @@ export interface TenantBusinessCapabilities {
   hasServices: boolean;
   hasRentals: boolean;
   hasBookingsOrReservations: boolean;
+  /** True when the tenant has a website row that can hold published hours. */
+  hasWebsite: boolean;
 }
 
 export interface TenantToolContext {

@@ -18,6 +18,7 @@ import { getEntityRole, ENTITY_ROLES_ALL, ENTITY_ROLES_MANAGE } from "@/lib/enti
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { runOrganizerAssistantTurn, AssistantTurnResult } from "@/lib/ai/organizer-assistant-engine";
 import { TenantToolContext, logToolInvocation } from "@/lib/ai/tools/tenant/tool-context";
+import { saveOperationalHoursWithClient } from "@/lib/operational-settings";
 import { AIMessage } from "@/lib/ai/types";
 
 export interface SendMessageResult {
@@ -170,6 +171,11 @@ export async function confirmActionProposalAction(
     return { ok: false, error: "Action proposal not found." };
   }
 
+  // Bind to the user who created the proposal (no cross-user confirm)
+  if (proposal.user_id && proposal.user_id !== user.id) {
+    return { ok: false, error: "This proposal was created by a different user." };
+  }
+
   // Single-use check: must be in 'pending' status
   if (proposal.status !== "pending") {
     return {
@@ -265,6 +271,36 @@ export async function confirmActionProposalAction(
         }
       }
       executionResult = { itemId: params.itemId, newPrice: params.newPrice };
+    } else if (proposal.action_type === "store_hours_update") {
+      const params = proposal.parameters as {
+        hours?: unknown;
+        today_tag?: unknown;
+        previousHours?: unknown;
+        summary?: string;
+      };
+      // Only the merged hours set by the proposal are applied; client-supplied extras
+      // (today_tag in a separate field) must not change the write. Use exactly the
+      // stored hours object.
+      const hoursToSave = params.hours;
+
+      const result = await saveOperationalHoursWithClient(
+        { organizerId, hours: hoursToSave },
+        admin
+      );
+      if (!result.success) {
+        const msg =
+          result.code === "validation_error"
+            ? "Opening hours are invalid."
+            : result.code === "not_found"
+              ? "Create your website first to set opening hours."
+              : "Failed to save opening hours.";
+        throw new Error(msg);
+      }
+      executionResult = {
+        hoursSummary: typeof params.summary === "string" ? params.summary : null,
+        hoursSource: result.data.hoursSource,
+        hasDraftHours: result.data.hasDraftHours,
+      };
     } else if (proposal.action_type === "save_knowledge_note") {
       const params = proposal.parameters as {
         title: string;
