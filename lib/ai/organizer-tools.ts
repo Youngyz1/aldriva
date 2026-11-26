@@ -25,7 +25,11 @@ import {
 } from "./tools/tenant/tool-context";
 import { ENTITY_ROLES_CONTENT_WRITE, ENTITY_ROLES_MANAGE } from "@/lib/entity-auth";
 import { getCapabilitiesForBusinesses } from "@/lib/org-dashboard-modules";
-import { validateKnowledgeNoteContent } from "./organizer-knowledge";
+import {
+  validateKnowledgeNoteContent,
+  isQuestionOrNonInstruction,
+  extractOwnerWordsForNote,
+} from "./organizer-knowledge";
 
 export interface ActionProposalResult {
   proposalId: string;
@@ -298,7 +302,7 @@ export const listPaymentsAndRefundsDefinition: AIToolDefinition = {
 export const proposeKnowledgeNoteDefinition: AIToolDefinition = {
   name: "proposeKnowledgeNote",
   description:
-    "Proposes creating or saving a short titled knowledge note (policy, rules, hours, guidelines) for this business. Creates an interactive approval proposal card that the organizer must click Confirm on to save. Never saves anything directly without human confirmation.",
+    "Proposes saving a short titled knowledge note or policy for this business ONLY when the organizer explicitly instructs you to remember, save, or record something (e.g. 'remember that...', 'note that our deposit is $200', 'save our policy: ...'). MUST NEVER be called for questions (e.g. 'so no refund policy set up yet?' or 'what is our policy?'). For questions, answer directly in plain text and state 'I don't have that on file' if nothing is stored. The body MUST use the owner's exact words from their message, never invented or assumed rules.",
   parameters: {
     type: "object",
     properties: {
@@ -308,7 +312,7 @@ export const proposeKnowledgeNoteDefinition: AIToolDefinition = {
       },
       body: {
         type: "string",
-        description: "Clear factual content of the policy or rule (max 1,500 characters). Must not contain customer emails, phone numbers, or secrets.",
+        description: "Clear factual content of the policy or rule taken directly from the owner's instruction (max 1,500 characters). Must not contain customer emails, phone numbers, or secrets.",
       },
     },
     required: ["title", "body"],
@@ -939,13 +943,55 @@ export async function proposeKnowledgeNote(
     throw new Error("Permission denied: proposing knowledge notes requires manager, admin, or owner role.");
   }
 
-  const validation = validateKnowledgeNoteContent(args.title, args.body);
-  if (!validation.valid) {
-    throw new Error(validation.error || "Invalid knowledge note content.");
+  // Guard: Teach-by-chat explicit instruction check
+  // Questions (e.g. 'so no refund policy set up yet?') must never create proposals.
+  if (ctx.activeUserPrompt) {
+    const prompt = ctx.activeUserPrompt.trim();
+    if (isQuestionOrNonInstruction(prompt)) {
+      logToolInvocation(
+        ctx,
+        null,
+        "proposeKnowledgeNote",
+        args,
+        "denied",
+        "error",
+        0,
+        "Rejected: prompt is a question, not an explicit instruction to save"
+      );
+      throw new Error(
+        "Cannot propose knowledge note: the organizer asked a question, not an explicit instruction to remember or save something. Answer questions directly in plain text with 'I don't have that on file' if nothing is stored."
+      );
+    }
   }
 
   const rawTitle = String(args.title || "").trim();
-  const rawBody = String(args.body || "").trim();
+  let rawBody = String(args.body || "").trim();
+
+  // Guard: Note text must come from the owner's words, never invented by the model
+  if (ctx.activeUserPrompt) {
+    const ownerWords = extractOwnerWordsForNote(ctx.activeUserPrompt, rawBody);
+    if (!ownerWords) {
+      logToolInvocation(
+        ctx,
+        null,
+        "proposeKnowledgeNote",
+        args,
+        "denied",
+        "error",
+        0,
+        "Rejected: note text was not found in owner words"
+      );
+      throw new Error(
+        "Cannot propose knowledge note: the note content must come from the owner's words, never invented by the model."
+      );
+    }
+    rawBody = ownerWords;
+  }
+
+  const validation = validateKnowledgeNoteContent(rawTitle, rawBody);
+  if (!validation.valid) {
+    throw new Error(validation.error || "Invalid knowledge note content.");
+  }
 
   const title = `Save Knowledge Note: ${rawTitle}`;
   const description = rawBody.length > 120 ? `${rawBody.slice(0, 117)}...` : rawBody;

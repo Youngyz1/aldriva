@@ -6,7 +6,11 @@ import { IconMessageChatbot, IconBook } from "@tabler/icons-react";
 import OrganizerAiChat, { OrganizerAiChatCapabilities } from "./OrganizerAiChat";
 import KnowledgeTab from "./KnowledgeTab";
 import { ActionProposalData } from "./ActionProposalCard";
-import { BusinessProfile, KnowledgeNote } from "@/lib/ai/organizer-knowledge-shared";
+import {
+  BusinessProfile,
+  KnowledgeNote,
+  LiveBusinessSettings,
+} from "@/lib/ai/organizer-knowledge-shared";
 
 interface OrganizerAiTabsProps {
   orgId: string;
@@ -14,6 +18,7 @@ interface OrganizerAiTabsProps {
   capabilities: OrganizerAiChatCapabilities | null;
   initialProfile: BusinessProfile | null;
   initialNotes: KnowledgeNote[];
+  initialLiveSettings?: LiveBusinessSettings | null;
   canEdit: boolean;
 }
 
@@ -23,6 +28,7 @@ export default function OrganizerAiTabs({
   capabilities,
   initialProfile,
   initialNotes,
+  initialLiveSettings = null,
   canEdit,
 }: OrganizerAiTabsProps) {
   const [activeTab, setActiveTab] = useState<string>("chat");
@@ -53,6 +59,7 @@ export default function OrganizerAiTabs({
           orgId={orgId}
           initialProfile={initialProfile}
           initialNotes={initialNotes}
+          initialLiveSettings={initialLiveSettings}
           canEdit={canEdit}
         />
       </TabsContent>

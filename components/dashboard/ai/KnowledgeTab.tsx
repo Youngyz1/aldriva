@@ -32,6 +32,8 @@ import {
 import {
   BusinessProfile,
   KnowledgeNote,
+  LiveBusinessSettings,
+  formatHoursDisplay,
   validateKnowledgeNoteContent,
 } from "@/lib/ai/organizer-knowledge-shared";
 import {
@@ -45,28 +47,15 @@ interface KnowledgeTabProps {
   orgId: string;
   initialProfile?: BusinessProfile | null;
   initialNotes?: KnowledgeNote[];
+  initialLiveSettings?: LiveBusinessSettings | null;
   canEdit?: boolean;
 }
-
-const EXAMPLE_NOTES = [
-  {
-    title: "Cancellation Policy",
-    body: "Free cancellation up to 48 hours before scheduled pickup. Cancellations made within 48 hours incur a 1-day rental charge.",
-  },
-  {
-    title: "Security Deposit Policy",
-    body: "A refundable security deposit of $300 is pre-authorized on the customer's credit card at vehicle pickup and released upon safe return.",
-  },
-  {
-    title: "Fuel & Charge Policy",
-    body: "Vehicles are provided with a full tank/battery and must be returned full. Missing fuel is charged at current local pump rates plus a $10 service fee.",
-  },
-];
 
 export default function KnowledgeTab({
   orgId,
   initialProfile = null,
   initialNotes = [],
+  initialLiveSettings = null,
   canEdit = true,
 }: KnowledgeTabProps) {
   // ── Profile State ──────────────────────────────────────────────────────────
@@ -206,6 +195,84 @@ export default function KnowledgeTab({
           </p>
         </div>
       </div>
+
+      {/* ── Section 0: From your business settings (Read-only) ── */}
+      <section className="space-y-4">
+        <div className="border-b border-zinc-200 pb-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-semibold tracking-tight text-zinc-900 flex items-center gap-2">
+                <IconBuilding className="h-5 w-5 text-orange-600" />
+                From your business settings
+              </h2>
+              <p className="mt-1 text-sm text-zinc-500">
+                Live configuration loaded directly from your organization, business listing, and website records. These settings are authoritative and win over conflicting notes.
+              </p>
+            </div>
+            <span className="rounded-lg bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-600">
+              Read-only
+            </span>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-zinc-200 bg-zinc-50/60 p-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 text-sm">
+            <div>
+              <span className="text-xs font-medium text-zinc-500">Name</span>
+              <p className="font-medium text-zinc-900">{initialLiveSettings?.name || "Not set"}</p>
+            </div>
+            <div>
+              <span className="text-xs font-medium text-zinc-500">Type</span>
+              <p className="font-medium text-zinc-900">{initialLiveSettings?.type || "Not set"}</p>
+            </div>
+            <div>
+              <span className="text-xs font-medium text-zinc-500">Timezone</span>
+              <p className="font-mono text-xs text-zinc-800">{initialLiveSettings?.timezone || "UTC"}</p>
+            </div>
+            <div>
+              <span className="text-xs font-medium text-zinc-500">Currency</span>
+              <p className="font-mono text-xs font-semibold text-zinc-800">{initialLiveSettings?.currency || "USD"}</p>
+            </div>
+            <div className="sm:col-span-2">
+              <span className="text-xs font-medium text-zinc-500">Address</span>
+              <p className="text-zinc-800">{initialLiveSettings?.address?.fullFormatted || "No physical address configured"}</p>
+            </div>
+            <div className="sm:col-span-2">
+              <span className="text-xs font-medium text-zinc-500">Contact</span>
+              <p className="text-zinc-800">
+                {[
+                  initialLiveSettings?.contact?.email ? `Email: ${initialLiveSettings.contact.email}` : null,
+                  initialLiveSettings?.contact?.phone ? `Phone: ${initialLiveSettings.contact.phone}` : null,
+                  initialLiveSettings?.contact?.website ? `Website: ${initialLiveSettings.contact.website}` : null,
+                ].filter(Boolean).join(" • ") || "No public contact details configured"}
+              </p>
+            </div>
+            <div className="sm:col-span-2">
+              <span className="text-xs font-medium text-zinc-500">Opening Hours</span>
+              <p className="text-xs text-zinc-700 whitespace-pre-wrap">
+                {formatHoursDisplay(initialLiveSettings?.hours)}
+              </p>
+            </div>
+            <div className="sm:col-span-2">
+              <span className="text-xs font-medium text-zinc-500">Offerings & Capabilities</span>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {initialLiveSettings?.offerings && initialLiveSettings.offerings.length > 0 ? (
+                  initialLiveSettings.offerings.map((off) => (
+                    <span
+                      key={off}
+                      className="rounded bg-white border border-zinc-200 px-2 py-0.5 text-xs text-zinc-700 font-medium"
+                    >
+                      {off}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-zinc-400 text-xs">No specific offerings configured</span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* ── Section 1: Business Profile ── */}
       <section className="space-y-6">
@@ -403,39 +470,6 @@ export default function KnowledgeTab({
                 Add short notes on policies, security deposits, or pickup instructions. When customers or managers ask,
                 the assistant answers using your exact on-file policy.
               </p>
-            </div>
-
-            {/* Example Notes */}
-            <div className="text-left max-w-2xl mx-auto space-y-3 pt-2">
-              <p className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-                Example notes you can add:
-              </p>
-              <div className="grid gap-3 sm:grid-cols-3">
-                {EXAMPLE_NOTES.map((ex, idx) => (
-                  <div
-                    key={idx}
-                    className="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-4 space-y-2 shadow-xs"
-                  >
-                    <div>
-                      <h4 className="text-xs font-semibold text-zinc-900">{ex.title}</h4>
-                      <p className="text-xs text-zinc-500 mt-1 line-clamp-3 leading-relaxed">
-                        {ex.body}
-                      </p>
-                    </div>
-                    {canEdit && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => openCreateDialog(ex)}
-                        className="text-xs h-7 mt-2"
-                      >
-                        Use as template
-                      </Button>
-                    )}
-                  </div>
-                ))}
-              </div>
             </div>
 
             {canEdit && (

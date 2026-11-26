@@ -32,6 +32,7 @@ export interface TenantToolContext {
   connectedAccountId?: string | null;
   conversationId?: string | null;
   capabilities?: TenantBusinessCapabilities | null;
+  activeUserPrompt?: string | null;
 }
 
 export type InvocationDecision = 'allowed' | 'denied' | 'failed_closed';

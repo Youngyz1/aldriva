@@ -4,7 +4,11 @@ import { requireTenantContext } from "@/lib/tenant-context";
 import { getEntityRole, ENTITY_ROLES_ALL } from "@/lib/entity-auth";
 import { getPendingProposalsAction } from "@/lib/actions/organizer-ai";
 import { loadOrganizerCapabilities } from "@/lib/ai/organizer-tools";
-import { loadBusinessProfile, loadKnowledgeNotes } from "@/lib/ai/organizer-knowledge";
+import {
+  loadBusinessProfile,
+  loadKnowledgeNotes,
+  loadLiveBusinessSettings,
+} from "@/lib/ai/organizer-knowledge";
 import OrganizerAiTabs from "@/components/dashboard/ai/OrganizerAiTabs";
 import { ActionProposalData } from "@/components/dashboard/ai/ActionProposalCard";
 
@@ -35,12 +39,13 @@ export default async function OrganizerAiPage({ params }: OrganizerAiPageProps) 
 
   const canEdit = ["owner", "admin", "manager"].includes(role);
 
-  // 3. Load active pending proposals, tenant capabilities, business profile, and knowledge notes
-  const [pendingRows, capabilities, profile, notes] = await Promise.all([
+  // 3. Load active pending proposals, tenant capabilities, business profile, knowledge notes, and live settings
+  const [pendingRows, capabilities, profile, notes, liveSettings] = await Promise.all([
     getPendingProposalsAction(organizerId),
     loadOrganizerCapabilities(organizerId),
     loadBusinessProfile(organizerId),
     loadKnowledgeNotes(organizerId),
+    loadLiveBusinessSettings(organizerId),
   ]);
 
   const pendingProposals: ActionProposalData[] = (pendingRows || []).map((row: any) => ({
@@ -73,6 +78,7 @@ export default async function OrganizerAiPage({ params }: OrganizerAiPageProps) 
         capabilities={capabilities}
         initialProfile={profile}
         initialNotes={notes}
+        initialLiveSettings={liveSettings}
         canEdit={canEdit}
       />
     </div>

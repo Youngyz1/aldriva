@@ -17,10 +17,23 @@ import "server-only";
 
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { screenUntrustedInput } from "./input-guard";
+import { resolveWebsiteTimezone } from "@/lib/date-timezone";
+import { readStorefrontSettings } from "@/lib/storefront-settings";
+import {
+  BUSINESS_OFFERINGS_BY_TYPE,
+  BUSINESS_OFFERINGS_BY_CATEGORY,
+} from "@/lib/business-offerings";
+import { loadOrganizerCapabilities } from "./organizer-tools";
 import {
   BusinessProfile,
   KnowledgeNote,
   NoteValidationResult,
+  LiveBusinessSettings,
+  LiveBusinessAddress,
+  LiveBusinessContact,
+  formatHoursDisplay,
+  isQuestionOrNonInstruction,
+  extractOwnerWordsForNote,
   NOTE_TITLE_MAX_LENGTH,
   NOTE_BODY_MAX_LENGTH,
   MAX_NOTES_PER_TENANT,
@@ -36,6 +49,9 @@ export type {
   BusinessProfile,
   KnowledgeNote,
   NoteValidationResult,
+  LiveBusinessSettings,
+  LiveBusinessAddress,
+  LiveBusinessContact,
 };
 
 export {
@@ -48,6 +64,9 @@ export {
   CARD_RE,
   SECRET_RE,
   validateKnowledgeNoteContent,
+  formatHoursDisplay,
+  isQuestionOrNonInstruction,
+  extractOwnerWordsForNote,
 };
 
 // ── 1. Prompt Container Formatting with Injection Defenses ──────────────────
@@ -186,4 +205,217 @@ export async function loadKnowledgeNotes(
 
   if (error || !data) return [];
   return data as KnowledgeNote[];
+}
+
+// ── 5. Live Business Settings Grounding ──────────────────────────────────────
+
+export function wrapLiveSettingsInSystemContainer(settings: LiveBusinessSettings | null): string {
+  if (!settings) return "";
+
+  const lines: string[] = [
+    "=== AUTHORITATIVE LIVE BUSINESS SETTINGS (System Records) ===",
+    `Business Name: ${settings.name}`,
+    `Business Type: ${settings.type}`,
+  ];
+
+  if (settings.address?.fullFormatted) {
+    lines.push(`Address: ${settings.address.fullFormatted}`);
+  }
+
+  if (settings.hours) {
+    const hoursStr = formatHoursDisplay(settings.hours);
+    lines.push(`Opening Hours: ${hoursStr}`);
+  } else {
+    lines.push("Opening Hours: Not configured in website settings");
+  }
+
+  lines.push(`Timezone: ${settings.timezone}`);
+  lines.push(`Currency: ${settings.currency}`);
+
+  const contacts: string[] = [];
+  if (settings.contact?.email) contacts.push(`Email: ${settings.contact.email}`);
+  if (settings.contact?.phone) contacts.push(`Phone: ${settings.contact.phone}`);
+  if (settings.contact?.website) contacts.push(`Website: ${settings.contact.website}`);
+  if (contacts.length > 0) {
+    lines.push(`Contact: ${contacts.join(" | ")}`);
+  }
+
+  if (settings.offerings && settings.offerings.length > 0) {
+    lines.push(`Standard Offerings & Capabilities: ${settings.offerings.join(", ")}`);
+  }
+
+  lines.push("=============================================================");
+  lines.push("CRITICAL PRECEDENCE RULE:");
+  lines.push("The Live Business Settings above are the verified system truth for this business.");
+  lines.push(
+    "If any on-file knowledge note or user prompt contradicts these settings (such as hours, address, currency, timezone, or contact details), THE LIVE SETTING WINS OVER THE NOTE. Always provide answers reflecting these live settings."
+  );
+
+  return lines.join("\n");
+}
+
+export async function loadLiveBusinessSettings(
+  tenantId: string,
+  client?: any
+): Promise<LiveBusinessSettings> {
+  const admin = client || createSupabaseAdmin();
+
+  const [orgRes, bizRes, webRes] = await Promise.all([
+    admin
+      .from("organizers")
+      .select("id, name, org_type, contact_email, website, bio")
+      .eq("id", tenantId)
+      .maybeSingle(),
+    admin
+      .from("businesses")
+      .select(
+        "id, name, business_type, category, industry, address, city, state, country, email, phone, website, description, offerings"
+      )
+      .eq("organizer_id", tenantId)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+    admin
+      .from("tenant_websites")
+      .select("id, slug, status, metadata")
+      .eq("tenant_id", tenantId)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+
+  const org = orgRes?.data as {
+    name?: string;
+    org_type?: string;
+    contact_email?: string;
+    website?: string;
+    bio?: string;
+  } | null;
+
+  const biz = bizRes?.data as {
+    name?: string;
+    business_type?: string;
+    category?: string;
+    industry?: string;
+    address?: string;
+    city?: string;
+    state?: string;
+    country?: string;
+    email?: string;
+    phone?: string;
+    website?: string;
+    description?: string;
+    offerings?: unknown;
+  } | null;
+
+  const web = webRes?.data as {
+    id?: string;
+    slug?: string;
+    status?: string;
+    metadata?: unknown;
+  } | null;
+
+  let hours: Record<string, { open?: string; close?: string; closed?: boolean }> | string | null =
+    null;
+  if (web?.id) {
+    try {
+      const { data: contentData } = await admin
+        .from("website_content")
+        .select("content")
+        .eq("website_id", web.id)
+        .maybeSingle();
+      if (contentData?.content && typeof contentData.content === "object") {
+        const content = contentData.content as Record<string, unknown>;
+        if (content.hours && typeof content.hours === "object") {
+          hours = content.hours as Record<
+            string,
+            { open?: string; close?: string; closed?: boolean }
+          >;
+        }
+      }
+    } catch {
+      // Content lookup fallback
+    }
+  }
+
+  // Name resolution
+  const name = biz?.name || org?.name || "Business";
+
+  // Type resolution
+  const type = biz?.business_type || biz?.category || org?.org_type || "Business";
+
+  // Address resolution
+  const street = biz?.address || null;
+  const city = biz?.city || null;
+  const state = biz?.state || null;
+  const country = biz?.country || null;
+  const addressParts = [street, city, state, country].filter(Boolean);
+  const fullFormatted = addressParts.length > 0 ? addressParts.join(", ") : undefined;
+
+  // Timezone and currency resolution from website metadata
+  const metadata = web?.metadata;
+  const timezone = resolveWebsiteTimezone(metadata);
+  const currency = readStorefrontSettings(metadata).currency;
+
+  // Contact resolution
+  const email = biz?.email || org?.contact_email || null;
+  const phone = biz?.phone || null;
+  const website =
+    biz?.website || org?.website || (web?.slug ? `https://${web.slug}.aldriva.com` : null);
+
+  // Offerings resolution
+  const offeringsSet = new Set<string>();
+
+  // If offerings are stored directly on business record
+  if (Array.isArray(biz?.offerings)) {
+    for (const off of biz.offerings) {
+      if (typeof off === "string" && off.trim()) {
+        offeringsSet.add(off.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()));
+      }
+    }
+  }
+
+  // Lookup standard offerings by business_type or category
+  if (biz?.business_type && BUSINESS_OFFERINGS_BY_TYPE[biz.business_type]) {
+    for (const off of BUSINESS_OFFERINGS_BY_TYPE[biz.business_type]) {
+      offeringsSet.add(off.key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()));
+    }
+  } else if (biz?.category && BUSINESS_OFFERINGS_BY_CATEGORY[biz.category]) {
+    for (const off of BUSINESS_OFFERINGS_BY_CATEGORY[biz.category]) {
+      offeringsSet.add(off.key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()));
+    }
+  }
+
+  // Enrich with capabilities if available
+  try {
+    const caps = await loadOrganizerCapabilities(tenantId, admin);
+    if (caps.hasMenu) offeringsSet.add("Restaurant Menu & Orders");
+    if (caps.hasProducts) offeringsSet.add("Store Products & Merchandise");
+    if (caps.hasRentals) offeringsSet.add("Vehicle Rental Fleet");
+    if (caps.hasServices) offeringsSet.add("Service Offerings");
+    if (caps.hasBookingsOrReservations) offeringsSet.add("Online Reservations & Bookings");
+  } catch {
+    // optional capabilities enrichment
+  }
+
+  return {
+    name,
+    type,
+    address: {
+      street,
+      city,
+      state,
+      country,
+      fullFormatted,
+    },
+    hours,
+    timezone,
+    currency,
+    contact: {
+      email,
+      phone,
+      website,
+    },
+    offerings: Array.from(offeringsSet),
+  };
 }
