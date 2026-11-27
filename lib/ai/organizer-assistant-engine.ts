@@ -35,6 +35,7 @@ import {
   wrapLiveSettingsInSystemContainer,
   type LiveBusinessSettings,
 } from "./organizer-knowledge";
+import { isHoursCancelMessage, mightBeHoursEdit } from "./organizer-hours-intent";
 
 export interface AssistantTurnResult {
   text: string;
@@ -328,12 +329,29 @@ export async function runOrganizerAssistantTurn(
   history: AIMessage[],
   ctx: TenantToolContext
 ): Promise<AssistantTurnResult> {
+  // Server-console-only per-turn timing (provider/tool/database ms). Logged once at every
+  // return path via logTurnTiming() so slow turns can be diagnosed without exposing message
+  // content anywhere.
+  const turnStart = Date.now();
+  let providerMs = 0;
+  let toolMs = 0;
+  let databaseMs = 0;
+  let timingLogged = false;
+  const logTurnTiming = (outcomeToolSteps: number) => {
+    if (timingLogged) return;
+    timingLogged = true;
+    console.log(
+      `[organizer-assistant] turn timing conv=${ctx.conversationId ?? "none"} total=${Date.now() - turnStart}ms provider=${providerMs}ms tool=${toolMs}ms database=${databaseMs}ms steps=${outcomeToolSteps}`
+    );
+  };
+
   // 1. Guard checks: Screen untrusted user input
   const inputGuard = screenUntrustedInput(userPrompt);
   if (
     inputGuard.verdict === "rejected" ||
     (inputGuard.verdict === "flagged" && !inputGuard.sanitizedText.trim())
   ) {
+    logTurnTiming(0);
     return {
       text: "I am unable to process that request as it contains blocked patterns or potential injection formatting.",
       proposal: null,
@@ -345,6 +363,7 @@ export async function runOrganizerAssistantTurn(
   // 2. Forbidden intent gate
   const forbiddenMessage = checkForbiddenIntent(userPrompt);
   if (forbiddenMessage) {
+    logTurnTiming(0);
     return {
       text: forbiddenMessage,
       proposal: null,
@@ -354,17 +373,66 @@ export async function runOrganizerAssistantTurn(
   }
 
   // 3. Resolve business capabilities
+  const capsStart = Date.now();
   const caps = ctx.capabilities ?? (await loadOrganizerCapabilities(ctx.tenantId));
+  databaseMs += Date.now() - capsStart;
 
   // 4. Inapplicable request gate
   const inapplicableMessage = checkInapplicableRequest(userPrompt, caps);
   if (inapplicableMessage) {
+    logTurnTiming(0);
     return {
       text: inapplicableMessage,
       proposal: null,
       toolStepsCount: 0,
       refusalReason: "inapplicable_capability",
     };
+  }
+
+  // 4b. Store-hours intent gate: deterministic, never left to the model's own judgment (it
+  // was refusing clear instructions and guessing wrong times). Short-circuits entirely for a
+  // cancel phrase; otherwise bypasses the model loop and calls proposeStoreHours directly so
+  // the day/time always come from the parser, never from a model-invented tool argument.
+  const lastOwnerMessage =
+    [...history].reverse().find((m) => m.role === "user")?.content ?? null;
+
+  if (caps.hasWebsite) {
+    if (isHoursCancelMessage(userPrompt)) {
+      logTurnTiming(0);
+      return {
+        text: "To cancel a pending change, use the Dismiss button on the proposal card.",
+        proposal: null,
+        toolStepsCount: 0,
+        refusalReason: "cancel",
+      };
+    }
+    if (mightBeHoursEdit(userPrompt, lastOwnerMessage)) {
+      const hoursCtx: TenantToolContext = {
+        ...ctx,
+        activeUserPrompt: userPrompt,
+        lastOwnerMessage,
+      };
+      const hoursToolStart = Date.now();
+      try {
+        const proposal = (await executeOrganizerTool(
+          "proposeStoreHours",
+          {},
+          hoursCtx
+        )) as ActionProposalResult;
+        toolMs += Date.now() - hoursToolStart;
+        logTurnTiming(1);
+        return {
+          text: `I have drafted a proposal for: ${proposal.title}.\n\nPlease review the details below and confirm or dismiss the change.`,
+          proposal,
+          toolStepsCount: 1,
+        };
+      } catch (err: unknown) {
+        toolMs += Date.now() - hoursToolStart;
+        const message = err instanceof Error ? err.message : "I couldn't process that opening-hours request.";
+        logTurnTiming(1);
+        return { text: message, proposal: null, toolStepsCount: 1, refusalReason: "hours_intent" };
+      }
+    }
   }
 
   // 5. Select tools and system prompt based on capabilities
@@ -374,12 +442,14 @@ export async function runOrganizerAssistantTurn(
   // 5b. Load live business settings, business profile, and contextual knowledge notes
   let systemPrompt = baseSystemPrompt;
   let liveSettings: LiveBusinessSettings | null = null;
+  const contextLoadStart = Date.now();
   try {
     const [settings, profile, allNotes] = await Promise.all([
       loadLiveBusinessSettings(ctx.tenantId),
       loadBusinessProfile(ctx.tenantId),
       loadKnowledgeNotes(ctx.tenantId),
     ]);
+    databaseMs += Date.now() - contextLoadStart;
     liveSettings = settings;
 
     const liveSettingsBlock = wrapLiveSettingsInSystemContainer(liveSettings);
@@ -400,16 +470,6 @@ export async function runOrganizerAssistantTurn(
     console.warn("[organizer-assistant] Could not load knowledge context:", err);
   }
 
-  // 6. Resolve tenant's AI provider
-  const provider = await getTenantAIProvider(ctx.tenantId);
-
-  // 7. Prepare message chain
-  const messages: AIMessage[] = [
-    { role: "system", content: systemPrompt },
-    ...history.slice(-10), // keep recent context
-    { role: "user", content: inputGuard.sanitizedText },
-  ];
-
   let toolStepsCount = 0;
   let activeProposal: ActionProposalResult | null = null;
   let finalText = "";
@@ -420,83 +480,121 @@ export async function runOrganizerAssistantTurn(
     activeUserPrompt: userPrompt,
   };
 
-  // 8. Multi-step reasoning loop (up to MAX_TOOL_STEPS iterations)
-  while (toolStepsCount < MAX_TOOL_STEPS) {
-    toolStepsCount++;
+  // Steps 6-8 (provider resolution, the tool-call loop, and the fallback summary
+  // generation) all make real calls to the tenant's AI provider, which can throw for many
+  // reasons outside this code's control (network failure, rate limit, malformed request
+  // after a tool-error round-trip). None of those calls were wrapped before, so any such
+  // throw propagated all the way to sendOrganizerMessageAction's catch — which logged
+  // nothing — surfacing only "Assistant turn failed." with no diagnostic trail at all.
+  try {
+    // 6. Resolve tenant's AI provider
+    const provider = await getTenantAIProvider(ctx.tenantId);
 
-    const callResult = await provider.toolCall(
-      messages,
-      availableTools,
-      {
-        temperature: 0.2,
+    // 7. Prepare message chain
+    const messages: AIMessage[] = [
+      { role: "system", content: systemPrompt },
+      ...history.slice(-10), // keep recent context
+      { role: "user", content: inputGuard.sanitizedText },
+    ];
+
+    // 8. Multi-step reasoning loop (up to MAX_TOOL_STEPS iterations)
+    while (toolStepsCount < MAX_TOOL_STEPS) {
+      toolStepsCount++;
+
+      const providerCallStart = Date.now();
+      const callResult = await provider.toolCall(
+        messages,
+        availableTools,
+        {
+          temperature: 0.2,
+          systemPrompt,
+        }
+      );
+      providerMs += Date.now() - providerCallStart;
+
+      // If no tool calls requested, we have the model's final response
+      if (!callResult.toolCalls || callResult.toolCalls.length === 0) {
+        finalText = callResult.text || "I have reviewed your request. How else may I assist you?";
+        break;
+      }
+
+      // Process tool calls
+      let hasProposalAction = false;
+      for (const toolCall of callResult.toolCalls) {
+        let args: Record<string, unknown> = {};
+        try {
+          args = JSON.parse(toolCall.function.arguments);
+        } catch {
+          args = {};
+        }
+
+        let toolOutput: unknown;
+        const toolCallStart = Date.now();
+        try {
+          toolOutput = await executeOrganizerTool(toolCall.function.name, args, callCtx);
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : "Tool execution failed";
+          toolOutput = { error: message };
+        }
+        toolMs += Date.now() - toolCallStart;
+
+        // Check if this tool returned an action proposal card
+        if (
+          toolOutput &&
+          typeof toolOutput === "object" &&
+          "proposalId" in (toolOutput as Record<string, unknown>)
+        ) {
+          activeProposal = toolOutput as ActionProposalResult;
+          hasProposalAction = true;
+        }
+
+        // Append assistant functionCall and tool response to history for next iteration
+        messages.push({
+          role: "assistant",
+          content: "",
+          tool_calls: [toolCall],
+        });
+
+        messages.push({
+          role: "tool",
+          tool_call_id: toolCall.id,
+          name: toolCall.function.name,
+          content: JSON.stringify(toolOutput),
+        });
+      }
+
+      // If an approval action was created, we break out to prompt the user to confirm
+      if (hasProposalAction && activeProposal) {
+        // Chat text renders as plain text (no markdown parsing), so no ** markup here.
+        finalText = `I have drafted a proposal for: ${activeProposal.title}.\n\nPlease review the details below and confirm or dismiss the change.`;
+        break;
+      }
+    }
+
+    // If we exited the loop after max tool calls without final text, generate a summary
+    if (!finalText) {
+      const summaryGenStart = Date.now();
+      const summaryGen = await provider.generateText(messages, {
+        temperature: 0.3,
         systemPrompt,
-      }
+      });
+      providerMs += Date.now() - summaryGenStart;
+      finalText = summaryGen.text;
+    }
+  } catch (err: unknown) {
+    // Real error (never the owner's message text) logged server-side only, tagged with the
+    // conversation id so it can be correlated with the thread that failed.
+    console.error(
+      `[organizer-assistant] turn failed for conversation ${ctx.conversationId ?? "unknown"}:`,
+      err instanceof Error ? err.message : String(err)
     );
-
-    // If no tool calls requested, we have the model's final response
-    if (!callResult.toolCalls || callResult.toolCalls.length === 0) {
-      finalText = callResult.text || "I have reviewed your request. How else may I assist you?";
-      break;
-    }
-
-    // Process tool calls
-    let hasProposalAction = false;
-    for (const toolCall of callResult.toolCalls) {
-      let args: Record<string, unknown> = {};
-      try {
-        args = JSON.parse(toolCall.function.arguments);
-      } catch {
-        args = {};
-      }
-
-      let toolOutput: unknown;
-      try {
-        toolOutput = await executeOrganizerTool(toolCall.function.name, args, callCtx);
-      } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : "Tool execution failed";
-        toolOutput = { error: message };
-      }
-
-      // Check if this tool returned an action proposal card
-      if (
-        toolOutput &&
-        typeof toolOutput === "object" &&
-        "proposalId" in (toolOutput as Record<string, unknown>)
-      ) {
-        activeProposal = toolOutput as ActionProposalResult;
-        hasProposalAction = true;
-      }
-
-      // Append assistant functionCall and tool response to history for next iteration
-      messages.push({
-        role: "assistant",
-        content: "",
-        tool_calls: [toolCall],
-      });
-
-      messages.push({
-        role: "tool",
-        tool_call_id: toolCall.id,
-        name: toolCall.function.name,
-        content: JSON.stringify(toolOutput),
-      });
-    }
-
-    // If an approval action was created, we break out to prompt the user to confirm
-    if (hasProposalAction && activeProposal) {
-      // Chat text renders as plain text (no markdown parsing), so no ** markup here.
-      finalText = `I have drafted a proposal for: ${activeProposal.title}.\n\nPlease review the details below and confirm or dismiss the change.`;
-      break;
-    }
-  }
-
-  // If we exited the loop after max tool calls without final text, generate a summary
-  if (!finalText) {
-    const summaryGen = await provider.generateText(messages, {
-      temperature: 0.3,
-      systemPrompt,
-    });
-    finalText = summaryGen.text;
+    logTurnTiming(toolStepsCount);
+    return {
+      text: "I ran into a problem reaching the assistant just now. Please try again in a moment.",
+      proposal: null,
+      toolStepsCount,
+      refusalReason: "provider_error",
+    };
   }
 
   // 6. Screen output and redact tool name leaks before returning
@@ -521,6 +619,7 @@ export async function runOrganizerAssistantTurn(
 
   cleanText = sanitizeToolNameLeaks(cleanText);
 
+  logTurnTiming(toolStepsCount);
   return {
     text: cleanText,
     proposal: activeProposal,

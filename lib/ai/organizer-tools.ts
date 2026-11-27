@@ -31,6 +31,7 @@ import {
   isQuestionOrNonInstruction,
   extractOwnerWordsForNote,
 } from "./organizer-knowledge-shared";
+import { parseHoursIntent } from "./organizer-hours-intent";
 
 export interface ActionProposalResult {
   proposalId: string;
@@ -352,43 +353,13 @@ function formatDayRangeForSummary(
   return "Not on file";
 }
 
-const dayHoursSchema = {
-  type: "object",
-  description: "Either { open, close } for an open day, or { closed: true } for a closed day.",
-  properties: {
-    open: { type: "string", description: "24-hour opening time, e.g. 09:00." },
-    close: { type: "string", description: "24-hour closing time, e.g. 17:00." },
-    closed: { type: "boolean", description: "True when the business is closed all day." },
-  },
-};
-
 export const proposeStoreHoursDefinition: AIToolDefinition = {
   name: "proposeStoreHours",
   description:
-    "Proposes an update to the business's weekly opening hours. Use ONLY when the organizer explicitly asks to set, change, update, or store opening hours (e.g. 'set our hours to 9-5 Monday to Friday', 'we now close at 6 on Saturdays'). NEVER for questions (e.g. 'what are our hours?'). Do not call this if the business has no website or hours record. Include only the days that change; omitted days keep their current hours. Send { closed: true } to close a day. The owner must confirm the preview before anything is written. If hours are currently not on file, say 'not on file', never 'closed'.",
+    "Proposes an update to the business's weekly opening hours, for a message that gives (or, as a short follow-up like 'yes, do it', confirms) a day and a time to change — e.g. 'close Sundays', 'open Mondays from 10am to 10pm'. Never for questions about current hours (e.g. 'what are our hours?'); answer those directly instead, saying 'not on file' rather than guessing or saying 'closed'. The day and time are read from the owner's own words, not from arguments passed here — pass {} and let the day/time be determined from the conversation. Do not call this if the business has no website or hours record. The owner must confirm the preview before anything is written.",
   parameters: {
     type: "object",
-    properties: {
-      hours: {
-        type: "object",
-        description:
-          "Days to change, keyed mon, tue, wed, thu, fri, sat, sun. Each day is { open: 'HH:MM', close: 'HH:MM' } or { closed: true }. Use 24-hour times.",
-        properties: {
-          mon: dayHoursSchema,
-          tue: dayHoursSchema,
-          wed: dayHoursSchema,
-          thu: dayHoursSchema,
-          fri: dayHoursSchema,
-          sat: dayHoursSchema,
-          sun: dayHoursSchema,
-        },
-      },
-      today_tag: {
-        type: "string",
-        description: "Optional short highlight shown on the website, e.g. 'Open late Fridays'.",
-      },
-    },
-    required: ["hours"],
+    properties: {},
   },
   scope: "tenant_scoped",
 };
@@ -959,16 +930,15 @@ export async function proposePriceChange(
     itemName = item.name;
     oldPrice = Number(item.price);
   } else {
-    const { data: item, error } = await admin
-      .from("products")
-      .select("id, name")
-      .eq("id", args.itemId)
-      .maybeSingle();
-
-    if (error || !item) {
-      throw new Error("Product not found.");
-    }
-    itemName = item.name;
+    // products has no price column at all — the charged price lives on Stripe (products.
+    // stripe_price_id) and Stripe prices are immutable once created; changing one means
+    // creating a new Stripe Price object and repointing stripe_price_id, which this
+    // assistant does not do. Refuse clearly instead of creating a proposal that would
+    // fail (or silently do nothing) at confirm time.
+    logToolInvocation(ctx, null, "proposePriceChange", args, "denied", "error", 0, "Product prices are Stripe-managed, not a plain column");
+    throw new Error(
+      "Store product prices are set through Stripe and can't be changed from here yet. Please update the price from the Products page."
+    );
   }
 
   const title = `Update Price: ${itemName}`;
@@ -1222,7 +1192,7 @@ export function validateProposedHours(
 
 export async function proposeStoreHours(
   ctx: TenantToolContext,
-  args: { hours: unknown; today_tag?: string }
+  args: Record<string, unknown>
 ): Promise<ActionProposalResult> {
   const tenantId = requireToolContext(ctx, "proposeStoreHours", args);
 
@@ -1240,46 +1210,6 @@ export async function proposeStoreHours(
     throw new Error(
       "Permission denied: changing opening hours requires manager, admin, or owner role."
     );
-  }
-
-  const ownerPrompt = (ctx.activeUserPrompt || "").trim();
-  if (!ownerPrompt || !isExplicitHoursInstruction(ownerPrompt)) {
-    logToolInvocation(
-      ctx,
-      null,
-      "proposeStoreHours",
-      args,
-      "denied",
-      "error",
-      0,
-      "Rejected: prompt is not an explicit instruction to change opening hours"
-    );
-    throw new Error(
-      "Cannot propose an opening-hours change: the organizer must explicitly ask to set, change, or update hours. Answer questions directly, and if hours are not on file, say 'not on file' — never 'closed'."
-    );
-  }
-
-  const rawHours: Record<string, unknown> = {};
-  if (args.hours && typeof args.hours === "object" && !Array.isArray(args.hours)) {
-    Object.assign(rawHours, args.hours as Record<string, unknown>);
-  }
-  const wantsTodayTag =
-    typeof args.today_tag === "string" && args.today_tag.trim().length > 0;
-
-  // Validate only day keys that were provided (plus optional today_tag handled separately)
-  const validation = validateProposedHours(rawHours);
-  if (!validation.valid) {
-    logToolInvocation(
-      ctx,
-      null,
-      "proposeStoreHours",
-      args,
-      "denied",
-      "error",
-      0,
-      validation.error
-    );
-    throw new Error(validation.error);
   }
 
   const admin = createSupabaseAdmin();
@@ -1318,31 +1248,35 @@ export async function proposeStoreHours(
     ((liveRow as { content?: unknown } | null)?.content ?? {}) as Record<string, unknown>
   );
   const previousHours = normalizeHours(liveDoc.hours) ?? null;
+  const openDays = HOURS_DAY_KEYS.filter((day) => {
+    const entry = (previousHours as Record<string, unknown> | null)?.[day] as
+      | { open?: string; close?: string; closed?: boolean }
+      | undefined;
+    return Boolean(entry && !entry.closed && entry.open && entry.close);
+  });
 
-  // Store only the days the owner asked to change (not a full merged snapshot).
-  const changedHours: ContentHours = {};
-  for (const day of HOURS_DAY_KEYS) {
-    if (day in validation.hours) {
-      (changedHours as Record<string, unknown>)[day] =
-        (validation.hours as Record<string, unknown>)[day];
-    }
+  // The model's own args are never trusted for WHICH day/time to change — only the owner's
+  // words (current message, plus the prior owner message for follow-ups like "yes, do it")
+  // are. If the parser cannot derive a complete instruction from those words, no proposal is
+  // created, regardless of what the model passed in args.
+  const intent = parseHoursIntent(ctx.activeUserPrompt || "", ctx.lastOwnerMessage, openDays);
+
+  if (intent.kind === "cancel") {
+    logToolInvocation(ctx, null, "proposeStoreHours", args, "denied", "error", 0, "Owner asked to cancel, not change, hours");
+    throw new Error("To cancel a pending change, use the Dismiss button on the proposal card.");
   }
-  let changedTodayTag: { from: string | null; to: string } | null = null;
-  if (wantsTodayTag) {
-    const toTag = (args.today_tag || "").trim();
-    const fromTag =
-      typeof previousHours?.today_tag === "string" && previousHours.today_tag.trim()
-        ? previousHours.today_tag.trim()
-        : null;
-    if (fromTag !== toTag) {
-      changedTodayTag = { from: fromTag, to: toTag };
-    }
+  if (intent.kind === "ask") {
+    logToolInvocation(ctx, null, "proposeStoreHours", args, "denied", "error", 0, "Instruction incomplete: " + intent.question);
+    throw new Error(intent.question);
+  }
+  if (intent.kind === "none") {
+    logToolInvocation(ctx, null, "proposeStoreHours", args, "denied", "error", 0, "No hours instruction found in the owner's words");
+    throw new Error(
+      "I didn't catch a specific opening-hours instruction in that message — tell me the day and time, e.g. \"close Sundays at 6pm\"."
+    );
   }
 
-  const hasDayChanges = Object.keys(changedHours).length > 0;
-  if (!hasDayChanges && !changedTodayTag) {
-    throw new Error("No changes requested: the proposed hours match the current hours.");
-  }
+  const changedHours = intent.changedHours as ContentHours;
 
   // Build preview of before/after for changed days, e.g. "Monday: 9:00 AM–11:00 PM → 9:00 AM–5:00 PM".
   const lines: string[] = [];
@@ -1357,11 +1291,6 @@ export async function proposeStoreHours(
       | undefined;
     lines.push(`${HOURS_DAY_FULL_NAMES[day]}: ${formatDayRangeForSummary(from)} → ${formatDayRangeForSummary(to)}`);
   }
-  if (changedTodayTag) {
-    lines.push(
-      `Today tag: ${changedTodayTag.from ?? "not set"} → ${changedTodayTag.to}`
-    );
-  }
   const summary = lines.join("; ");
 
   const title = "Update Opening Hours";
@@ -1369,7 +1298,6 @@ export async function proposeStoreHours(
   const parameters = {
     changedHours,
     previousHoursSnapshot: previousHours ?? null,
-    ...(changedTodayTag ? { changedTodayTag } : {}),
     summary,
   };
 

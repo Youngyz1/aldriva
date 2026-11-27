@@ -23,6 +23,9 @@ import { normalizeContent, normalizeHours, type ContentHours } from "@/lib/websi
 import { loadLiveBusinessSettings } from "@/lib/ai/organizer-knowledge";
 import { AIMessage } from "@/lib/ai/types";
 
+/** Owner chat messages above this length are rejected before storage or the model ever sees them. */
+const MAX_OWNER_MESSAGE_LENGTH = 2000;
+
 export interface SendMessageResult {
   ok: boolean;
   text?: string;
@@ -56,6 +59,12 @@ export async function sendOrganizerMessageAction(
   const trimmed = (userMessage || "").trim();
   if (!trimmed) {
     return { ok: false, error: "Message cannot be empty." };
+  }
+  if (trimmed.length > MAX_OWNER_MESSAGE_LENGTH) {
+    return {
+      ok: false,
+      error: `Message is too long (${trimmed.length} characters). Please keep it under ${MAX_OWNER_MESSAGE_LENGTH} characters.`,
+    };
   }
 
   const admin = createSupabaseAdmin();
@@ -111,12 +120,29 @@ export async function sendOrganizerMessageAction(
     conversationId: currentConvId,
   };
 
-  // Run the assistant turn
+  // Run the assistant turn. runOrganizerAssistantTurn already catches its own provider
+  // errors and returns a graceful result, so this catch is a last-resort safety net for
+  // anything else unexpected — it must still log the real cause (never the message text,
+  // just the conversation id) and must never leave the just-stored inbound message as an
+  // orphan with no reply: store a system failure note so the thread shows what happened.
   let turnResult: AssistantTurnResult;
   try {
     turnResult = await runOrganizerAssistantTurn(trimmed, history, ctx);
-  } catch {
-    return { ok: false, error: "Assistant turn failed." };
+  } catch (err: unknown) {
+    console.error(
+      `[organizer-ai] sendOrganizerMessageAction: turn threw for conversation ${currentConvId}:`,
+      err instanceof Error ? err.message : String(err)
+    );
+    const failureText = "Something went wrong while processing that. Please try again.";
+    await admin.from("messages").insert({
+      conversation_id: currentConvId,
+      tenant_id: organizerId,
+      direction: "outbound",
+      sender_type: "ai",
+      content: failureText,
+      metadata: { has_proposal: false, proposal_id: null, tool_steps: 0, turn_failed: true },
+    });
+    return { ok: false, error: failureText, conversationId: currentConvId };
   }
 
   // Store assistant response
@@ -321,39 +347,15 @@ export async function confirmActionProposalAction(
           throw new Error(`Failed to update menu item price: ${priceError.message}`);
         }
       } else {
-        // Products are tenant-scoped via businesses.organizer_id (see lib/ai/tools/tenant/tenant-products.ts).
-        const { data: product, error: prodFetchErr } = await admin
-          .from("products")
-          .select("id, business_id")
-          .eq("id", params.itemId)
-          .maybeSingle();
-        if (prodFetchErr || !product) {
-          throw new Error("Product not found.");
-        }
-        const bizId = (product as { business_id?: string | null }).business_id;
-        if (!bizId) {
-          throw new Error("Product is not linked to a business and cannot be updated here.");
-        }
-        const { data: biz, error: bizErr } = await admin
-          .from("businesses")
-          .select("id")
-          .eq("id", bizId)
-          .eq("organizer_id", organizerId)
-          .maybeSingle();
-        if (bizErr || !biz) {
-          throw new Error("Product not found for this organization.");
-        }
-        const { error: priceError } = await admin
-          .from("products")
-          .update({
-            price: params.newPrice,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", params.itemId);
-
-        if (priceError) {
-          throw new Error(`Failed to update product price: ${priceError.message}`);
-        }
+        // products has no price column — the charged price lives on Stripe
+        // (products.stripe_price_id), which proposePriceChange now refuses to propose
+        // changing (see lib/ai/organizer-tools.ts). This branch only exists defensively
+        // for a stale pending proposal created before that refusal existed; it must never
+        // attempt the old write, which would always fail against the real schema.
+        throw new SafeConfirmError(
+          "unsupported_product_price",
+          "Store product prices are set through Stripe and can't be changed from here. Please update the price from the Products page."
+        );
       }
       executionResult = { itemId: params.itemId, newPrice: params.newPrice };
     } else if (proposal.action_type === "store_hours_update") {
@@ -600,12 +602,25 @@ export async function getPendingProposalsAction(organizerId: string) {
   if (!role || !ENTITY_ROLES_ALL.includes(role)) return [];
 
   const admin = createSupabaseAdmin();
+  const now = new Date().toISOString();
+
+  // Stale pending rows (expires_at already passed, but confirm was never clicked so the
+  // 15-minute expiry transition in confirmActionProposalAction never ran) are marked
+  // 'expired' here instead of just being filtered out of the list below — otherwise they
+  // stay 'pending' in the database forever even though the UI never shows them again.
+  await admin
+    .from("organizer_ai_proposals")
+    .update({ status: "expired" })
+    .eq("tenant_id", organizerId)
+    .eq("status", "pending")
+    .lt("expires_at", now);
+
   const { data } = await admin
     .from("organizer_ai_proposals")
     .select("id, action_type, title, description, parameters, status, expires_at, created_at")
     .eq("tenant_id", organizerId)
     .eq("status", "pending")
-    .gt("expires_at", new Date().toISOString())
+    .gt("expires_at", now)
     .order("created_at", { ascending: false });
 
   return data || [];

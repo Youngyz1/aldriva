@@ -35,6 +35,8 @@ export interface TenantToolContext {
   conversationId?: string | null;
   capabilities?: TenantBusinessCapabilities | null;
   activeUserPrompt?: string | null;
+  /** Owner's previous turn, for deterministic follow-up resolution (e.g. "yes, do it"). */
+  lastOwnerMessage?: string | null;
 }
 
 export type InvocationDecision = 'allowed' | 'denied' | 'failed_closed';
