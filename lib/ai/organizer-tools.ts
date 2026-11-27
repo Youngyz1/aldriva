@@ -590,11 +590,14 @@ export async function getBusinessSummary(
   const tenantId = requireToolContext(ctx, "getBusinessSummary", _args);
   const admin = createSupabaseAdmin();
 
-  const [orgRes, menuRes, ordersRes, productsRes] = await Promise.all([
+  const [orgRes, menuRes, ordersRes, catalogCountsRes] = await Promise.all([
     admin.from("organizers").select("id, name, slug, status").eq("id", tenantId).maybeSingle(),
     admin.from("menu_items").select("id, is_active, is_sold_out", { count: "exact" }).eq("organizer_id", tenantId),
     admin.from("orders").select("id, total_amount, currency, status", { count: "exact" }).eq("organizer_id", tenantId).limit(50),
-    admin.from("products").select("id", { count: "exact" }).eq("business_id", tenantId),
+    // products.business_id is a nullable FK to businesses(id), never equal to organizer_id —
+    // a direct .eq("business_id", tenantId) filter here always returns zero/wrong rows.
+    // overview_catalog_counts joins products -> businesses -> organizer_id server-side instead.
+    admin.rpc("overview_catalog_counts", { p_organizer_id: tenantId }),
   ]);
 
   const menuItems = menuRes.data || [];
@@ -605,6 +608,8 @@ export async function getBusinessSummary(
   const openOrdersCount = orders.filter((o) => ["pending", "accepted", "preparing"].includes(o.status)).length;
   const completedOrdersCount = orders.filter((o) => o.status === "completed").length;
 
+  const catalogCounts = (catalogCountsRes.data ?? {}) as { products_active?: number };
+
   const summary = {
     businessName: orgRes.data?.name ?? "Business",
     slug: orgRes.data?.slug ?? "",
@@ -612,7 +617,7 @@ export async function getBusinessSummary(
     totalMenuItems: menuRes.count ?? menuItems.length,
     activeMenuItems,
     soldOutMenuItems,
-    totalProducts: productsRes.count ?? 0,
+    totalProducts: catalogCounts.products_active ?? 0,
     recentOrdersCount: ordersRes.count ?? orders.length,
     openOrdersCount,
     completedOrdersCount,
