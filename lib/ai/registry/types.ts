@@ -44,7 +44,13 @@ export interface EntityDefinition {
   capability?: string;
 }
 
-export interface ActionDefinition<TParams extends Record<string, unknown> = Record<string, unknown>> {
+// TParams is constrained to `object` (not `Record<string, unknown>`) so that fixed-shape
+// interfaces like `{ title: string; body: string }` — which have no index signature —
+// satisfy it directly. The function-typed members below use method shorthand syntax
+// (not arrow-function properties) deliberately: TypeScript checks method parameters
+// bivariantly, which is what lets ActionDefinition<SpecificParams> be stored in a
+// heterogeneous ActionDefinition<Record<string, unknown>>[] array without a variance error.
+export interface ActionDefinition<TParams extends object = Record<string, unknown>> {
   type: string;
   table: string;
   scope: ScopeDefinition;
@@ -53,21 +59,21 @@ export interface ActionDefinition<TParams extends Record<string, unknown> = Reco
   /** Field allowlist — the executor payload is built from these keys only, never a raw spread. */
   fields: { [K in keyof TParams]: FieldDefinition<TParams[K]> };
   /** Builds a human-readable before/after preview shown on the proposal card. */
-  buildPreview?: (params: TParams, ctx: TenantToolContext) => Promise<string> | string;
+  buildPreview?(params: TParams, ctx: TenantToolContext): Promise<string> | string;
   /** Re-checked at confirm time against live data; throws (SafeConfirmError) on mismatch. */
-  checkStale?: (params: TParams, ctx: TenantToolContext) => Promise<void> | void;
+  checkStale?(params: TParams, ctx: TenantToolContext): Promise<void> | void;
   /** Custom executor. Defaults to a plain column-write UPDATE scoped by `scope`. */
-  execute?: (params: TParams, ctx: TenantToolContext) => Promise<Record<string, unknown>>;
+  execute?(params: TParams, ctx: TenantToolContext): Promise<Record<string, unknown>>;
   executionMode?: "admin" | "user_session";
 }
 
 /** Sibling of ActionDefinition for actions that execute immediately with no stored proposal. */
-export interface FreeActionDefinition<TParams extends Record<string, unknown> = Record<string, unknown>> {
+export interface FreeActionDefinition<TParams extends object = Record<string, unknown>> {
   type: string;
   table: string;
   scope: ScopeDefinition;
   capability?: string;
   minimumRole: readonly string[];
   fields: { [K in keyof TParams]: FieldDefinition<TParams[K]> };
-  execute: (params: TParams, ctx: TenantToolContext) => Promise<Record<string, unknown>>;
+  execute(params: TParams, ctx: TenantToolContext): Promise<Record<string, unknown>>;
 }

@@ -34,6 +34,7 @@ import {
 import { parseHoursIntent } from "./organizer-hours-intent";
 import { resolveScope } from "./registry/scope-resolver";
 import { MENU_ITEMS_SEARCH_ENTITY } from "./registry/entities/menu-items";
+import { SAVE_KNOWLEDGE_NOTE_ACTION } from "./registry/actions/save-knowledge-note";
 
 export interface ActionProposalResult {
   proposalId: string;
@@ -1020,7 +1021,10 @@ export async function proposeKnowledgeNote(
 ): Promise<ActionProposalResult> {
   const tenantId = requireToolContext(ctx, "proposeKnowledgeNote", args);
 
-  if (!ENTITY_ROLES_MANAGE.includes(ctx.role)) {
+  // Ported onto the registry (lib/ai/registry): the minimum role now comes from
+  // SAVE_KNOWLEDGE_NOTE_ACTION.minimumRole, which is ENTITY_ROLES_MANAGE — same value,
+  // same behavior. The confirm-side dispatch is not yet rewired (see that file's header).
+  if (!SAVE_KNOWLEDGE_NOTE_ACTION.minimumRole.includes(ctx.role)) {
     logToolInvocation(ctx, null, "proposeKnowledgeNote", args, "denied", "error", 0, "Insufficient role for proposing knowledge note");
     throw new Error("Permission denied: proposing knowledge notes requires manager, admin, or owner role.");
   }
