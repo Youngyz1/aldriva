@@ -8,11 +8,13 @@
  */
 
 import type { ActionDefinition, EntityDefinition } from "./types";
+import { MENU_ITEMS_SEARCH_ENTITY } from "./entities/menu-items";
 
-export const ENTITY_REGISTRY: readonly EntityDefinition[] = [];
+export const ENTITY_REGISTRY: readonly EntityDefinition[] = [MENU_ITEMS_SEARCH_ENTITY];
 export const ACTION_REGISTRY: readonly ActionDefinition[] = [];
 
 export * from "./types";
 export * from "./scope-resolver";
 export * from "./column-policy";
 export * from "./rpc-allowlist";
+export * from "./entities/menu-items";

@@ -9,6 +9,7 @@
   "lib/ai/__tests__/organizer-ai-round1.test.cjs",
   "lib/ai/registry/__tests__/rpc-allowlist.test.cjs",
   "lib/ai/registry/__tests__/column-policy.test.cjs",
+  "lib/ai/registry/__tests__/menu-items-entity.test.cjs",
   "lib/ai/__tests__/organizer-hours-intent.test.cjs",
   "lib/__tests__/promo-codes-actions.test.cjs",
   "lib/articles/__tests__/articles-publishing.test.cjs",

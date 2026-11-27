@@ -39,8 +39,11 @@ export const DENYLIST_PATTERNS: readonly RegExp[] = [
  * in the comment beside it — this list is meant to stay short.
  */
 export const REVIEWED_COLUMN_EXCEPTIONS: ReadonlySet<string> = new Set([
-  // (none yet — populate per-entry as registry ports land, with a one-line
-  // justification comment above each addition.)
+  // menu_items.price: a public catalog listing price the organizer already displays on
+  // their own menu (searchMenu tool, ported to the registry) — not a payment/order amount,
+  // and not writable by any registry action (price_change stays a separate, non-registry
+  // approval action for now). Reviewed 2026-11-27.
+  "menu_items.price",
 ]);
 
 export function isColumnDenylisted(table: string, column: string): boolean {

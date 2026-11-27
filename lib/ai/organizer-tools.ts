@@ -32,6 +32,8 @@ import {
   extractOwnerWordsForNote,
 } from "./organizer-knowledge-shared";
 import { parseHoursIntent } from "./organizer-hours-intent";
+import { resolveScope } from "./registry/scope-resolver";
+import { MENU_ITEMS_SEARCH_ENTITY } from "./registry/entities/menu-items";
 
 export interface ActionProposalResult {
   proposalId: string;
@@ -682,10 +684,13 @@ export async function searchMenu(
   const tenantId = requireToolContext(ctx, "searchMenu", args);
   const admin = createSupabaseAdmin();
 
+  // Ported onto the registry (lib/ai/registry): the scope column and the exposed column
+  // list both come from MENU_ITEMS_SEARCH_ENTITY now, instead of being hardcoded here.
+  const { column: scopeColumn, value: scopeValue } = await resolveScope(MENU_ITEMS_SEARCH_ENTITY.scope, tenantId);
   let queryBuilder = admin
-    .from("menu_items")
-    .select("id, name, description, price, is_active, is_sold_out, dietary_tags")
-    .eq("organizer_id", tenantId);
+    .from(MENU_ITEMS_SEARCH_ENTITY.table)
+    .select(MENU_ITEMS_SEARCH_ENTITY.safeColumns.join(", "))
+    .eq(scopeColumn, scopeValue);
 
   if (args.query && typeof args.query === "string" && args.query.trim()) {
     queryBuilder = queryBuilder.ilike("name", `%${args.query.trim()}%`);
@@ -698,7 +703,21 @@ export async function searchMenu(
     throw new Error(`Failed to query menu: ${error.message}`);
   }
 
-  const items = (data || []).map((item) => ({
+  // MENU_ITEMS_SEARCH_ENTITY.safeColumns.join(", ") is a dynamic (non-literal) string,
+  // which collapses supabase-js's inferred row type to GenericStringError — cast
+  // explicitly to the shape those exact columns produce, rather than widen the select.
+  interface MenuItemRow {
+    id: string;
+    name: string;
+    description: string | null;
+    price: number | null;
+    is_active: boolean;
+    is_sold_out: boolean;
+    dietary_tags: string[] | null;
+  }
+  const rows = (data || []) as unknown as MenuItemRow[];
+
+  const items = rows.map((item) => ({
     id: item.id,
     name: item.name,
     description: item.description,
