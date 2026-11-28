@@ -35,6 +35,7 @@ import { resolveScope } from "./registry/scope-resolver";
 import { MENU_ITEMS_SEARCH_ENTITY } from "./registry/entities/menu-items";
 import { SAVE_KNOWLEDGE_NOTE_ACTION } from "./registry/actions/save-knowledge-note";
 import { SET_MENU_ITEM_SOLD_OUT_ACTION } from "./registry/actions/set-menu-item-sold-out";
+import { PRICE_CHANGE_ACTION } from "./registry/actions/price-change";
 import { isEntityAvailable } from "./registry/capability-gate";
 
 export interface ActionProposalResult {
@@ -912,15 +913,16 @@ export async function proposePriceChange(
 ): Promise<ActionProposalResult> {
   const tenantId = requireToolContext(ctx, "proposePriceChange", args);
 
-  if (!ENTITY_ROLES_MANAGE.includes(ctx.role)) {
+  // Ported onto the registry: minimumRole comes from PRICE_CHANGE_ACTION, which is
+  // ENTITY_ROLES_MANAGE — same value, same behavior.
+  if (!PRICE_CHANGE_ACTION.minimumRole.includes(ctx.role)) {
     logToolInvocation(ctx, null, "proposePriceChange", args, "denied", "error", 0, "Insufficient role for proposing price change");
     throw new Error("Permission denied: proposing price changes requires manager, admin, or owner role.");
   }
 
-  const price = Number(args.newPrice);
-  if (!Number.isFinite(price) || price < 0 || price > 999999.99) {
-    throw new Error("Proposed price must be between 0 and 999,999.99.");
-  }
+  // Single source of truth for the price rule (0-999,999.99), shared with confirm-time
+  // resolveFields via PRICE_CHANGE_ACTION.fields.newPrice.
+  const price = await PRICE_CHANGE_ACTION.fields.newPrice.validate(args.newPrice, ctx);
 
   const admin = createSupabaseAdmin();
   let itemName = "Item";

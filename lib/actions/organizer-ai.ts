@@ -377,38 +377,6 @@ export async function confirmActionProposalAction(
         throw new Error(`Failed to create promo code: ${promoError.message}`);
       }
       executionResult = { promoId: promo.id, code: promo.code };
-    } else if (proposal.action_type === "price_change") {
-      const params = proposal.parameters as {
-        itemType: "menu_item" | "product";
-        itemId: string;
-        newPrice: number;
-      };
-
-      if (params.itemType === "menu_item") {
-        const { error: priceError } = await admin
-          .from("menu_items")
-          .update({
-            price: params.newPrice,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", params.itemId)
-          .eq("organizer_id", organizerId);
-
-        if (priceError) {
-          throw new Error(`Failed to update menu item price: ${priceError.message}`);
-        }
-      } else {
-        // products has no price column — the charged price lives on Stripe
-        // (products.stripe_price_id), which proposePriceChange now refuses to propose
-        // changing (see lib/ai/organizer-tools.ts). This branch only exists defensively
-        // for a stale pending proposal created before that refusal existed; it must never
-        // attempt the old write, which would always fail against the real schema.
-        throw new SafeConfirmError(
-          "unsupported_product_price",
-          "Store product prices are set through Stripe and can't be changed from here. Please update the price from the Products page."
-        );
-      }
-      executionResult = { itemId: params.itemId, newPrice: params.newPrice };
     } else if (proposal.action_type === "store_hours_update") {
       const params = proposal.parameters as {
         changedHours?: Record<string, unknown>;

@@ -17,6 +17,7 @@ import "server-only";
 import type { createSupabaseAdmin } from "@/lib/supabase-admin";
 import type { TenantToolContext } from "@/lib/ai/tools/tenant/tool-context";
 import { executeSaveKnowledgeNote } from "./actions/save-knowledge-note-executor";
+import { executePriceChange } from "./actions/price-change-executor";
 
 export type RegistryExecutor = (
   admin: ReturnType<typeof createSupabaseAdmin>,
@@ -26,6 +27,7 @@ export type RegistryExecutor = (
 
 const EXECUTORS: Readonly<Record<string, RegistryExecutor>> = {
   save_knowledge_note: executeSaveKnowledgeNote as unknown as RegistryExecutor,
+  price_change: executePriceChange as unknown as RegistryExecutor,
 };
 
 export function getRegistryExecutor(type: string): RegistryExecutor | undefined {

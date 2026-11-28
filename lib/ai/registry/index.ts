@@ -1,15 +1,16 @@
 /**
  * lib/ai/registry/index.ts
  *
- * Aggregates every ported EntityDefinition/ActionDefinition. Empty until a
- * commit actually ports a tool/action onto the registry — nothing reads
- * from these arrays today (see organizer-tools.ts), so adding an entry here
- * has no effect on the live tool dispatch until that entry is also wired in.
+ * Aggregates every ported EntityDefinition/ActionDefinition. ACTION_REGISTRY is read
+ * live by confirmActionProposalAction (lib/actions/organizer-ai.ts) for every confirm
+ * call; an entry here is dispatched to its executor only once also registered in
+ * lib/ai/registry/executors.ts.
  */
 
 import type { ActionDefinition, EntityDefinition } from "./types";
 import { MENU_ITEMS_SEARCH_ENTITY } from "./entities/menu-items";
 import { SAVE_KNOWLEDGE_NOTE_ACTION } from "./actions/save-knowledge-note";
+import { PRICE_CHANGE_ACTION } from "./actions/price-change";
 
 export const ENTITY_REGISTRY: readonly EntityDefinition[] = [MENU_ITEMS_SEARCH_ENTITY];
 
@@ -26,7 +27,10 @@ function eraseActionParams<T extends object>(definition: ActionDefinition<T>): A
   return definition as unknown as ActionDefinition;
 }
 
-export const ACTION_REGISTRY: readonly ActionDefinition[] = [eraseActionParams(SAVE_KNOWLEDGE_NOTE_ACTION)];
+export const ACTION_REGISTRY: readonly ActionDefinition[] = [
+  eraseActionParams(SAVE_KNOWLEDGE_NOTE_ACTION),
+  eraseActionParams(PRICE_CHANGE_ACTION),
+];
 
 export * from "./types";
 export * from "./scope-resolver";
@@ -36,3 +40,4 @@ export * from "./resolve-fields";
 export * from "./capability-gate";
 export * from "./entities/menu-items";
 export * from "./actions/save-knowledge-note";
+export * from "./actions/price-change";

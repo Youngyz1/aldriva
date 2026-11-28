@@ -40,9 +40,9 @@ export const DENYLIST_PATTERNS: readonly RegExp[] = [
  */
 export const REVIEWED_COLUMN_EXCEPTIONS: ReadonlySet<string> = new Set([
   // menu_items.price: a public catalog listing price the organizer already displays on
-  // their own menu (searchMenu tool, ported to the registry) — not a payment/order amount,
-  // and not writable by any registry action (price_change stays a separate, non-registry
-  // approval action for now). Reviewed 2026-11-27.
+  // their own menu (searchMenu tool, ported to the registry) — not a payment/order amount.
+  // This is a READ exception only (see REVIEWED_WRITE_EXCEPTIONS below for the separate,
+  // action-specific write review). Reviewed 2026-11-27.
   "menu_items.price",
 ]);
 
@@ -57,4 +57,38 @@ export function isColumnDenylisted(table: string, column: string): boolean {
  */
 export function findDenylistedColumns(table: string, columns: readonly string[]): string[] {
   return columns.filter((column) => isColumnDenylisted(table, column));
+}
+
+/**
+ * Columns a SPECIFIC action type is reviewed and approved to WRITE despite matching a
+ * denylist pattern, keyed by "table.column" -> the one action type allowed to write it.
+ * Deliberately separate from REVIEWED_COLUMN_EXCEPTIONS: being safe to read back (e.g.
+ * a public catalog price) does not make a column safe for any action to write — each
+ * write exception names exactly one action type, reviewed individually, and this list
+ * is never consulted for read-exposure checks (findDenylistedColumns above is
+ * unaffected by it).
+ */
+export const REVIEWED_WRITE_EXCEPTIONS: ReadonlyMap<string, string> = new Map([
+  // menu_items.price: the organizer's own catalog price, changed only through
+  // price_change's reviewed executor (scoped by organizer_id, writes price +
+  // updated_at only, never products.price — products has no price column). Reviewed
+  // 2026-11-28.
+  ["menu_items.price", "price_change"],
+]);
+
+/**
+ * Checks an action's writableColumns against the denylist, but a denylisted column is
+ * only cleared when REVIEWED_WRITE_EXCEPTIONS names this EXACT actionType as its
+ * approved writer — unlike findDenylistedColumns, the general READ exception
+ * (REVIEWED_COLUMN_EXCEPTIONS) is never consulted here.
+ */
+export function findDenylistedWritableColumns(
+  table: string,
+  columns: readonly string[],
+  actionType: string
+): string[] {
+  return columns.filter((column) => {
+    if (!DENYLIST_PATTERNS.some((pattern) => pattern.test(column))) return false;
+    return REVIEWED_WRITE_EXCEPTIONS.get(`${table}.${column}`) !== actionType;
+  });
 }
