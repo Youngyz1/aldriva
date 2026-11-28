@@ -22,6 +22,11 @@ import { saveOperationalHoursWithClient } from "@/lib/operational-settings";
 import { normalizeContent, normalizeHours, type ContentHours } from "@/lib/website-content";
 import { loadLiveBusinessSettings } from "@/lib/ai/organizer-knowledge";
 import { AIMessage } from "@/lib/ai/types";
+import { ACTION_REGISTRY } from "@/lib/ai/registry";
+import { resolveFields, FieldValidationError } from "@/lib/ai/registry/resolve-fields";
+import { SafeConfirmError } from "@/lib/ai/registry/safe-confirm-error";
+import { executeSaveKnowledgeNote } from "@/lib/ai/registry/actions/save-knowledge-note-executor";
+import type { SaveKnowledgeNoteParams } from "@/lib/ai/registry/actions/save-knowledge-note";
 
 /** Owner chat messages above this length are rejected before storage or the model ever sees them. */
 const MAX_OWNER_MESSAGE_LENGTH = 2000;
@@ -167,21 +172,6 @@ export async function sendOrganizerMessageAction(
   };
 }
 
-/**
- * Marks an error's message as pre-written, fixed, caller-safe text (never
- * interpolated raw DB/driver error text). Only these may be returned verbatim
- * by confirmActionProposalAction; every other thrown error is replaced with a
- * generic "Execution failed." before it reaches the caller.
- */
-class SafeConfirmError extends Error {
-  code: string;
-  constructor(code: string, message: string) {
-    super(message);
-    this.name = "SafeConfirmError";
-    this.code = code;
-  }
-}
-
 export async function confirmActionProposalAction(
   organizerId: string,
   proposalId: string
@@ -282,7 +272,62 @@ export async function confirmActionProposalAction(
   let executionResult: Record<string, unknown> = {};
 
   try {
-    if (proposal.action_type === "promo_code_create") {
+    // Built once here and reused for the final logToolInvocation below (same shape as
+    // every other TenantToolContext in this function) — never rebuilt a second time.
+    const ctx: TenantToolContext = {
+      tenantId: organizerId,
+      userId: user.id,
+      role,
+      conversationId: proposal.conversation_id,
+    };
+
+    const registryDef = ACTION_REGISTRY.find((d) => d.type === proposal.action_type);
+
+    if (registryDef) {
+      // Defense-in-depth re-check: the early role check above already gates confirm
+      // generally (ENTITY_ROLES_MANAGE), but a registry entry can declare a narrower
+      // minimumRole, and this is the one place in the function that would catch it before
+      // any side effect runs. Thrown inside this try so the row ends in 'failed' with a
+      // sanitized code, never stuck in 'executing'.
+      if (!registryDef.minimumRole.includes(role)) {
+        throw new SafeConfirmError(
+          "role_denied",
+          "Permission denied: confirming this action requires manager, admin, or owner role."
+        );
+      }
+
+      // Re-validate every stored field through the same rules propose-time used — a stored
+      // value that no longer validates (rule changed, or the row was tampered with) must
+      // never reach an executor. Never leak the field name or validator message to the
+      // owner: that's server-side diagnostic detail, not something safe to show them.
+      let params: Record<string, unknown>;
+      try {
+        params = await resolveFields(registryDef, proposal.parameters, ctx);
+      } catch (err: unknown) {
+        if (err instanceof FieldValidationError) {
+          console.error(
+            `[organizer-ai] confirmActionProposalAction: stored parameter failed re-validation (field "${err.field}"):`,
+            err.message
+          );
+        } else {
+          console.error(
+            "[organizer-ai] confirmActionProposalAction: resolveFields threw unexpectedly:",
+            err instanceof Error ? err.message : String(err)
+          );
+        }
+        throw new SafeConfirmError(
+          "invalid_parameters",
+          "This proposal is no longer valid. Please ask me again and I'll prepare a fresh proposal."
+        );
+      }
+
+      if (registryDef.type === "save_knowledge_note") {
+        executionResult = await executeSaveKnowledgeNote(admin, ctx, params as unknown as SaveKnowledgeNoteParams);
+      } else {
+        // Any other registry entry is scaffolding only — it must never silently no-op.
+        throw new Error(`Registry action type has no wired executor: ${registryDef.type}`);
+      }
+    } else if (proposal.action_type === "promo_code_create") {
       const params = proposal.parameters as {
         code: string;
         discountType: "percentage" | "fixed_amount";
@@ -461,42 +506,6 @@ export async function confirmActionProposalAction(
         hoursSource: result.data.hoursSource,
         hasDraftHours: result.data.hasDraftHours,
       };
-    } else if (proposal.action_type === "save_knowledge_note") {
-      const params = proposal.parameters as {
-        title: string;
-        body: string;
-      };
-
-      // Check 100 notes limit per tenant
-      const { count, error: countErr } = await admin
-        .from("organizer_ai_knowledge_notes")
-        .select("id", { count: "exact", head: true })
-        .eq("tenant_id", organizerId);
-
-      if (countErr) {
-        throw new Error("Failed to verify note count.");
-      }
-      if ((count || 0) >= 100) {
-        throw new SafeConfirmError("note_limit", "Maximum limit of 100 knowledge notes reached for this business.");
-      }
-
-      const { data: note, error: insertErr } = await admin
-        .from("organizer_ai_knowledge_notes")
-        .insert({
-          tenant_id: organizerId,
-          title: params.title.trim(),
-          body: params.body.trim(),
-          created_by: user.id,
-          updated_by: user.id,
-        })
-        .select("id, title")
-        .single();
-
-      if (insertErr || !note) {
-        throw new Error(`Failed to save knowledge note: ${insertErr?.message || "Unknown error"}`);
-      }
-
-      executionResult = { noteId: note.id, title: note.title };
     } else {
       throw new Error(`Unsupported action type: ${proposal.action_type}`);
     }
@@ -513,12 +522,6 @@ export async function confirmActionProposalAction(
       .eq("id", proposalId)
       .eq("status", "executing");
 
-    const ctx: TenantToolContext = {
-      tenantId: organizerId,
-      userId: user.id,
-      role,
-      conversationId: proposal.conversation_id,
-    };
     logToolInvocation(
       ctx,
       null,
