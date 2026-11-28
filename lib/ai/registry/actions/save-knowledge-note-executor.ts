@@ -34,7 +34,10 @@ export async function executeSaveKnowledgeNote(
     throw new Error("Failed to verify note count.");
   }
   if ((count || 0) >= MAX_NOTES_PER_TENANT) {
-    throw new SafeConfirmError("note_limit", "Maximum limit of 100 knowledge notes reached for this business.");
+    throw new SafeConfirmError(
+      "note_limit",
+      `Maximum limit of ${MAX_NOTES_PER_TENANT} knowledge notes reached for this business.`
+    );
   }
 
   const { data: note, error: insertErr } = await admin

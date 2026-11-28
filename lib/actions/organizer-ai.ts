@@ -212,6 +212,21 @@ export async function confirmActionProposalAction(
     return { ok: false, error: "This proposal was created by a different user." };
   }
 
+  // Registry role re-check, before any state transition: the early role check above
+  // already gates confirm generally (ENTITY_ROLES_MANAGE), but a registry entry can
+  // declare a narrower minimumRole. Looked up and checked here -- before the
+  // terminal-state check, expiry check, and atomic claim -- so a denial never claims
+  // the row: it stays 'pending' (not 'failed'), and the owner can simply retry with a
+  // sufficient role instead of needing a fresh proposal. registryDef is reused below
+  // (after the claim) rather than looked up a second time.
+  const registryDef = ACTION_REGISTRY.find((d) => d.type === proposal.action_type);
+  if (registryDef && !registryDef.minimumRole.includes(role)) {
+    return {
+      ok: false,
+      error: "Permission denied: confirming this action requires manager, admin, or owner role.",
+    };
+  }
+
   // 'executing' and 'failed' are terminal from the caller's point of view. A crash between
   // the atomic claim (pending -> executing, below) and the finalize update deliberately
   // leaves the row stuck in 'executing' forever — it is never auto-retried, because retrying
@@ -281,21 +296,7 @@ export async function confirmActionProposalAction(
       conversationId: proposal.conversation_id,
     };
 
-    const registryDef = ACTION_REGISTRY.find((d) => d.type === proposal.action_type);
-
     if (registryDef) {
-      // Defense-in-depth re-check: the early role check above already gates confirm
-      // generally (ENTITY_ROLES_MANAGE), but a registry entry can declare a narrower
-      // minimumRole, and this is the one place in the function that would catch it before
-      // any side effect runs. Thrown inside this try so the row ends in 'failed' with a
-      // sanitized code, never stuck in 'executing'.
-      if (!registryDef.minimumRole.includes(role)) {
-        throw new SafeConfirmError(
-          "role_denied",
-          "Permission denied: confirming this action requires manager, admin, or owner role."
-        );
-      }
-
       // Re-validate every stored field through the same rules propose-time used — a stored
       // value that no longer validates (rule changed, or the row was tampered with) must
       // never reach an executor. Never leak the field name or validator message to the
@@ -558,7 +559,7 @@ export async function confirmActionProposalAction(
     if (isSafe) {
       return { ok: false, error: err.message };
     }
-    return { ok: false, error: "Execution failed." };
+    return { ok: false, error: "That didn't go through. Please ask me again and I'll prepare a fresh proposal." };
   }
 }
 
