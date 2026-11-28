@@ -41,6 +41,7 @@
   "lib/dashboard/__tests__/canonical-seating-generator.test.cjs",
   "lib/dashboard/__tests__/manual-seating-builder.test.cjs",
   "lib/security/__tests__/p0-signup-guard-hardening.test.cjs",
+  "lib/security/__tests__/migration-276-function-grant-hardening.test.cjs",
   "lib/security/__tests__/p1-approval-trigger-gates.test.cjs",
   "lib/security/__tests__/p1-generic-error-responses.test.cjs",
   "lib/security/__tests__/p1-f07-rate-limit-authz.test.cjs",
