@@ -27,7 +27,6 @@ import { ENTITY_ROLES_CONTENT_WRITE, ENTITY_ROLES_MANAGE } from "@/lib/entity-au
 import { getCapabilitiesForBusinesses } from "@/lib/org-dashboard-modules";
 import { normalizeContent, normalizeHours, type ContentHours } from "@/lib/website-content";
 import {
-  validateKnowledgeNoteContent,
   isQuestionOrNonInstruction,
   extractOwnerWordsForNote,
 } from "./organizer-knowledge-shared";
@@ -1088,16 +1087,15 @@ export async function proposeKnowledgeNote(
   }
   const rawBody = ownerWords;
 
-  const validation = validateKnowledgeNoteContent(rawTitle, rawBody);
-  if (!validation.valid) {
-    throw new Error(validation.error || "Invalid knowledge note content.");
-  }
+  // Validated through the registry definition (single source of truth for note rules).
+  const validatedTitle = await SAVE_KNOWLEDGE_NOTE_ACTION.fields.title.validate(rawTitle, ctx);
+  const validatedBody = await SAVE_KNOWLEDGE_NOTE_ACTION.fields.body.validate(rawBody, ctx);
 
-  const title = `Save Knowledge Note: ${rawTitle}`;
-  const description = rawBody.length > 120 ? `${rawBody.slice(0, 117)}...` : rawBody;
+  const title = `Save Knowledge Note: ${validatedTitle}`;
+  const description = validatedBody.length > 120 ? `${validatedBody.slice(0, 117)}...` : validatedBody;
   const parameters = {
-    title: rawTitle,
-    body: rawBody,
+    title: validatedTitle,
+    body: validatedBody,
   };
 
   const admin = createSupabaseAdmin();

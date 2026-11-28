@@ -59,56 +59,50 @@ export const CARD_RE = /\b(?:\d[ -]*?){13,19}\b/;
 // Secrets / API keys / private keys pattern
 export const SECRET_RE = /\b(?:sk_live_[a-zA-Z0-9]+|sk_test_[a-zA-Z0-9]+|Bearer\s+[a-zA-Z0-9_\-\.]+|-----BEGIN (?:RSA |EC )?PRIVATE KEY-----|[a-f0-9]{32,64})\b/i;
 
+const NOTE_SECRET_ERROR = "Knowledge notes cannot contain API keys, private credentials, or secrets.";
+const NOTE_EMAIL_ERROR = "Knowledge notes cannot contain customer email addresses. Keep notes policy-focused.";
+const NOTE_PHONE_ERROR = "Knowledge notes cannot contain customer phone numbers. Keep notes policy-focused.";
+const NOTE_CARD_ERROR = "Knowledge notes cannot contain credit card numbers or financial account numbers.";
+
+/** Content rules applied to both title and body. Single source of truth. Throws Error(message). */
+function assertNoteTextIsSafe(text: string): void {
+  if (SECRET_RE.test(text)) throw new Error(NOTE_SECRET_ERROR);
+  if (EMAIL_RE.test(text)) throw new Error(NOTE_EMAIL_ERROR);
+  if (PHONE_RE.test(text)) throw new Error(NOTE_PHONE_ERROR);
+  if (CARD_RE.test(text)) throw new Error(NOTE_CARD_ERROR);
+}
+
+/** Single source of truth for the note title rules. Returns the trimmed title or throws Error(message). */
+export function validateNoteTitle(value: unknown): string {
+  const title = String(value ?? "").trim();
+  if (!title) throw new Error("Note title is required.");
+  if (title.length > NOTE_TITLE_MAX_LENGTH) {
+    throw new Error(`Note title cannot exceed ${NOTE_TITLE_MAX_LENGTH} characters.`);
+  }
+  assertNoteTextIsSafe(title);
+  return title;
+}
+
+/** Single source of truth for the note body rules. Returns the trimmed body or throws Error(message). */
+export function validateNoteBody(value: unknown): string {
+  const body = String(value ?? "").trim();
+  if (!body) throw new Error("Note content is required.");
+  if (body.length > NOTE_BODY_MAX_LENGTH) {
+    throw new Error(`Note content cannot exceed ${NOTE_BODY_MAX_LENGTH.toLocaleString()} characters.`);
+  }
+  assertNoteTextIsSafe(body);
+  return body;
+}
+
+/** Thin wrapper kept for existing callers. Rules live in validateNoteTitle / validateNoteBody. */
 export function validateKnowledgeNoteContent(title: string, body: string): NoteValidationResult {
-  const trimmedTitle = (title || "").trim();
-  const trimmedBody = (body || "").trim();
-
-  if (!trimmedTitle) {
-    return { valid: false, error: "Note title is required." };
+  try {
+    validateNoteTitle(title);
+    validateNoteBody(body);
+    return { valid: true };
+  } catch (err) {
+    return { valid: false, error: err instanceof Error ? err.message : "Invalid knowledge note content." };
   }
-  if (trimmedTitle.length > NOTE_TITLE_MAX_LENGTH) {
-    return { valid: false, error: `Note title cannot exceed ${NOTE_TITLE_MAX_LENGTH} characters.` };
-  }
-  if (!trimmedBody) {
-    return { valid: false, error: "Note content is required." };
-  }
-  if (trimmedBody.length > NOTE_BODY_MAX_LENGTH) {
-    return { valid: false, error: `Note content cannot exceed ${NOTE_BODY_MAX_LENGTH.toLocaleString()} characters.` };
-  }
-
-  // Check secrets
-  if (SECRET_RE.test(trimmedTitle) || SECRET_RE.test(trimmedBody)) {
-    return {
-      valid: false,
-      error: "Knowledge notes cannot contain API keys, private credentials, or secrets.",
-    };
-  }
-
-  // Check email
-  if (EMAIL_RE.test(trimmedTitle) || EMAIL_RE.test(trimmedBody)) {
-    return {
-      valid: false,
-      error: "Knowledge notes cannot contain customer email addresses. Keep notes policy-focused.",
-    };
-  }
-
-  // Check phone numbers
-  if (PHONE_RE.test(trimmedTitle) || PHONE_RE.test(trimmedBody)) {
-    return {
-      valid: false,
-      error: "Knowledge notes cannot contain customer phone numbers. Keep notes policy-focused.",
-    };
-  }
-
-  // Check card-like numbers
-  if (CARD_RE.test(trimmedTitle) || CARD_RE.test(trimmedBody)) {
-    return {
-      valid: false,
-      error: "Knowledge notes cannot contain credit card numbers or financial account numbers.",
-    };
-  }
-
-  return { valid: true };
 }
 
 // ── Live Business Settings (Onboarding & System Record Grounding) ─────────────
