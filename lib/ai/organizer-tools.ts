@@ -23,7 +23,7 @@ import {
   logToolInvocation,
   requireToolContext,
 } from "./tools/tenant/tool-context";
-import { ENTITY_ROLES_CONTENT_WRITE, ENTITY_ROLES_MANAGE } from "@/lib/entity-auth";
+import { ENTITY_ROLES_MANAGE } from "@/lib/entity-auth";
 import { getCapabilitiesForBusinesses } from "@/lib/org-dashboard-modules";
 import { normalizeContent, normalizeHours, type ContentHours } from "@/lib/website-content";
 import {
@@ -34,6 +34,7 @@ import { parseHoursIntent } from "./organizer-hours-intent";
 import { resolveScope } from "./registry/scope-resolver";
 import { MENU_ITEMS_SEARCH_ENTITY } from "./registry/entities/menu-items";
 import { SAVE_KNOWLEDGE_NOTE_ACTION } from "./registry/actions/save-knowledge-note";
+import { SET_MENU_ITEM_SOLD_OUT_ACTION } from "./registry/actions/set-menu-item-sold-out";
 import { isEntityAvailable } from "./registry/capability-gate";
 
 export interface ActionProposalResult {
@@ -523,7 +524,7 @@ export function getToolsForCapabilities(
     tools.push(searchMenuDefinition);
   }
 
-  if (caps.hasMenu) {
+  if (isEntityAvailable(SET_MENU_ITEM_SOLD_OUT_ACTION, caps)) {
     tools.push(setMenuItemSoldOutDefinition);
   }
 
@@ -791,49 +792,30 @@ export async function setMenuItemSoldOut(
   ctx: TenantToolContext,
   args: { menuItemId: string; isSoldOut: boolean }
 ): Promise<Record<string, unknown>> {
-  const tenantId = requireToolContext(ctx, "setMenuItemSoldOut", args);
+  requireToolContext(ctx, "setMenuItemSoldOut", args);
 
-  // RBAC check: content write role required
-  if (!ENTITY_ROLES_CONTENT_WRITE.includes(ctx.role)) {
+  // RBAC check: content write role required. Ported onto the registry (commit 9) —
+  // minimumRole comes from SET_MENU_ITEM_SOLD_OUT_ACTION, which is
+  // ENTITY_ROLES_CONTENT_WRITE — same value, same behavior.
+  if (!SET_MENU_ITEM_SOLD_OUT_ACTION.minimumRole.includes(ctx.role)) {
     logToolInvocation(ctx, null, "setMenuItemSoldOut", args, "denied", "error", 0, "Insufficient role for menu update");
     throw new Error("Permission denied: setting item sold out status requires manager, editor, admin, or owner role.");
   }
 
-  const admin = createSupabaseAdmin();
-  const { data: item, error: fetchError } = await admin
-    .from("menu_items")
-    .select("id, name, is_sold_out")
-    .eq("id", args.menuItemId)
-    .eq("organizer_id", tenantId)
-    .maybeSingle();
-
-  if (fetchError || !item) {
-    logToolInvocation(ctx, null, "setMenuItemSoldOut", args, "allowed", "error", 0, "Item not found");
-    throw new Error("Menu item not found in this organization.");
-  }
-
-  const { error: updateError } = await admin
-    .from("menu_items")
-    .update({
-      is_sold_out: Boolean(args.isSoldOut),
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", args.menuItemId)
-    .eq("organizer_id", tenantId);
-
-  if (updateError) {
-    logToolInvocation(ctx, null, "setMenuItemSoldOut", args, "allowed", "error", 0, updateError.message);
-    throw new Error(`Failed to update menu item: ${updateError.message}`);
-  }
-
-  logToolInvocation(ctx, null, "setMenuItemSoldOut", args, "allowed", "success", 1);
-  return {
-    success: true,
-    menuItemId: item.id,
-    itemName: item.name,
-    isSoldOut: Boolean(args.isSoldOut),
-    message: `Menu item "${item.name}" is now marked as ${args.isSoldOut ? "sold out" : "available"}.`,
+  const params = {
+    menuItemId: await SET_MENU_ITEM_SOLD_OUT_ACTION.fields.menuItemId.validate(args.menuItemId, ctx),
+    isSoldOut: await SET_MENU_ITEM_SOLD_OUT_ACTION.fields.isSoldOut.validate(args.isSoldOut, ctx),
   };
+
+  try {
+    const result = await SET_MENU_ITEM_SOLD_OUT_ACTION.execute(params, ctx);
+    logToolInvocation(ctx, null, "setMenuItemSoldOut", args, "allowed", "success", 1);
+    return result;
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    logToolInvocation(ctx, null, "setMenuItemSoldOut", args, "allowed", "error", 0, message);
+    throw err;
+  }
 }
 
 export async function proposePromoCode(
@@ -2199,7 +2181,7 @@ export async function executeOrganizerTool(
       logToolInvocation(ctx, null, toolName, args, "denied", "error", 0, "Business has no menu capability");
       throw new Error("This business does not have a food or beverage menu. Menu operations are not applicable.");
     }
-    if (toolName === "setMenuItemSoldOut" && !caps.hasMenu) {
+    if (toolName === "setMenuItemSoldOut" && !isEntityAvailable(SET_MENU_ITEM_SOLD_OUT_ACTION, caps)) {
       logToolInvocation(ctx, null, toolName, args, "denied", "error", 0, "Business has no menu capability");
       throw new Error("This business does not have a food or beverage menu. Menu operations are not applicable.");
     }
