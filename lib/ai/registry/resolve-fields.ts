@@ -14,6 +14,11 @@ export class FieldValidationError extends Error {
  * (no prototype lookups). A missing key is validated as undefined, so required fields reject.
  * Fails closed on the first invalid field. Throws FieldValidationError (field + the
  * validator's message). rawParams must be a non-null, non-array object, else it throws.
+ *
+ * After every individual field passes, def.validateAll (if present) runs against the fully
+ * resolved object for cross-field rules a single field's validator cannot express. A throw
+ * there is wrapped the same way: FieldValidationError("*", message) — "*" marks it as a
+ * whole-object rule, not one specific field.
  */
 export async function resolveFields<TParams extends object>(
   def: ActionDefinition<TParams>,
@@ -34,5 +39,13 @@ export async function resolveFields<TParams extends object>(
       throw new FieldValidationError(key, err instanceof Error ? err.message : "Invalid value.");
     }
   }
-  return result as TParams;
+  const resolved = result as TParams;
+  if (def.validateAll) {
+    try {
+      await def.validateAll(resolved, ctx);
+    } catch (err) {
+      throw new FieldValidationError("*", err instanceof Error ? err.message : "Invalid value.");
+    }
+  }
+  return resolved;
 }

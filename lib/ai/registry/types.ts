@@ -59,6 +59,18 @@ export interface ActionDefinition<TParams extends object = Record<string, unknow
   /** Field allowlist — the executor payload is built from these keys only, never a raw spread. */
   fields: { [K in keyof TParams]: FieldDefinition<TParams[K]> };
   /**
+   * Cross-field validation, run by resolveFields AFTER every individual field
+   * validator has already passed. Exists because FieldDefinition.validate only ever
+   * sees its own field's value — a rule spanning two fields (e.g. a percentage range
+   * that depends on discountType AND discountValue together) cannot be expressed as a
+   * single field's validator. Thrown errors are wrapped the same way a field
+   * validator's would be: FieldValidationError("*", message) — field "*" marks it as a
+   * whole-object rule rather than one specific field, but the owner-facing result is
+   * identical (the generic "no longer valid, ask again" text; the real message is
+   * logged server-side only, never shown).
+   */
+  validateAll?(params: TParams, ctx: TenantToolContext): Promise<void> | void;
+  /**
    * Explicit allowlist of the DB columns this action's executor actually writes.
    * Checked by the schema-contract test against column-policy.ts's denylist — a
    * denylisted column may only appear here if it has its own REVIEWED_WRITE_EXCEPTIONS

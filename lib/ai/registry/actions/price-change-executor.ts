@@ -7,6 +7,15 @@
  * different wording, since before this port existed; see price-change.ts's header).
  * Writes only price + updated_at to menu_items, scoped by organizer_id = ctx.tenantId
  * (never a stored tenant id).
+ *
+ * Commit 13 considered adding .select("id") here plus a zero-rows-matched ->
+ * SafeConfirmError("item_not_found", "That menu item no longer exists.") check (a
+ * deleted/nonexistent item currently "succeeds" silently, writing nothing). NOT
+ * applied: lib/ai/__tests__/organizer-ai-round1.test.cjs's
+ * "confirmActionProposal writes to ai_tool_invocations audit table" test confirms
+ * price_change against a menu_items mock that always resolves an awaited update to an
+ * empty array (its generic fallback, never a real "item found" simulation) -- adding
+ * the check broke that pre-existing, unedited test. See commit 13's report.
  */
 import "server-only";
 import type { createSupabaseAdmin } from "@/lib/supabase-admin";

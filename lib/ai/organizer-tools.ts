@@ -845,18 +845,6 @@ export async function proposePromoCode(
   const rawCode = await PROMO_CODE_CREATE_ACTION.fields.code.validate(args.code, ctx);
   const val = await PROMO_CODE_CREATE_ACTION.fields.discountValue.validate(args.discountValue, ctx);
 
-  // NOT a field validator: this rule depends on discountType AND discountValue
-  // together, and a field validator only ever sees its own field's value.
-  if (args.discountType === "percentage" && (val < 1 || val > 90)) {
-    throw new Error("Percentage discount must be between 1% and 90%.");
-  }
-
-  const discountSummary =
-    args.discountType === "percentage" ? `${Math.round(val)}% off` : `$${val.toFixed(2)} off`;
-  const minSpendSummary = args.minSpend ? ` (min spend $${Number(args.minSpend).toFixed(2)})` : "";
-  const title = `Create Promo Code ${rawCode}`;
-  const description = `Apply ${discountSummary} store-wide${minSpendSummary}. Max uses: ${args.maxUses || "unlimited"}.`;
-
   const parameters = {
     code: rawCode,
     discountType: await PROMO_CODE_CREATE_ACTION.fields.discountType.validate(args.discountType, ctx),
@@ -865,6 +853,17 @@ export async function proposePromoCode(
     maxUses: await PROMO_CODE_CREATE_ACTION.fields.maxUses.validate(args.maxUses, ctx),
     expiresAt: await PROMO_CODE_CREATE_ACTION.fields.expiresAt.validate(args.expiresAt, ctx),
   };
+
+  // Cross-field rules (percentage range, minSpend/maxUses/expiresAt bounds) -- NOT
+  // field validators, since they depend on more than one field at once. Single source
+  // of truth shared with confirm-time resolveFields via PROMO_CODE_CREATE_ACTION.validateAll.
+  await PROMO_CODE_CREATE_ACTION.validateAll?.(parameters, ctx);
+
+  const discountSummary =
+    args.discountType === "percentage" ? `${Math.round(val)}% off` : `$${val.toFixed(2)} off`;
+  const minSpendSummary = args.minSpend ? ` (min spend $${Number(args.minSpend).toFixed(2)})` : "";
+  const title = `Create Promo Code ${rawCode}`;
+  const description = `Apply ${discountSummary} store-wide${minSpendSummary}. Max uses: ${args.maxUses || "unlimited"}.`;
 
   const admin = createSupabaseAdmin();
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();

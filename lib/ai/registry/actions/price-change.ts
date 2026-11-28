@@ -2,12 +2,25 @@
  * lib/ai/registry/actions/price-change.ts
  *
  * ActionDefinition for price_change (menu_items only -- product prices are
- * Stripe-managed and always refused, see the executor). The itemType/itemId field
- * validators are intentionally non-rejecting pass-throughs: today's code has no
- * explicit runtime check on these beyond the TS type, and any non-"menu_item" value
- * already falls into the product/refusal branch -- this port must not add a new
- * rejection path. newPrice.validate is the one real rule (0-999,999.99), moved here
- * unchanged from proposePriceChange so propose and confirm share exactly one copy.
+ * Stripe-managed and always refused, see the executor). newPrice.validate is the one
+ * unconditional rule (0-999,999.99), moved here unchanged from proposePriceChange so
+ * propose and confirm share exactly one copy.
+ *
+ * Commit 13: itemId and itemType are no longer non-rejecting pass-throughs.
+ *   - itemId must be a non-empty string. NOT a UUID-shape regex: despite
+ *     proposePriceChangeDefinition's model-facing description calling it "the UUID",
+ *     nothing in the executor or any existing fixture actually requires real UUID
+ *     formatting -- it's an opaque id compared via .eq("id", ...), and every existing
+ *     price_change test (round1 and confirm-registry) uses placeholder ids like
+ *     "item-1"/"prod-own", not real UUIDs. A UUID regex here would reject every one of
+ *     those stored proposals at confirm time and break pre-existing tests; "non-empty"
+ *     is the rule that is actually true today.
+ *   - itemType must be exactly "menu_item" or "product" -- anything else (missing,
+ *     garbage) is now rejected before resolveFields ever returns. "product" itself
+ *     stays valid here (not rejected by this check): the executor's own
+ *     itemType !== "menu_item" branch is what refuses it, with its own message --
+ *     separate from this shape check, and still not routed through propose-time's
+ *     own, differently-worded refusal (see below).
  *
  * Two distinct, deliberately-NOT-unified refusal messages for itemType "product"
  * exist and both must keep their own exact wording:
@@ -34,9 +47,23 @@ export const PRICE_CHANGE_ACTION: ActionDefinition<PriceChangeParams> = {
   minimumRole: ENTITY_ROLES_MANAGE,
   fields: {
     itemType: {
-      validate: (value) => String(value ?? "") as "menu_item" | "product",
+      validate: (value) => {
+        const type = String(value ?? "");
+        if (type !== "menu_item" && type !== "product") {
+          throw new Error("Item type must be menu_item or product.");
+        }
+        return type;
+      },
     },
-    itemId: { validate: (value) => String(value ?? "") },
+    itemId: {
+      validate: (value) => {
+        const id = String(value ?? "").trim();
+        if (!id) {
+          throw new Error("Item ID is required.");
+        }
+        return id;
+      },
+    },
     newPrice: {
       validate: (value) => {
         const price = Number(value);
