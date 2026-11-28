@@ -23,7 +23,6 @@ import {
   logToolInvocation,
   requireToolContext,
 } from "./tools/tenant/tool-context";
-import { ENTITY_ROLES_MANAGE } from "@/lib/entity-auth";
 import { getCapabilitiesForBusinesses } from "@/lib/org-dashboard-modules";
 import { normalizeContent, normalizeHours, type ContentHours } from "@/lib/website-content";
 import {
@@ -37,6 +36,7 @@ import { SAVE_KNOWLEDGE_NOTE_ACTION } from "./registry/actions/save-knowledge-no
 import { SET_MENU_ITEM_SOLD_OUT_ACTION } from "./registry/actions/set-menu-item-sold-out";
 import { PRICE_CHANGE_ACTION } from "./registry/actions/price-change";
 import { STORE_HOURS_UPDATE_ACTION } from "./registry/actions/store-hours-update";
+import { PROMO_CODE_CREATE_ACTION } from "./registry/actions/promo-code-create";
 import { isEntityAvailable } from "./registry/capability-gate";
 
 export interface ActionProposalResult {
@@ -833,20 +833,20 @@ export async function proposePromoCode(
 ): Promise<ActionProposalResult> {
   const tenantId = requireToolContext(ctx, "proposePromoCode", args);
 
-  if (!ENTITY_ROLES_MANAGE.includes(ctx.role)) {
+  // Ported onto the registry: minimumRole comes from PROMO_CODE_CREATE_ACTION, which is
+  // ENTITY_ROLES_MANAGE — same value, same behavior.
+  if (!PROMO_CODE_CREATE_ACTION.minimumRole.includes(ctx.role)) {
     logToolInvocation(ctx, null, "proposePromoCode", args, "denied", "error", 0, "Insufficient role for proposing promo code");
     throw new Error("Permission denied: creating promo code proposals requires manager, admin, or owner role.");
   }
 
-  const rawCode = String(args.code || "").trim().toUpperCase();
-  if (rawCode.length < 3 || rawCode.length > 20 || !/^[A-Z0-9_-]+$/.test(rawCode)) {
-    throw new Error("Promo code must be 3-20 uppercase alphanumeric characters.");
-  }
+  // Single source of truth for the code shape and the unconditional positive-value
+  // rule, shared with confirm-time resolveFields via PROMO_CODE_CREATE_ACTION.fields.
+  const rawCode = await PROMO_CODE_CREATE_ACTION.fields.code.validate(args.code, ctx);
+  const val = await PROMO_CODE_CREATE_ACTION.fields.discountValue.validate(args.discountValue, ctx);
 
-  const val = Number(args.discountValue);
-  if (!Number.isFinite(val) || val <= 0) {
-    throw new Error("Discount value must be a positive number.");
-  }
+  // NOT a field validator: this rule depends on discountType AND discountValue
+  // together, and a field validator only ever sees its own field's value.
   if (args.discountType === "percentage" && (val < 1 || val > 90)) {
     throw new Error("Percentage discount must be between 1% and 90%.");
   }
@@ -859,11 +859,11 @@ export async function proposePromoCode(
 
   const parameters = {
     code: rawCode,
-    discountType: args.discountType,
+    discountType: await PROMO_CODE_CREATE_ACTION.fields.discountType.validate(args.discountType, ctx),
     discountValue: val,
-    minSpend: args.minSpend ? Number(args.minSpend) : 0,
-    maxUses: args.maxUses ? Number(args.maxUses) : null,
-    expiresAt: args.expiresAt || null,
+    minSpend: await PROMO_CODE_CREATE_ACTION.fields.minSpend.validate(args.minSpend, ctx),
+    maxUses: await PROMO_CODE_CREATE_ACTION.fields.maxUses.validate(args.maxUses, ctx),
+    expiresAt: await PROMO_CODE_CREATE_ACTION.fields.expiresAt.validate(args.expiresAt, ctx),
   };
 
   const admin = createSupabaseAdmin();

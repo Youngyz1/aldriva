@@ -74,6 +74,14 @@ export const REVIEWED_WRITE_EXCEPTIONS: ReadonlyMap<string, string> = new Map([
   // updated_at only, never products.price — products has no price column). Reviewed
   // 2026-11-28.
   ["menu_items.price", "price_change"],
+  // promo_codes.min_subtotal_minor / fixed_off_minor / fixed_currency: not new writes —
+  // this is the live confirm-side promo_code_create insert being ported onto the
+  // registry (lib/ai/registry/actions/promo-code-create-executor.ts), scoped by
+  // tenant_id = ctx.tenantId. Amounts are always stored in minor units with an ISO
+  // currency code, matching promo_codes' existing schema. Reviewed 2026-11-28.
+  ["promo_codes.min_subtotal_minor", "promo_code_create"],
+  ["promo_codes.fixed_off_minor", "promo_code_create"],
+  ["promo_codes.fixed_currency", "promo_code_create"],
 ]);
 
 /**

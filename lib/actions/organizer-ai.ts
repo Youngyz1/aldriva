@@ -18,7 +18,6 @@ import { getEntityRole, ENTITY_ROLES_ALL, ENTITY_ROLES_MANAGE } from "@/lib/enti
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { runOrganizerAssistantTurn, AssistantTurnResult } from "@/lib/ai/organizer-assistant-engine";
 import { TenantToolContext, logToolInvocation } from "@/lib/ai/tools/tenant/tool-context";
-import { loadLiveBusinessSettings } from "@/lib/ai/organizer-knowledge";
 import { AIMessage } from "@/lib/ai/types";
 import { ACTION_REGISTRY } from "@/lib/ai/registry";
 import { resolveFields, FieldValidationError } from "@/lib/ai/registry/resolve-fields";
@@ -334,50 +333,6 @@ export async function confirmActionProposalAction(
         throw new Error(`Registry action type has no wired executor: ${registryDef.type}`);
       }
       executionResult = await executor(admin, ctx, params);
-    } else if (proposal.action_type === "promo_code_create") {
-      const params = proposal.parameters as {
-        code: string;
-        discountType: "percentage" | "fixed_amount";
-        discountValue: number;
-        minSpend?: number;
-        maxUses?: number;
-        expiresAt?: string | null;
-      };
-
-      const insertPayload: Record<string, unknown> = {
-        tenant_id: organizerId,
-        code: params.code.trim().toUpperCase(),
-        min_subtotal_minor: Math.round((Number(params.minSpend) || 0) * 100),
-        max_uses: params.maxUses ? Number(params.maxUses) : null,
-        expires_at: params.expiresAt || null,
-        is_active: true,
-      };
-
-      if (params.discountType === "percentage") {
-        insertPayload.percent_off = Math.round(Number(params.discountValue));
-      } else {
-        const liveSettings = await loadLiveBusinessSettings(organizerId);
-        const currency = (liveSettings?.currency || "").trim().toUpperCase();
-        if (!currency || currency.length < 3) {
-          throw new SafeConfirmError(
-            "no_currency",
-            "Cannot create a fixed-amount promo code because no business currency is set. Set currency in your website/business settings first."
-          );
-        }
-        insertPayload.fixed_off_minor = Math.round(Number(params.discountValue) * 100);
-        insertPayload.fixed_currency = currency;
-      }
-
-      const { data: promo, error: promoError } = await admin
-        .from("promo_codes")
-        .insert(insertPayload)
-        .select("id, code")
-        .single();
-
-      if (promoError) {
-        throw new Error(`Failed to create promo code: ${promoError.message}`);
-      }
-      executionResult = { promoId: promo.id, code: promo.code };
     } else {
       throw new Error(`Unsupported action type: ${proposal.action_type}`);
     }

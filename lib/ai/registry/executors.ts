@@ -19,6 +19,7 @@ import type { TenantToolContext } from "@/lib/ai/tools/tenant/tool-context";
 import { executeSaveKnowledgeNote } from "./actions/save-knowledge-note-executor";
 import { executePriceChange } from "./actions/price-change-executor";
 import { executeStoreHoursUpdate } from "./actions/store-hours-update-executor";
+import { executePromoCodeCreate } from "./actions/promo-code-create-executor";
 
 export type RegistryExecutor = (
   admin: ReturnType<typeof createSupabaseAdmin>,
@@ -30,6 +31,7 @@ const EXECUTORS: Readonly<Record<string, RegistryExecutor>> = {
   save_knowledge_note: executeSaveKnowledgeNote as unknown as RegistryExecutor,
   price_change: executePriceChange as unknown as RegistryExecutor,
   store_hours_update: executeStoreHoursUpdate as unknown as RegistryExecutor,
+  promo_code_create: executePromoCodeCreate as unknown as RegistryExecutor,
 };
 
 export function getRegistryExecutor(type: string): RegistryExecutor | undefined {
