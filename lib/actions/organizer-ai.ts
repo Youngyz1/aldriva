@@ -25,8 +25,7 @@ import { AIMessage } from "@/lib/ai/types";
 import { ACTION_REGISTRY } from "@/lib/ai/registry";
 import { resolveFields, FieldValidationError } from "@/lib/ai/registry/resolve-fields";
 import { SafeConfirmError } from "@/lib/ai/registry/safe-confirm-error";
-import { executeSaveKnowledgeNote } from "@/lib/ai/registry/actions/save-knowledge-note-executor";
-import type { SaveKnowledgeNoteParams } from "@/lib/ai/registry/actions/save-knowledge-note";
+import { getRegistryExecutor } from "@/lib/ai/registry/executors";
 
 /** Owner chat messages above this length are rejected before storage or the model ever sees them. */
 const MAX_OWNER_MESSAGE_LENGTH = 2000;
@@ -322,12 +321,18 @@ export async function confirmActionProposalAction(
         );
       }
 
-      if (registryDef.type === "save_knowledge_note") {
-        executionResult = await executeSaveKnowledgeNote(admin, ctx, params as unknown as SaveKnowledgeNoteParams);
-      } else {
-        // Any other registry entry is scaffolding only — it must never silently no-op.
+      // Re-checked against live data (e.g. a hours proposal going stale between propose
+      // and confirm) after fields are known-valid, before any write. A no-op for an
+      // action with no checkStale (e.g. save_knowledge_note).
+      await registryDef.checkStale?.(params, ctx);
+
+      const executor = getRegistryExecutor(registryDef.type);
+      if (!executor) {
+        // A registered ActionDefinition with no wired executor is scaffolding only —
+        // it must never silently no-op.
         throw new Error(`Registry action type has no wired executor: ${registryDef.type}`);
       }
+      executionResult = await executor(admin, ctx, params);
     } else if (proposal.action_type === "promo_code_create") {
       const params = proposal.parameters as {
         code: string;

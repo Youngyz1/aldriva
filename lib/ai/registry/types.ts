@@ -58,6 +58,15 @@ export interface ActionDefinition<TParams extends object = Record<string, unknow
   minimumRole: readonly string[];
   /** Field allowlist — the executor payload is built from these keys only, never a raw spread. */
   fields: { [K in keyof TParams]: FieldDefinition<TParams[K]> };
+  /**
+   * Explicit allowlist of the DB columns this action's executor actually writes.
+   * Checked by the schema-contract test against column-policy.ts's denylist — a
+   * denylisted column may only appear here if it has its own REVIEWED_WRITE_EXCEPTIONS
+   * entry naming this exact action type. Optional only because not every action writes
+   * a plain column set (e.g. one that only inserts generated/derived values); omit
+   * rather than leave stale once the executor's real writes are known.
+   */
+  writableColumns?: readonly string[];
   /** Builds a human-readable before/after preview shown on the proposal card. */
   buildPreview?(params: TParams, ctx: TenantToolContext): Promise<string> | string;
   /** Re-checked at confirm time against live data; throws (SafeConfirmError) on mismatch. */
@@ -75,5 +84,7 @@ export interface FreeActionDefinition<TParams extends object = Record<string, un
   capability?: string;
   minimumRole: readonly string[];
   fields: { [K in keyof TParams]: FieldDefinition<TParams[K]> };
+  /** See ActionDefinition.writableColumns — same contract, checked the same way. */
+  writableColumns?: readonly string[];
   execute(params: TParams, ctx: TenantToolContext): Promise<Record<string, unknown>>;
 }

@@ -6,8 +6,8 @@
  * and are referenced by `fields`, by live propose (proposeKnowledgeNote) and by the
  * validateKnowledgeNoteContent wrapper, so a rule change affects every path.
  *
- * The confirm-side dispatch in lib/actions/organizer-ai.ts is NOT rewired yet
- * (planned: resolveFields + registry-first confirm in later commits).
+ * Confirm-side dispatch in lib/actions/organizer-ai.ts is registry-first (commit 6) via
+ * lib/ai/registry/executors.ts's type -> executor map (commit 8).
  */
 
 import { ENTITY_ROLES_MANAGE } from "@/lib/entity-auth";
@@ -28,6 +28,7 @@ export const SAVE_KNOWLEDGE_NOTE_ACTION: ActionDefinition<SaveKnowledgeNoteParam
     title: { validate: (value) => validateNoteTitle(value) },
     body: { validate: (value) => validateNoteBody(value) },
   },
+  writableColumns: ["title", "body"],
   // No checkStale: knowledge notes have no stale-state check today (unlike store_hours_update),
   // and this port must not add one as a side effect.
 };
