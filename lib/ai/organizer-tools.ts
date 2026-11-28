@@ -36,6 +36,7 @@ import { MENU_ITEMS_SEARCH_ENTITY } from "./registry/entities/menu-items";
 import { SAVE_KNOWLEDGE_NOTE_ACTION } from "./registry/actions/save-knowledge-note";
 import { SET_MENU_ITEM_SOLD_OUT_ACTION } from "./registry/actions/set-menu-item-sold-out";
 import { PRICE_CHANGE_ACTION } from "./registry/actions/price-change";
+import { STORE_HOURS_UPDATE_ACTION } from "./registry/actions/store-hours-update";
 import { isEntityAvailable } from "./registry/capability-gate";
 
 export interface ActionProposalResult {
@@ -1210,7 +1211,9 @@ export async function proposeStoreHours(
 ): Promise<ActionProposalResult> {
   const tenantId = requireToolContext(ctx, "proposeStoreHours", args);
 
-  if (!ENTITY_ROLES_MANAGE.includes(ctx.role)) {
+  // Ported onto the registry: minimumRole comes from STORE_HOURS_UPDATE_ACTION, which
+  // is ENTITY_ROLES_MANAGE — same value, same behavior.
+  if (!STORE_HOURS_UPDATE_ACTION.minimumRole.includes(ctx.role)) {
     logToolInvocation(
       ctx,
       null,

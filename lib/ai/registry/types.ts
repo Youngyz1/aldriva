@@ -69,8 +69,14 @@ export interface ActionDefinition<TParams extends object = Record<string, unknow
   writableColumns?: readonly string[];
   /** Builds a human-readable before/after preview shown on the proposal card. */
   buildPreview?(params: TParams, ctx: TenantToolContext): Promise<string> | string;
-  /** Re-checked at confirm time against live data; throws (SafeConfirmError) on mismatch. */
-  checkStale?(params: TParams, ctx: TenantToolContext): Promise<void> | void;
+  /**
+   * Re-checked at confirm time against live data; throws (SafeConfirmError) on mismatch.
+   * rawParams is the UNRESOLVED stored proposal.parameters (before resolveFields) — only
+   * needed by an action whose staleness check depends on a field resolveFields itself
+   * never sees (e.g. store_hours_update's legacy-shape "hours" key, which predates the
+   * current field schema and must never be re-added as a declared field).
+   */
+  checkStale?(params: TParams, ctx: TenantToolContext, rawParams: unknown): Promise<void> | void;
   /** Custom executor. Defaults to a plain column-write UPDATE scoped by `scope`. */
   execute?(params: TParams, ctx: TenantToolContext): Promise<Record<string, unknown>>;
   executionMode?: "admin" | "user_session";

@@ -11,6 +11,7 @@ import type { ActionDefinition, EntityDefinition } from "./types";
 import { MENU_ITEMS_SEARCH_ENTITY } from "./entities/menu-items";
 import { SAVE_KNOWLEDGE_NOTE_ACTION } from "./actions/save-knowledge-note";
 import { PRICE_CHANGE_ACTION } from "./actions/price-change";
+import { STORE_HOURS_UPDATE_ACTION } from "./actions/store-hours-update";
 
 export const ENTITY_REGISTRY: readonly EntityDefinition[] = [MENU_ITEMS_SEARCH_ENTITY];
 
@@ -30,6 +31,7 @@ function eraseActionParams<T extends object>(definition: ActionDefinition<T>): A
 export const ACTION_REGISTRY: readonly ActionDefinition[] = [
   eraseActionParams(SAVE_KNOWLEDGE_NOTE_ACTION),
   eraseActionParams(PRICE_CHANGE_ACTION),
+  eraseActionParams(STORE_HOURS_UPDATE_ACTION),
 ];
 
 export * from "./types";
@@ -41,3 +43,4 @@ export * from "./capability-gate";
 export * from "./entities/menu-items";
 export * from "./actions/save-knowledge-note";
 export * from "./actions/price-change";
+export * from "./actions/store-hours-update";

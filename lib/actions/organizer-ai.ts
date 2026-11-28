@@ -18,8 +18,6 @@ import { getEntityRole, ENTITY_ROLES_ALL, ENTITY_ROLES_MANAGE } from "@/lib/enti
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { runOrganizerAssistantTurn, AssistantTurnResult } from "@/lib/ai/organizer-assistant-engine";
 import { TenantToolContext, logToolInvocation } from "@/lib/ai/tools/tenant/tool-context";
-import { saveOperationalHoursWithClient } from "@/lib/operational-settings";
-import { normalizeContent, normalizeHours, type ContentHours } from "@/lib/website-content";
 import { loadLiveBusinessSettings } from "@/lib/ai/organizer-knowledge";
 import { AIMessage } from "@/lib/ai/types";
 import { ACTION_REGISTRY } from "@/lib/ai/registry";
@@ -323,8 +321,11 @@ export async function confirmActionProposalAction(
 
       // Re-checked against live data (e.g. a hours proposal going stale between propose
       // and confirm) after fields are known-valid, before any write. A no-op for an
-      // action with no checkStale (e.g. save_knowledge_note).
-      await registryDef.checkStale?.(params, ctx);
+      // action with no checkStale (e.g. save_knowledge_note). rawParams (the stored,
+      // unresolved proposal.parameters) is passed through for the rare check that needs
+      // a field resolveFields itself would never surface (store_hours_update's legacy
+      // "hours"-shape detection).
+      await registryDef.checkStale?.(params, ctx, proposal.parameters);
 
       const executor = getRegistryExecutor(registryDef.type);
       if (!executor) {
@@ -377,109 +378,6 @@ export async function confirmActionProposalAction(
         throw new Error(`Failed to create promo code: ${promoError.message}`);
       }
       executionResult = { promoId: promo.id, code: promo.code };
-    } else if (proposal.action_type === "store_hours_update") {
-      const params = proposal.parameters as {
-        changedHours?: Record<string, unknown>;
-        previousHoursSnapshot?: Record<string, unknown> | null;
-        changedTodayTag?: { from: string | null; to: string } | null;
-        summary?: string;
-        // legacy shape fallback
-        hours?: unknown;
-      };
-
-      if (params.hours && !params.changedHours) {
-        // Legacy proposals: reject to be safe (stale risk) — or handle. But better refuse.
-        throw new SafeConfirmError(
-          "stale_hours",
-          "This proposal uses an older format and cannot be confirmed safely. Please request a new hours change proposal."
-        );
-      }
-
-      const changedHours = (params.changedHours || {}) as Record<string, unknown>;
-      const prevSnap = (params.previousHoursSnapshot || null) as Record<string, unknown> | null;
-
-      // Re-read current live hours to detect staleness
-      const { data: website } = await admin
-        .from("tenant_websites")
-        .select("id")
-        .eq("tenant_id", organizerId)
-        .order("created_at", { ascending: true })
-        .limit(1)
-        .maybeSingle();
-      if (!website) {
-        throw new SafeConfirmError("no_website", "Create your website first to set opening hours.");
-      }
-      const websiteId = (website as { id: string }).id;
-      const { data: liveRow } = await admin
-        .from("website_content")
-        .select("content")
-        .eq("website_id", websiteId)
-        .maybeSingle();
-      const liveDoc = normalizeContent(
-        ((liveRow as { content?: unknown } | null)?.content ?? {}) as Record<string, unknown>
-      );
-      const currentHours = normalizeHours(liveDoc.hours) ?? null;
-
-      // Stale check: for each changed day, current must equal snapshot
-      const dayKeys = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
-      for (const day of dayKeys) {
-        if (!(day in changedHours)) continue;
-        const cur = (currentHours as Record<string, unknown> | null)?.[day] ?? null;
-        const snap = (prevSnap as Record<string, unknown> | null)?.[day] ?? null;
-        if (JSON.stringify(cur) !== JSON.stringify(snap)) {
-          throw new SafeConfirmError(
-            "stale_hours",
-            `Hours changed since this proposal was created (conflict on ${day.toUpperCase()}). Please review current hours and request a new change.`
-          );
-        }
-      }
-      if (params.changedTodayTag) {
-        const curTag =
-          typeof (currentHours as Record<string, unknown> | null)?.today_tag === "string"
-            ? ((currentHours as Record<string, unknown>).today_tag as string).trim()
-            : null;
-        const snapTag = params.changedTodayTag.from;
-        if ((curTag || null) !== (snapTag || null)) {
-          throw new SafeConfirmError(
-            "stale_hours",
-            "Hours changed since this proposal was created (today tag conflict). Please review current hours and request a new change."
-          );
-        }
-      }
-
-      // Merge: start from current live hours, overlay changed days and tag
-      const merged: ContentHours = {
-        ...((currentHours || {}) as ContentHours),
-      };
-      for (const day of dayKeys) {
-        if (day in changedHours) {
-          (merged as Record<string, unknown>)[day] = changedHours[day];
-        }
-      }
-      if (params.changedTodayTag) {
-        merged.today_tag = params.changedTodayTag.to;
-      } else if (merged.today_tag && !params.changedTodayTag && prevSnap && "today_tag" in prevSnap) {
-        // no change to tag requested
-      }
-
-      const result = await saveOperationalHoursWithClient(
-        { organizerId, hours: merged },
-        admin
-      );
-      if (!result.success) {
-        if (result.code === "validation_error") {
-          throw new SafeConfirmError("validation_error", "Opening hours are invalid.");
-        }
-        if (result.code === "not_found") {
-          throw new SafeConfirmError("no_website", "Create your website first to set opening hours.");
-        }
-        throw new Error("Failed to save opening hours.");
-      }
-      executionResult = {
-        hoursSummary: typeof params.summary === "string" ? params.summary : null,
-        hoursSource: result.data.hoursSource,
-        hasDraftHours: result.data.hasDraftHours,
-      };
     } else {
       throw new Error(`Unsupported action type: ${proposal.action_type}`);
     }
