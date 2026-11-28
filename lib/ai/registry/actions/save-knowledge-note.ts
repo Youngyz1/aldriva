@@ -21,6 +21,7 @@ export interface SaveKnowledgeNoteParams {
 
 export const SAVE_KNOWLEDGE_NOTE_ACTION: ActionDefinition<SaveKnowledgeNoteParams> = {
   type: "save_knowledge_note",
+  toolName: "proposeKnowledgeNote",
   table: "organizer_ai_knowledge_notes",
   scope: { kind: "direct", column: "tenant_id" },
   minimumRole: ENTITY_ROLES_MANAGE,

@@ -23,6 +23,10 @@ import { ACTION_REGISTRY } from "@/lib/ai/registry";
 import { resolveFields, FieldValidationError } from "@/lib/ai/registry/resolve-fields";
 import { SafeConfirmError } from "@/lib/ai/registry/safe-confirm-error";
 import { getRegistryExecutor } from "@/lib/ai/registry/executors";
+import { getKillSwitchState, assertWritesAllowed, AiWritesBlockedError } from "@/lib/ai/kill-switch";
+import { checkChatRateLimit, checkConfirmRateLimit } from "@/lib/ai/ai-rate-limit";
+import { resolveAiLocale } from "@/lib/ai/locale";
+import { t } from "@/lib/ai/messages";
 
 /** Owner chat messages above this length are rejected before storage or the model ever sees them. */
 const MAX_OWNER_MESSAGE_LENGTH = 2000;
@@ -69,6 +73,29 @@ export async function sendOrganizerMessageAction(
   }
 
   const admin = createSupabaseAdmin();
+
+  // Kill switch ("all" only — chat itself is not a write; a writes-only switch
+  // still allows chat/reads and is enforced deeper, at the specific write call)
+  // and the chat rate limit, both BEFORE any persistence or model call: a
+  // blocked/rate-limited request must never create a conversation row or
+  // insert an inbound message, otherwise it would leave a stray open
+  // conversation with no reply. Resolve locale only on this blocked path.
+  const killSwitch = await getKillSwitchState(organizerId);
+  if (killSwitch.blocked === "all") {
+    const locale = await resolveAiLocale(user.id);
+    return { ok: false, error: t("ai_disabled", locale) };
+  }
+
+  const chatRateOutcome = await checkChatRateLimit(user.id, organizerId);
+  if (chatRateOutcome === "limited") {
+    const locale = await resolveAiLocale(user.id);
+    return { ok: false, error: t("ai_rate_limited", locale) };
+  }
+  if (chatRateOutcome === "unavailable") {
+    const locale = await resolveAiLocale(user.id);
+    return { ok: false, error: t("ai_disabled", locale) };
+  }
+
   let currentConvId = conversationId;
 
   // Resolve or create conversation
@@ -249,6 +276,30 @@ export async function confirmActionProposalAction(
       ok: false,
       error: "This proposal has expired. Please ask the assistant to generate a new proposal.",
     };
+  }
+
+  // Kill switch ("all" or "writes" -- confirm is itself always a write) and
+  // the confirm rate limit, both strictly before the atomic claim: a denial
+  // here leaves the proposal row completely untouched (still 'pending'), so
+  // the owner can simply retry later instead of needing a fresh proposal --
+  // same guarantee the role checks above already make.
+  try {
+    await assertWritesAllowed({ tenantId: organizerId, userId: user.id });
+  } catch (err: unknown) {
+    if (err instanceof AiWritesBlockedError) {
+      return { ok: false, error: err.message };
+    }
+    throw err;
+  }
+
+  const confirmRateOutcome = await checkConfirmRateLimit(user.id, organizerId);
+  if (confirmRateOutcome === "limited") {
+    const locale = await resolveAiLocale(user.id);
+    return { ok: false, error: t("ai_rate_limited", locale) };
+  }
+  if (confirmRateOutcome === "unavailable") {
+    const locale = await resolveAiLocale(user.id);
+    return { ok: false, error: t("ai_disabled", locale) };
   }
 
   // Atomic claim: pending -> executing (before any side effect)

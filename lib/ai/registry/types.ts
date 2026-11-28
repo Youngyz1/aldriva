@@ -52,6 +52,8 @@ export interface EntityDefinition {
 // heterogeneous ActionDefinition<Record<string, unknown>>[] array without a variance error.
 export interface ActionDefinition<TParams extends object = Record<string, unknown>> {
   type: string;
+  /** Tool name the model/dispatcher sees (lib/ai/organizer-tools.ts's switch case) — used by the write-tool-gate-coverage test to derive the registry side of its set comparison. */
+  toolName: string;
   table: string;
   scope: ScopeDefinition;
   capability?: string;
@@ -97,6 +99,8 @@ export interface ActionDefinition<TParams extends object = Record<string, unknow
 /** Sibling of ActionDefinition for actions that execute immediately with no stored proposal. */
 export interface FreeActionDefinition<TParams extends object = Record<string, unknown>> {
   type: string;
+  /** Tool name the model/dispatcher sees — see ActionDefinition.toolName. */
+  toolName: string;
   table: string;
   scope: ScopeDefinition;
   capability?: string;

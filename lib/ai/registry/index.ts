@@ -7,12 +7,13 @@
  * lib/ai/registry/executors.ts.
  */
 
-import type { ActionDefinition, EntityDefinition } from "./types";
+import type { ActionDefinition, EntityDefinition, FreeActionDefinition } from "./types";
 import { MENU_ITEMS_SEARCH_ENTITY } from "./entities/menu-items";
 import { SAVE_KNOWLEDGE_NOTE_ACTION } from "./actions/save-knowledge-note";
 import { PRICE_CHANGE_ACTION } from "./actions/price-change";
 import { STORE_HOURS_UPDATE_ACTION } from "./actions/store-hours-update";
 import { PROMO_CODE_CREATE_ACTION } from "./actions/promo-code-create";
+import { SET_MENU_ITEM_SOLD_OUT_ACTION } from "./actions/set-menu-item-sold-out";
 
 export const ENTITY_REGISTRY: readonly EntityDefinition[] = [MENU_ITEMS_SEARCH_ENTITY];
 
@@ -36,6 +37,18 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
   eraseActionParams(PROMO_CODE_CREATE_ACTION),
 ];
 
+/**
+ * Sibling of ACTION_REGISTRY for FreeActionDefinition entries (actions that
+ * execute immediately, no stored proposal — currently just setMenuItemSoldOut).
+ * Added for commit 14a's write-tool-gate-coverage test, which derives "every
+ * registered write action's tool name" from ACTION_REGISTRY + FREE_ACTION_REGISTRY
+ * and asserts it equals the dispatcher's own write-tool case set — so a future
+ * free action only needs to be added here to be covered by that test.
+ */
+export const FREE_ACTION_REGISTRY: readonly FreeActionDefinition[] = [
+  SET_MENU_ITEM_SOLD_OUT_ACTION as unknown as FreeActionDefinition,
+];
+
 export * from "./types";
 export * from "./scope-resolver";
 export * from "./column-policy";
@@ -47,3 +60,4 @@ export * from "./actions/save-knowledge-note";
 export * from "./actions/price-change";
 export * from "./actions/store-hours-update";
 export * from "./actions/promo-code-create";
+export * from "./actions/set-menu-item-sold-out";

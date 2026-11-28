@@ -36,6 +36,15 @@ import {
   type LiveBusinessSettings,
 } from "./organizer-knowledge";
 import { isHoursCancelMessage, mightBeHoursEdit } from "./organizer-hours-intent";
+import { getKillSwitchState, AiWritesBlockedError } from "@/lib/ai/kill-switch";
+import { resolveAiLocale } from "@/lib/ai/locale";
+import { t } from "@/lib/ai/messages";
+import { FREE_ACTION_REGISTRY } from "@/lib/ai/registry";
+
+/** Tool names of free actions (immediate writes, no stored proposal) — used only to
+ * detect "a write already succeeded this turn" so a later kill-switch block in the
+ * same turn can report it instead of claiming nothing changed. */
+const FREE_ACTION_TOOL_NAMES = new Set(FREE_ACTION_REGISTRY.map((d) => d.toolName));
 
 export interface AssistantTurnResult {
   text: string;
@@ -372,6 +381,24 @@ export async function runOrganizerAssistantTurn(
     };
   }
 
+  // 2b. "all" kill switch gate. Defense-in-depth: sendOrganizerMessageAction
+  // already checks this before ever calling this function, so this is
+  // currently always-redundant on the live chat path -- it exists only to
+  // protect any future second caller of runOrganizerAssistantTurn. "writes"
+  // alone does NOT block here; chat/reads stay available, enforced instead at
+  // each specific write call (organizer-tools.ts).
+  const engineKillSwitch = await getKillSwitchState(ctx.tenantId);
+  if (engineKillSwitch.blocked === "all") {
+    logTurnTiming(0);
+    const locale = await resolveAiLocale(ctx.userId);
+    return {
+      text: t("ai_disabled", locale),
+      proposal: null,
+      toolStepsCount: 0,
+      refusalReason: "ai_disabled",
+    };
+  }
+
   // 3. Resolve business capabilities
   const capsStart = Date.now();
   const caps = ctx.capabilities ?? (await loadOrganizerCapabilities(ctx.tenantId));
@@ -473,6 +500,19 @@ export async function runOrganizerAssistantTurn(
   let toolStepsCount = 0;
   let activeProposal: ActionProposalResult | null = null;
   let finalText = "";
+  // Set when a tool call is blocked by the writes gate (kill switch). Tracked
+  // separately from finalText so the block can be detected AFTER the loop and
+  // reported with the exact catalog text, never fed to the model as a tool
+  // result to paraphrase (see the catch below).
+  let writesBlockedText: string | null = null;
+  // Each entry is a server-data-built sentence for one free action
+  // (setMenuItemSoldOut — immediate write, no stored proposal) that already
+  // succeeded earlier in THIS turn, before a later tool call in the same
+  // turn got blocked. A list, not a boolean: more than one free write can
+  // succeed before the block, and each must be reported, not just the fact
+  // that "something" happened. activeProposal alone cannot represent this
+  // at all, since a free action never produces a proposal.
+  const appliedFreeWriteReports: string[] = [];
 
   // Bind caller prompt to tool context so tools can verify instructions vs questions
   const callCtx: TenantToolContext = {
@@ -533,6 +573,13 @@ export async function runOrganizerAssistantTurn(
         try {
           toolOutput = await executeOrganizerTool(toolCall.function.name, args, callCtx);
         } catch (err: unknown) {
+          if (err instanceof AiWritesBlockedError) {
+            // Never feed this to the model as a tool result (it would get
+            // paraphrased on the model's next turn) -- stop processing this
+            // response's remaining tool calls and report the exact text below.
+            writesBlockedText = err.message;
+            break;
+          }
           const message = err instanceof Error ? err.message : "Tool execution failed";
           toolOutput = { error: message };
         }
@@ -546,6 +593,23 @@ export async function runOrganizerAssistantTurn(
         ) {
           activeProposal = toolOutput as ActionProposalResult;
           hasProposalAction = true;
+        } else if (
+          FREE_ACTION_TOOL_NAMES.has(toolCall.function.name) &&
+          toolOutput &&
+          typeof toolOutput === "object" &&
+          (toolOutput as Record<string, unknown>).success === true
+        ) {
+          const out = toolOutput as Record<string, unknown>;
+          if (typeof out.itemName === "string" && typeof out.isSoldOut === "boolean") {
+            appliedFreeWriteReports.push(`${out.itemName} is now marked as ${out.isSoldOut ? "sold out" : "available"}.`);
+          } else {
+            // A free action's result is missing the server data this report needs --
+            // log and skip the report line rather than fabricate one or crash the turn.
+            console.error(
+              "[organizer-assistant] free-action result missing itemName/isSoldOut for partial-success reporting:",
+              JSON.stringify(out)
+            );
+          }
         }
 
         // Append assistant functionCall and tool response to history for next iteration
@@ -563,12 +627,48 @@ export async function runOrganizerAssistantTurn(
         });
       }
 
+      if (writesBlockedText !== null) break;
+
       // If an approval action was created, we break out to prompt the user to confirm
       if (hasProposalAction && activeProposal) {
         // Chat text renders as plain text (no markdown parsing), so no ** markup here.
         finalText = `I have drafted a proposal for: ${activeProposal.title}.\n\nPlease review the details below and confirm or dismiss the change.`;
         break;
       }
+    }
+
+    if (writesBlockedText !== null) {
+      logTurnTiming(toolStepsCount);
+      if (activeProposal || appliedFreeWriteReports.length > 0) {
+        // Something already changed this turn before the block -- report
+        // EVERY applied change (the proposal card, and/or every free-write
+        // sentence built from server data), then append the "disabled" text,
+        // never the "writes paused" text (which says "Nothing was changed,"
+        // which would be false here).
+        const disabledLocale = await resolveAiLocale(ctx.userId);
+        const parts: string[] = [];
+        if (activeProposal) {
+          parts.push(
+            `I have drafted a proposal for: ${activeProposal.title}.\n\nPlease review the details below and confirm or dismiss the change.`
+          );
+        }
+        if (appliedFreeWriteReports.length > 0) {
+          parts.push(appliedFreeWriteReports.join(" "));
+        }
+        parts.push(t("ai_disabled", disabledLocale));
+        return {
+          text: parts.join("\n\n"),
+          proposal: activeProposal,
+          toolStepsCount,
+          refusalReason: "ai_disabled",
+        };
+      }
+      return {
+        text: writesBlockedText,
+        proposal: null,
+        toolStepsCount,
+        refusalReason: "writes_blocked",
+      };
     }
 
     // If we exited the loop after max tool calls without final text, generate a summary

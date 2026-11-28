@@ -24,6 +24,7 @@ export interface StoreHoursUpdateParams {
 
 export const STORE_HOURS_UPDATE_ACTION: ActionDefinition<StoreHoursUpdateParams> = {
   type: "store_hours_update",
+  toolName: "proposeStoreHours",
   table: "tenant_websites",
   scope: { kind: "direct", column: "tenant_id" },
   minimumRole: ENTITY_ROLES_MANAGE,

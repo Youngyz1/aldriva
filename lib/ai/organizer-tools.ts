@@ -24,6 +24,7 @@ import {
   requireToolContext,
 } from "./tools/tenant/tool-context";
 import { getCapabilitiesForBusinesses } from "@/lib/org-dashboard-modules";
+import { assertWritesAllowed } from "@/lib/ai/kill-switch";
 import { normalizeContent, normalizeHours, type ContentHours } from "@/lib/website-content";
 import {
   isQuestionOrNonInstruction,
@@ -804,6 +805,8 @@ export async function setMenuItemSoldOut(
     throw new Error("Permission denied: setting item sold out status requires manager, editor, admin, or owner role.");
   }
 
+  await assertWritesAllowed(ctx);
+
   const params = {
     menuItemId: await SET_MENU_ITEM_SOLD_OUT_ACTION.fields.menuItemId.validate(args.menuItemId, ctx),
     isSoldOut: await SET_MENU_ITEM_SOLD_OUT_ACTION.fields.isSoldOut.validate(args.isSoldOut, ctx),
@@ -839,6 +842,8 @@ export async function proposePromoCode(
     logToolInvocation(ctx, null, "proposePromoCode", args, "denied", "error", 0, "Insufficient role for proposing promo code");
     throw new Error("Permission denied: creating promo code proposals requires manager, admin, or owner role.");
   }
+
+  await assertWritesAllowed(ctx);
 
   // Single source of truth for the code shape and the unconditional positive-value
   // rule, shared with confirm-time resolveFields via PROMO_CODE_CREATE_ACTION.fields.
@@ -919,6 +924,8 @@ export async function proposePriceChange(
     logToolInvocation(ctx, null, "proposePriceChange", args, "denied", "error", 0, "Insufficient role for proposing price change");
     throw new Error("Permission denied: proposing price changes requires manager, admin, or owner role.");
   }
+
+  await assertWritesAllowed(ctx);
 
   // Single source of truth for the price rule (0-999,999.99), shared with confirm-time
   // resolveFields via PRICE_CHANGE_ACTION.fields.newPrice.
@@ -1015,6 +1022,8 @@ export async function proposeKnowledgeNote(
     logToolInvocation(ctx, null, "proposeKnowledgeNote", args, "denied", "error", 0, "Insufficient role for proposing knowledge note");
     throw new Error("Permission denied: proposing knowledge notes requires manager, admin, or owner role.");
   }
+
+  await assertWritesAllowed(ctx);
 
   // Guard: the server-set owner prompt is the only source of truth for note text.
   // Without it we cannot verify the owner's words, so we fail closed.
@@ -1227,6 +1236,8 @@ export async function proposeStoreHours(
       "Permission denied: changing opening hours requires manager, admin, or owner role."
     );
   }
+
+  await assertWritesAllowed(ctx);
 
   const admin = createSupabaseAdmin();
   const { data: website, error: websiteError } = await admin

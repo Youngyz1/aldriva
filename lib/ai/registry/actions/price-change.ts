@@ -42,6 +42,7 @@ export interface PriceChangeParams {
 
 export const PRICE_CHANGE_ACTION: ActionDefinition<PriceChangeParams> = {
   type: "price_change",
+  toolName: "proposePriceChange",
   table: "menu_items",
   scope: { kind: "direct", column: "organizer_id" },
   minimumRole: ENTITY_ROLES_MANAGE,

@@ -25,6 +25,7 @@ export interface SetMenuItemSoldOutParams {
 
 export const SET_MENU_ITEM_SOLD_OUT_ACTION: FreeActionDefinition<SetMenuItemSoldOutParams> = {
   type: "setMenuItemSoldOut",
+  toolName: "setMenuItemSoldOut",
   table: "menu_items",
   scope: { kind: "direct", column: "organizer_id" },
   capability: "hasMenu",

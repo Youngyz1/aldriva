@@ -328,5 +328,12 @@
   "lib/__tests__/invitation-template-public-catalog.test.cjs",
   "lib/__tests__/burgundy-gold-builder-auth-effects.test.cjs",
   "lib/__tests__/burgundy-gold-promotion-and-picker.test.cjs",
-  "lib/__tests__/invitation-fidelity-tasks.test.cjs"
+  "lib/__tests__/invitation-fidelity-tasks.test.cjs",
+  "lib/ai/__tests__/ai-messages-locale.test.cjs",
+  "lib/ai/__tests__/kill-switch.test.cjs",
+  "lib/ai/__tests__/ai-rate-limit.test.cjs",
+  "lib/security/__tests__/write-tool-gate-coverage.test.cjs",
+  "lib/ai/__tests__/organizer-tools-writes-gate.test.cjs",
+  "lib/ai/__tests__/organizer-assistant-engine-kill-switch.test.cjs",
+  "lib/ai/__tests__/organizer-ai-chat-confirm-gates.test.cjs"
 ]

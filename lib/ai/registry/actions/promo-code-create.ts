@@ -38,6 +38,7 @@ export interface PromoCodeCreateParams {
 
 export const PROMO_CODE_CREATE_ACTION: ActionDefinition<PromoCodeCreateParams> = {
   type: "promo_code_create",
+  toolName: "proposePromoCode",
   table: "promo_codes",
   scope: { kind: "direct", column: "tenant_id" },
   minimumRole: ENTITY_ROLES_MANAGE,
