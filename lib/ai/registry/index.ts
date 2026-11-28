@@ -33,5 +33,6 @@ export * from "./scope-resolver";
 export * from "./column-policy";
 export * from "./rpc-allowlist";
 export * from "./resolve-fields";
+export * from "./capability-gate";
 export * from "./entities/menu-items";
 export * from "./actions/save-knowledge-note";

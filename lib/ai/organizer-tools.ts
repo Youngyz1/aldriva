@@ -34,6 +34,7 @@ import { parseHoursIntent } from "./organizer-hours-intent";
 import { resolveScope } from "./registry/scope-resolver";
 import { MENU_ITEMS_SEARCH_ENTITY } from "./registry/entities/menu-items";
 import { SAVE_KNOWLEDGE_NOTE_ACTION } from "./registry/actions/save-knowledge-note";
+import { isEntityAvailable } from "./registry/capability-gate";
 
 export interface ActionProposalResult {
   proposalId: string;
@@ -518,8 +519,11 @@ export function getToolsForCapabilities(
     tools.push(proposeStoreHoursDefinition);
   }
 
-  if (caps.hasMenu) {
+  if (isEntityAvailable(MENU_ITEMS_SEARCH_ENTITY, caps)) {
     tools.push(searchMenuDefinition);
+  }
+
+  if (caps.hasMenu) {
     tools.push(setMenuItemSoldOutDefinition);
   }
 
@@ -2191,7 +2195,11 @@ export async function executeOrganizerTool(
       logToolInvocation(ctx, null, "proposePromoCode", args, "denied", "error", 0, "Business has no products capability");
       throw new Error("This business does not have a store or products. Promo codes are not applicable.");
     }
-    if ((toolName === "searchMenu" || toolName === "setMenuItemSoldOut") && !caps.hasMenu) {
+    if (toolName === "searchMenu" && !isEntityAvailable(MENU_ITEMS_SEARCH_ENTITY, caps)) {
+      logToolInvocation(ctx, null, toolName, args, "denied", "error", 0, "Business has no menu capability");
+      throw new Error("This business does not have a food or beverage menu. Menu operations are not applicable.");
+    }
+    if (toolName === "setMenuItemSoldOut" && !caps.hasMenu) {
       logToolInvocation(ctx, null, toolName, args, "denied", "error", 0, "Business has no menu capability");
       throw new Error("This business does not have a food or beverage menu. Menu operations are not applicable.");
     }
