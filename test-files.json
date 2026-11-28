@@ -12,6 +12,7 @@
   "lib/ai/registry/__tests__/menu-items-entity.test.cjs",
   "lib/ai/registry/__tests__/save-knowledge-note-action.test.cjs",
   "lib/ai/registry/__tests__/save-knowledge-note-single-source.test.cjs",
+  "lib/ai/registry/__tests__/resolve-fields.test.cjs",
   "lib/ai/__tests__/organizer-hours-intent.test.cjs",
   "lib/__tests__/promo-codes-actions.test.cjs",
   "lib/articles/__tests__/articles-publishing.test.cjs",
