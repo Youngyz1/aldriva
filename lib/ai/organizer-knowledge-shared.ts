@@ -167,13 +167,28 @@ export function formatHoursDisplay(
   return parts.length > 0 ? parts.join(", ") : "Not on file";
 }
 
+// Commit 15c: French inquiry phrasing often omits "?" in casual writing
+// ("quel est le prix du menu"). Checked at the lead, same role as the
+// English inquiry regex below.
+const FR_INQUIRY_LEAD_RE = /^(?:est-ce\s+que|qu'est-ce|quel(?:le)?|combien|pourquoi|comment)\b/i;
+
+// Commit 15c: French yes/no inversion questions ("le parking est-il
+// gratuit", "sont-ils fermés le dimanche") put the verb BEFORE the
+// subject pronoun, hyphenated, and can appear anywhere in the message
+// (not just at the lead) -- unanchored, unlike the lead-only checks
+// above. Deliberately the narrow, exact set given (est/sont/a/ont/peut/
+// peuvent/faut + il/elle/ils/elles/on) -- a euphonic "-t-" inversion
+// ("a-t-il") is a different, unhandled shape, logged not fixed.
+const FR_INVERSION_RE = /\b(?:est|sont|a|ont|peut|peuvent|faut)-(?:il|elle|ils|elles|on)\b/i;
+
 /**
  * True when `text` reads as a question or inquiry on its own terms --
  * ends with "?", or opens with inquiry phrasing ("what is...", "do we...",
- * etc.). Extracted from isQuestionOrNonInstruction (which additionally
- * treats any non-directive statement as a "non-instruction", a much
- * broader meaning not wanted by other callers) so the pure "is this
- * literally a question" check has a single definition, reused by
+ * "quel est...", etc.), or contains a French inversion question anywhere.
+ * Extracted from isQuestionOrNonInstruction (which additionally treats
+ * any non-directive statement as a "non-instruction", a much broader
+ * meaning not wanted by other callers) so the pure "is this literally a
+ * question" check has a single definition, reused by
  * lib/ai/conversational-note.ts's ask-first detector (commit 15a) instead
  * of being re-implemented there.
  */
@@ -194,6 +209,9 @@ export function looksLikeQuestion(text: string): boolean {
   ) {
     return true;
   }
+
+  if (FR_INQUIRY_LEAD_RE.test(p)) return true;
+  if (FR_INVERSION_RE.test(p)) return true;
 
   return false;
 }

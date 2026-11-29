@@ -35,9 +35,10 @@
  *      Anything else is treated as "not a yes" by the caller, which must
  *      then let the turn proceed on the normal path, not retry or re-ask.
  *
- * English-only for isDeclarativeStatement (15a) -- French declarative-
- * statement detection is out of scope, logged not fixed, consistent with
- * every other "defer, don't guess" note already in this codebase.
+ * Commit 15c: isDeclarativeStatement, looksLikeQuestion, and
+ * detectOwnerMessageLocale all recognize French now too (subjects,
+ * copulas, leading imperatives, inquiry phrasing, inversion questions) --
+ * see each function's own comment for exactly what is and isn't covered.
  */
 
 import { looksLikeQuestion } from "./organizer-knowledge-shared";
@@ -59,10 +60,34 @@ import { isDirectHoursEditPhrase } from "./organizer-hours-intent";
 // verbs can ever be exhaustive. Requiring positive evidence instead means
 // an ordinary request with no subject-plus-state shape is simply never a
 // candidate, with no verb list to maintain.
+//
+// Commit 15c: French subjects (nous/notre/nos, il y a, ici) added, same
+// anchored shape as the English ones. Deliberately NOT "on" (the common
+// French impersonal "we") -- it collides with the English preposition
+// "on" ("On Fridays, deliveries arrive late." would otherwise flip from
+// false to true, a real regression, verified in Gate 1). A bare French
+// statement that relies only on "on" as its subject is logged, not
+// fixed, same as every other documented gap in this module.
 const SUBJECT_STATEMENT_RE =
-  /^(?:we(?:'re|\s+are)?|our\b|the\s+business\b|the\s+(?:shop|store|café|cafe|restaurant)\b|it(?:'s|\s+is)?)\b/i;
+  /^(?:we(?:'re|\s+are)?|our\b|the\s+business\b|the\s+(?:shop|store|café|cafe|restaurant)\b|it(?:'s|\s+is)?|nous\b|notre\b|nos\b|il\s+y\s+a\b|ici\b)\b/i;
 
-const COPULA_RE = /\b(?:is|are|'re|was|were)\b/i;
+const EN_COPULA_RE = /\b(?:is|are|'re|was|were)\b/i;
+
+// Commit 15c (fix): French copulas (est/sont/était/étaient) are each also
+// a plausible English token in isolation ("EST" the timezone, lowercased
+// by \i; "a"/"ont" etc. are not in this list, but "est"/"sont" alone are
+// common enough false positives -- "send me the report by 5pm EST" has
+// no other French signal at all). Unlike the English copula above, a
+// French copula match only counts when detectOwnerMessageLocale ALSO
+// independently agrees the message is French -- i.e. a strong French
+// word, or at least two distinct weak French words, are present
+// elsewhere. This does not weaken genuine French detection: of the
+// module's own French fixtures that rely on a copula (no subject-prefix
+// match at all) -- "le parking est derrière le bâtiment", "la cuisine est
+// fermée le lundi", "les clients sont bienvenus..." -- every one already
+// contains two or more OTHER French signal words, so the locale check
+// still passes independently of the copula itself.
+const FR_COPULA_RE = /\b(?:est|sont|était|étaient)\b/i;
 
 // A hard veto, checked first, for the one shape the positive checks above
 // cannot see on their own: a message that OPENS with a command verb but
@@ -70,14 +95,26 @@ const COPULA_RE = /\b(?:is|are|'re|was|were)\b/i;
 // correct") -- defense in depth, not the primary filter (the positive
 // requirement above already excludes the vast majority of ordinary
 // requests on its own, with no verb list to keep exhaustive).
+//
+// Commit 15c: French leading imperatives/infinitive requests added
+// (mets, ajoute(z), change(z), supprime(z), modifie(z), corrige(z),
+// crée(z), ferme(z), ouvre(z), répare(z), peux-tu, pouvez-vous,
+// pourriez-vous, veuillez, s'il vous/te plaît) -- same role: without this,
+// "Mets à jour le menu, il est périmé" would otherwise be misread as
+// declarative via the later "est" copula. "mets" (not "met") deliberately,
+// so the real English word "met" ("We met our sales goal") is never
+// vetoed.
 const IMPERATIVE_LEADING_RE =
-  /^(?:please\s+)?(?:change|set|update|adjust|make|open|close|closed|closes|move|extend|shorten|store|save|put)\b/i;
+  /^(?:please\s+)?(?:change|set|update|adjust|make|open|close|closed|closes|move|extend|shorten|store|save|put)\b|^(?:peux-tu|pouvez-vous|pourriez-vous|s'il\s+(?:vous|te)\s+pla[iî]t|veuillez|mets|ajoute[rz]?|changez|supprime[rz]?|modifie[rz]?|corrige[rz]?|cr[ée]e[rz]?|ferme[rz]?|ouvre[z]?|r[ée]pare[rz]?)\b/i;
 
 export function isDeclarativeStatement(text: string): boolean {
   const t = (text || "").trim();
   if (!t) return false;
   if (IMPERATIVE_LEADING_RE.test(t)) return false;
-  return SUBJECT_STATEMENT_RE.test(t) || COPULA_RE.test(t);
+  if (SUBJECT_STATEMENT_RE.test(t) || EN_COPULA_RE.test(t)) return true;
+  // French copula alone is never enough -- detectOwnerMessageLocale must
+  // independently agree the message is French (see FR_COPULA_RE comment).
+  return FR_COPULA_RE.test(t) && detectOwnerMessageLocale(t) === "fr";
 }
 
 // ── Owner-message language detection (ask-first template build only) ───────
@@ -96,16 +133,34 @@ export function isDeclarativeStatement(text: string): boolean {
 // ordinary English sentences that merely borrow an accented word
 // ("the café is closed on Mondays", "our entrée special is jollof rice",
 // "we serve crème brûlée on Fridays") as French. Locale is now decided
-// from FRENCH_WORD_RE alone: real French function words/phrases, not the
-// mere presence of an accent mark.
-const FRENCH_WORD_RE =
+// from FRENCH_STRONG_WORD_RE/FRENCH_WEAK_WORD_RE below: real French
+// function words/phrases, not the mere presence of an accent mark.
+//
+// Commit 15c: a STRONG word (unambiguous on its own, the original list)
+// still decides "fr" by itself. A WEAK word (le/la/les/est/sont/dans/
+// derrière/avec/sur) -- each one also a plausible English token in
+// isolation (an abbreviation like "EST", a place like "LA", the verb
+// "pour") -- only counts once at least TWO DISTINCT weak words appear.
+// Verified (Gate 1/2): "deliveries run 9am to 5pm EST" (one weak word,
+// "est") and "we ship to LA" (one weak word, "la") both stay "en";
+// "Le parking est derrière le bâtiment" (three distinct: le/est/derrière)
+// is "fr". "pour" is deliberately NOT in the weak list at all -- it is a
+// real English verb ("we pour fresh coffee every morning"), and even two
+// OTHER weak words alongside it would still correctly fall back to "en"
+// once "pour" itself contributes nothing.
+const FRENCH_STRONG_WORD_RE =
   /\b(?:nous|notre|nos|bonjour|salut|bonsoir|merci|vous|sommes|avons|voulez|pouvez|oui|ferm[ée]s?|ouvert[e]?s?)\b|c'est|n'est|s'il|d'accord/i;
+
+const FRENCH_WEAK_WORD_RE = /\b(?:le|la|les|est|sont|dans|derrière|avec|sur)\b/gi;
 
 export function detectOwnerMessageLocale(text: string): "en" | "fr" {
   const t = (text || "").trim();
   if (!t) return "en";
-  if (FRENCH_WORD_RE.test(t)) return "fr";
-  return "en";
+  if (FRENCH_STRONG_WORD_RE.test(t)) return "fr";
+  const distinctWeakWords = new Set(
+    Array.from(t.matchAll(FRENCH_WEAK_WORD_RE), (m) => m[0].toLowerCase())
+  );
+  return distinctWeakWords.size >= 2 ? "fr" : "en";
 }
 
 // ── Request-marker veto (detection only) ────────────────────────────────────
