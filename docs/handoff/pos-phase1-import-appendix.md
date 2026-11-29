@@ -1,8 +1,8 @@
 # POS Phase 1 import appendix: DDL / RLS / flow for owner approval
 
-**Status:** PROPOSED. Docs only. No SQL applied, no migration file written, no commit, no push. Owner decisions Q1-Q10 recorded below (29 Nov 2026).  
-**Worktree:** `C:\Users\Youngyz\aldriva-pos-import-design` (detached at `983cc7352`, `origin/staging`, fetched before worktree creation).  
-**Base:** `origin/staging @ 983cc7352` (Merge PR #26 feat/pos-phase1-migrations).  
+**Status:** APPROVED 29 Nov 2026 (owner approved the revised wording). Docs only. No new SQL applied, no new migration file written, no commit, no push. Owner decisions Q1-Q10 recorded below (29 Nov 2026); revisions of 29 Nov 2026 (permissions, choice A, retention, limits, mapping-first flow) are incorporated.  
+**Worktree (this revision):** `C:\Users\Youngyz\aldriva-pos-289` (branch `feat/pos-import-289`).  
+**Base:** `origin/staging @ 639ca721c` (Merge PR #27 docs/pos-import-appendix). The original design was written on `983cc7352` (PR #26).  
 **Scope:** Migration 289+ spreadsheet import for POS Phase 1. This appendix is the DDL/RLS/flow design gate required before any import migration is drafted or coded. It builds on applied migrations 281, 287, 288 and on the owner-approved Appendix A in `docs/handoff/pos-design.md`.
 
 **Read first (this design was checked against):**
@@ -62,7 +62,7 @@
 | `item_type` | text NOT NULL default `supply`, CHECK in `('product','raw_material','supply','packaging','asset','spare_part','internal')` | **Q7:** `product` for product and menu sellables, `supply` for services unless an `item_type` column is given; inventory-item-only rows default to `supply` unless explicit `item_type` given. Validate against CHECK list. |
 | `unit` | text NOT NULL default `piece`, `char_length(unit) BETWEEN 1 AND 30` | Required/defaulted. |
 | `cost_price` | numeric(14,4) NULL, `>=0` | Optional; decimal string parsed exactly (D3). |
-| `selling_price` | numeric(14,4) NULL, `>=0` | Optional; decimal string parsed exactly (D3). **Q8:** CSV price fills `inventory_items.selling_price` only. |
+| `selling_price` | numeric(14,4) NULL, `>=0` | Optional; decimal string parsed exactly (D3). **Q8:** the CSV price always fills `inventory_items.selling_price`. Products: only there. Menu items and services also fill their own `price` (see Q8). |
 | `min_stock` | numeric(14,3) NOT NULL default 0, `>=0` | Optional/default 0. |
 | `reorder_quantity` | numeric(14,3) NULL, `>=0` | Optional. |
 | `is_active` | boolean NOT NULL default true | Import default true unless explicit. |
@@ -265,24 +265,26 @@ Indexes: `(batch_id, row_number)`, `(batch_id, severity)`, `(business_id, create
 
 ### B.2 Flow
 
-1. **Upload (server action / route, authenticated).** CSV only. Enforce auth, `pos_can_manage(p_business_id,NULL)` and `inventory_can_manage(p_business_id, selected branch/location scope)`, file size <= 2 MB, UTF-8/BOM/CRLF tolerant, filename sanitized, SHA-256 computed. Store original file in a **private storage bucket/path** scoped by business/batch; never public. Create batch as `uploaded` with `storage_path` and `expires_at = now() + interval '30 days'`.
+1. **Upload to the server (authenticated).** CSV only. Enforce auth and the E.1 permissions against the chosen location, file size <= 2 MB, UTF-8/BOM/CRLF tolerant, filename sanitized, SHA-256 computed. Nothing is saved yet.
 
-2. **Parse (server-side only).** Read from private storage/server buffer; never trust client parse for commit. CSV parser handles quoted fields, commas/newlines in quotes, UTF-8 BOM, CRLF/LF. Reject binary/XLSX. Limits: 5,000 data rows, 100 columns, 2 MB, 2,000 chars/cell, bounded parsed JSON size.
+2. **Parse (server-side only).** Read the uploaded buffer on the server; never trust client parse for commit. The CSV parser handles quoted fields, commas/newlines in quotes, UTF-8 BOM, CRLF/LF. Reject binary/XLSX. Limits are in E.4, including the row size limit.
 
-3. **Map columns.** User maps CSV headers to canonical fields. Mapping stored in batch options. Batch selects one existing default menu section (Q4). CSV may include `section` naming another existing section; unknown/missing => `draft_incomplete`. Service category name may be supplied; unknown => warning, category left empty (Q5).
+3. **Choose mapping and default menu section BEFORE the batch is created.** The user maps CSV headers to canonical fields and picks one existing default menu section (Q4). A CSV `section` column may name another existing one; unknown or missing => `draft_incomplete`. A service category name may be supplied; unknown => warning, category left empty (Q5).
 
-4. **Validate.** Server-side validation creates normalized values and row errors. Statuses: `valid`, `warning`, `draft_incomplete`, `error`.
+4. **Validate ALL rows before saving.** The server validates every row in memory and builds normalized values and row errors. Statuses: `valid`, `warning`, `draft_incomplete`, `error`. A file that would exceed 25,000 errors is refused with a clear message and nothing is saved.
    - **Fundamentals missing** (no SKU and no unique barcode, or no name) => `error`.
    - **Fundamentals valid but sellable incomplete** => `draft_incomplete`, missing fields listed; no placeholder content.
    - Q6: barcode matches one item but SKU differs => `error` `barcode_sku_conflict`.
    - Q7: item_type default/validation.
-   - Q8: CSV price fills `inventory_items.selling_price` only; no `stripe_price_id`.
+   - Q8: products: CSV price fills `inventory_items.selling_price` only, no `stripe_price_id`. Menu items: also `menu_items.price` (missing or invalid => `draft_incomplete`). Services: also `services.price` (optional).
    - Q3: product publish column ignored/treated as not-applicable; products remain `pending_review`.
    - D3: price decimals beyond currency exponent => error.
 
-5. **Preview.** UI reads staging rows/errors via SELECT RLS. Show counts and per-row status; downloadable validation report.
+5. **Save.** Create the batch as `uploaded` (mapping and default section stored in `options` and not changeable afterwards; `expires_at = now() + 30 days`), store the original file in the private bucket/path scoped by business and batch (never public), then stage rows and errors in chunks. If a save step fails the batch is set `failed` and the stored object is deleted. Changing the mapping or the default section later means a new import (new batch).
 
-6. **Commit (server action loops chunks of 200, resumable by batch id).** Q10: a server action owns chunking. It loads batch by id, verifies caller identity/permissions on every run, selects next uncommitted eligible rows, and calls `pos_import_commit_chunk(...)` for at most 200 rows per RPC transaction. Resume is by batch id: already committed/skipped/error rows are not re-applied; committed batch returns stored summary.
+6. **Preview.** UI reads staging rows/errors via SELECT RLS. Show counts and per-row status; downloadable validation report.
+
+7. **Commit (server action loops chunks of 200, resumable by batch id).** Q10: a server action owns chunking. It loads batch by id, verifies caller identity/permissions on every run, selects next uncommitted eligible rows, and calls `pos_import_commit_chunk(...)` for at most 200 rows per RPC transaction. Resume is by batch id: already committed/skipped/error rows are not re-applied; committed batch returns stored summary.
    - Valid complete sellable row: upsert inventory item + sellable + link in same transaction.
    - Valid fundamentals but incomplete sellable: create/update inventory item only, no sellable, no link, `draft_incomplete` with missing-field list.
    - Inventory-item-only row (Q9): create/update inventory item only; no sellable, no link; status `valid`/`committed` as appropriate, not `draft_incomplete` unless fundamentals missing.
@@ -302,7 +304,7 @@ Indexes: `(batch_id, row_number)`, `(batch_id, severity)`, `(business_id, create
 ### B.4 Retention / storage
 
 - **Storage bucket:** private. Original CSV files are stored in a private bucket/path scoped by business and batch; access only through authenticated server-side paths/service role with authorization checks. Never public URLs.
-- **Retention:** staging rows and stored CSV deleted after 30 days. `pos_import_batches.expires_at` is set on upload (`now() + 30 days`). A scheduled cleanup job (a Vercel cron route, designed in B.4.1) deletes expired batch storage objects and staging rows/batches; audit log retains a minimal metadata event (`batch_id`, business, filename hash, counts, deleted_at) but no raw CSV content or row payloads.
+- **Retention:** uncommitted batches: staging rows and stored CSV are deleted 30 days after upload (`expires_at` set at upload). Committed batches: kept 30 days after commit (the commit in 290 sets `expires_at` to commit time + 30 days), then deleted. The duplicate-file block does NOT expire: it lives in the permanent, hash-only table `pos_import_committed_files` (written by 290 in the same transaction as the commit, never touched by cleanup). SKU matching stays the second safety net. `pos_import_batches.expires_at` is set on upload (`now() + 30 days`). A scheduled cleanup job (a Vercel cron route, designed in B.4.1) deletes expired batch storage objects and staging rows/batches; audit log retains a minimal metadata event (`batch_id`, business, file SHA-256 fingerprint, counts, deleted_at; no filename) but no raw CSV content or row payloads.
 - **Cleanup safety:** do not delete batches still `committing`; cleanup should mark/cancel stale expired non-committed batches or skip with audit.
 
 #### B.4.1 Storage drivers, cleanup job and retention audit (added 29 Nov 2026)
@@ -315,8 +317,8 @@ Evidence read from the repo: `lib/media/driver-policy.ts` (`canUsePrivateR2Media
 - **Cleanup route** `app/api/cron/pos-import-retention/route.ts`: exports GET and POST, authenticated with `isAuthorizedCronRequest`. Dry run by default. A live run needs both `?live=1` and `ENABLE_POS_IMPORT_RETENTION_DELETE=1`, as in memory-retention.
 - **Cleanup order, per expired batch.** Skip batches in status `committing`. Delete the stored object first (object already gone counts as success). Only then call the service-role-only RPC `pos_import_cleanup_expired_batch(batch_id)`. The RPC re-checks `expires_at` and status, deletes the batch rows, and writes one `pos_import_retention_cleanup` audit row (metadata only: batch id, business, file SHA-256, counts, deleted_at). If the object delete fails, the rows stay and the next run retries.
 - **Cancelled batches.** Cancelling a batch writes a `pos_import_batch_cancelled` audit row with the cancelling user as actor.
-- **Schedule.** A fifth entry in `vercel.json`, daily, is a Phase 1 code task and not part of a migration. R2 production backstop: a manual 31-day lifecycle rule on the `pos-import/` prefix, a dashboard task that never replaces the cron. The Supabase bucket has no lifecycle rule; the cron is the only cleanup there.
-- **Owner confirmation needed.** Deleting a committed batch after 30 days removes its committed-SHA idempotency guard, so the same file uploaded later is treated as a new batch. SKU matching remains the real idempotency. Confirm this is acceptable.
+- **Schedule.** The fifth `vercel.json` cron (daily) is APPROVED by the owner (29 Nov 2026) and is a Phase 1 code task, not part of a migration. R2 production backstop: a manual 31-day lifecycle rule on the `pos-import/` prefix, a dashboard task that never replaces the cron. The Supabase bucket has no lifecycle rule; the cron is the only cleanup there.
+- **Owner decision (29 Nov 2026):** committed batches are kept 30 days after commit, but the same-file block is permanent (hash-only table `pos_import_committed_files`). `create_batch` accepts `options.allow_reimport = true` (same permission, audited) to start a new batch for a committed file.
 - **VERIFIED from migration 288 (L300-339).** `pos_audit_write(uuid, text, text, uuid, jsonb)` has no actor argument and always records `auth.uid()`; `pos_audit_logs.actor_user_id` is nullable; event types are only length-checked (1..80), so no allow-list needs extending for the `pos_import_*` events. A service_role call with no user subject therefore writes a NULL actor, and `details.via` is `service_role`. The function is revoked from service_role, so only SECURITY DEFINER RPCs can write audit rows.
 - **UNVERIFIED.** Whether the staging Vercel project has `R2_PRIVATE_BUCKET` and `CRON_SECRET` set (staging must use the Supabase driver regardless); whether Vercel cron on this plan allows a fifth entry.
 
@@ -331,7 +333,7 @@ Evidence read from the repo: `lib/media/driver-policy.ts` (`canUsePrivateR2Media
 | `products` | `stripe_price_id` text | No local numeric price | Stripe source of truth. **Q8:** no `stripe_price_id` in v1 import; report states online price still needs Stripe price. |
 | `menu_items` | `price numeric(12,2)`, `promo_price numeric(12,2)` nullable | Major-unit decimal | Local catalog/display price. |
 | `services` | `price numeric(12,2)` nullable (219) | Major-unit decimal | NULL means price on request. |
-| `inventory_items` | `cost_price numeric(14,4)`, `selling_price numeric(14,4)` nullable | Major-unit decimal | **Q8:** CSV price fills `inventory_items.selling_price` only. |
+| `inventory_items` | `cost_price numeric(14,4)`, `selling_price numeric(14,4)` nullable | Major-unit decimal | **Q8:** the CSV price always fills `inventory_items.selling_price`. Products: only there. Menu items and services also fill their own `price` (see Q8). |
 | `pos_sellable_inventory_links` | none | n/a | Links sellable to inventory item/location; no price. |
 | `pos_settings` | `currency char(3)` | ISO code | Migration 288 fixed allow-list. |
 
@@ -345,7 +347,7 @@ Use the fixed allow-list in `db/migration_288_pos_phase1_foundation.sql` as SQL/
 
 ### C.4 Conversion/storage by target
 
-- **Inventory cost/selling price:** `numeric(14,4)`; reject excess decimals beyond currency exponent; never round. Q8 means CSV product/menu/service price input maps to inventory selling price only where applicable.
+- **Inventory cost/selling price:** `numeric(14,4)`; reject excess decimals beyond currency exponent; never round. Per Q8 the CSV price always fills `inventory_items.selling_price`; menu items and services also fill their own price column (next bullet).
 - **Menu item/service price:** parse exact decimal string; store as `numeric(12,2)` only when exactly representable in currency exponent; never round.
 - **Product:** no local price column. No `stripe_price_id` in v1. Report must state online price still needs a Stripe price.
 - **POS money helper:** bigint minor units, exact string parsing, no floats.
@@ -370,12 +372,15 @@ No rounding for import price parsing/conversion. `round_half_up` only for POS ta
 
 ## E. Permissions, scope, audit, limits
 
-### E.1 Permissions
+### E.1 Permissions (revised 29 Nov 2026)
 
-- **Required:** `pos_can_manage(p_business_id, NULL/branch scope as needed)` AND `inventory_can_manage(p_business_id, p_branch_id_or_NULL_as_defined)` for the selected location/branch. 
-- **Read preview/report:** `pos_can_manage` minimum; no anonymous/public access.
-- **RPC auth:** SECURITY DEFINER, owner postgres, pinned `search_path`. Checks: business exists, caller authenticated (or explicitly authorized service_role for non-user system job - not used for user-initiated commit), required permissions, batch belongs to business, location/branch scope valid. Forbidden/not-found returns generic not-allowed.
-- **User-initiated commit identity:** server action loops chunks as the authenticated user; commit RPC must validate `auth.uid()`/permission context and must not be callable as a user-initiated path that runs under service_role without the user's identity. Any service_role path is system-only, separately authorized, and audited.
+- **New key `pos.import.manage`** ("Import products by CSV"), created by 289, granted to the built-in owner, admin and manager roles (as in 287), not to viewer. `domain` is generated from the key prefix and is not set. The 289 preflight stops if the key already exists.
+- **Required to create a batch, add rows, set status or cancel:** `staff_has_permission(pos.import.manage)` AND `inventory_can_manage`, each checked against the CURRENT branch of the selected location. Anyone whose role holds the key (branch manager, cashier, custom role) can import within their own branch access. A location with no branch needs all-branch access (owner and business-wide routes pass). This replaces the earlier `pos_can_manage` with NULL branch rule.
+- **Active location:** add rows and set status need an active location. Cancel uses the current branch of the location; if the location is gone, cancel needs business-wide access.
+- **Viewing** batches, rows and errors: only for locations where the user passes both checks, including other people's imports there.
+- **Committed-file duplicate block** stays business-wide, so `create_batch` may report an `existing_committed_batch_id` the caller cannot view; 289 returns that id only while the batch still exists and the caller may view it; otherwise it returns `existing_committed` with the commit date.
+- **RLS helper note:** a helper used inside an RLS policy needs EXECUTE for `authenticated` (`pos_import_require_user` has none today).
+- **RPC rules unchanged:** SECURITY DEFINER, owner postgres, pinned `search_path`, generic not-allowed errors; user-initiated commit never runs as service_role without the user's identity. Any service_role path is system-only, separately authorized and audited.
 
 ### E.2 Per-branch scope
 
@@ -384,7 +389,7 @@ No rounding for import price parsing/conversion. `round_half_up` only for POS ta
 
 ### E.3 Audit
 
-- Write `pos_audit_logs` via `pos_audit_write` for: batch created, validation completed, commit chunk started/completed/failed, batch committed, batch cancelled (`pos_import_batch_cancelled`, actor = cancelling user), retention cleanup (`pos_import_retention_cleanup`, one row per cleaned batch, actor NULL, written only by the service-role-only cleanup RPC; metadata only). Verified in 288: `pos_audit_write` always records `auth.uid()` (NULL for a service_role call with no user subject) and `actor_user_id` is nullable, so the NULL-actor cleanup row works. It will also accept a NULL-actor commit, so the commit RPC itself must refuse `auth.uid() IS NULL` before any write. Do not log raw CSV contents or full row payloads; log batch id, row counts, SHA-256, filename, actor, branch/location, summary.
+- Write `pos_audit_logs` via `pos_audit_write` for: batch created, validation completed, commit chunk started/completed/failed, batch committed, batch cancelled (`pos_import_batch_cancelled`, actor = cancelling user), retention cleanup (`pos_import_retention_cleanup`, one row per cleaned batch, actor NULL, written only by the service-role-only cleanup RPC; metadata only). Verified in 288: `pos_audit_write` always records `auth.uid()` (NULL for a service_role call with no user subject) and `actor_user_id` is nullable, so the NULL-actor cleanup row works. It will also accept a NULL-actor commit, so the commit RPC itself must refuse `auth.uid() IS NULL` before any write. Audit detail: the validation-completed and batch-cancelled entries include branch, location, filename and summary counts; the retention cleanup entry includes batch id, business, file SHA-256, counts and deleted_at and NO filename. Never log raw CSV contents or row payloads.
 - `pos_audit_logs` is append-only.
 
 ### E.4 Limits
@@ -400,7 +405,24 @@ No rounding for import price parsing/conversion. `round_half_up` only for POS ta
 | CSV encoding | UTF-8 (BOM accepted) | Parse |
 | File type | CSV only | Upload/parse sniff |
 | Concurrent commits per batch | 1 | batch status lock / advisory lock / row lock |
-| Retention | 30 days | `expires_at` + cleanup job |
+| Retention | 30 days (uncommitted: after upload; committed: after commit) | `expires_at` + cleanup job |
+| Errors per batch | 25,000 | `pos_import_stage_rows` refuses beyond it; the app shows a clear message and saves nothing |
+| Per RPC call | 500 rows, 2,000 errors | RPC guard |
+| Row size | 128 KB per row (octet_length of the row raw JSON text) | App parse and `pos_import_stage_rows`; error `row_too_large` with the row number |
+
+Note: 100 columns x 2,000 characters can reach 200,000 characters, above the 128 KB per-row SQL limit, so the row size limit is enforced and tested. Exact error and hint names are fixed when 289 is drafted. The proof has one case each for the 25,000 error limit and the row size limit.
+
+### E.5 Choice A: one-branch importer (29 Nov 2026)
+
+A user without business-wide access CAN, through import: add new inventory items with opening stock at an allowed branch, and add opening stock for an existing item that has no stock history at that location.
+
+CANNOT, through import: change an existing item, add or change what is sold under it (sellable or link), or publish. The report says skipped. New menu items and services stay unpublished.
+
+Those blocked actions need business-wide access: BOTH the import and inventory checks with no branch limit. Migration 290 enforces this in the database.
+
+Consequence for owner decision 1 above: the create-item-plus-sellable-plus-link behavior applies to business-wide importers. For a one-branch importer a new row creates the inventory item and opening stock only; the sellable and link are reported as skipped.
+
+Why: direct database access lets a one-branch user record stock but not add shared items; import deliberately allows adding new items.
 
 ---
 
@@ -434,21 +456,28 @@ Report full filenames. Do not take a number that appears on any ref/worktree, in
 
 ### Mirror timestamps (recomputed after 288's `20261127200000`)
 
-- 289 -> `supabase/migrations/20261127201000_migration_289_pos_import_staging_and_batch_rpcs.sql`
+- 289 -> `supabase/migrations/20261127201000_migration_289_pos_import_staging.sql`
 - 290 -> `supabase/migrations/20261127202000_migration_290_pos_import_commit.sql`
 
 Re-check ordering/collisions before creating mirrors. Mirrors byte-identical, no rollback/verification mirrors.
 
 ### Verification / rollback / proof cases
 
-- **Forward:** read-only preflight asserting 281/287/288 present, required helpers exist, expected ACLs, and no conflicting 289/290 objects. One transaction.
-- **Rollback:** fail-closed. Refuse if dependent objects/data exist in unsafe state; or refuse if any committed import batch exists unless explicitly acknowledged by owner-approved destructive rollback procedure. Never restore 7-arg movement or touch 281/288 objects.
-- **Verification:** read-only SQL checks for objects, grants, RLS enabled, policies, indexes, constraints (including partial unique committed SHA index), function signatures, and no PUBLIC/anon/authenticated writes.
+- **Forward:** read-only preflight asserting 281/287/288 present, required helpers exist, expected ACLs, no conflicting 289/290 objects, the `pos.import.manage` key does not already exist, and no `pos-import` bucket exists. One transaction, with `NOTIFY pgrst, 'reload schema';` after COMMIT.
+- **Rollback:** fail-closed, one transaction, no CASCADE, never touches `pos_audit_logs`. Locks the four import tables (ACCESS EXCLUSIVE) before the empty checks and compares exact function signatures, not only names. Refuses if any import batch, row, error or committed-file record exists (the committed-file rows are the permanent record), if any object is stored in the `pos-import` bucket, if any unexpected `pos_import_*` object exists, if any role other than the three built-ins (owner, admin, manager) holds `pos.import.manage` (disabled roles included), or if the key appears in `entity_role_permission_defaults`. Only then does it drop the objects, remove the three grants and remove the key. It never deletes the bucket: Supabase protect triggers reject a direct delete, which would undo the whole transaction, and the `storage.allow_delete_query` bypass is not used. An empty bucket is deleted by hand in the Dashboard afterwards (the new 289 preflight refuses while the bucket exists). Never restore 7-arg movement or touch 281/288 objects.
+- **Verification:** read-only SQL checks for objects, grants, RLS enabled, policy USING conditions (not only count and roles), indexes, constraints (including the unique key (business_id, file_sha256) on `pos_import_committed_files`, the absence of the old partial committed-SHA index, and composite FKs), which column each SET NULL clears, exact function signatures, the pinned `search_path` value, column-level write grants (`has_any_column_privilege`), triggers enabled on the right tables, and no PUBLIC/anon/authenticated writes. New: the `pos.import.manage` key is active and held by exactly the three built-in roles right after apply.
 - **Proof:** raw SQL proof rolled back. Must include:
-  - **Manager succeeding:** authorized manager/owner with `pos.settings.manage` + `inventory.manage` can create batch, validate, and commit a valid row.
-  - **No-permission user refused:** user lacking required permission cannot create/commit/read unauthorized batch; gets not-allowed.
+  - **Permission cases:**
+    - A custom cashier role holding both keys succeeds at its own branch and is refused at another branch.
+    - A role with only the import key is refused. A role with only the inventory key is refused. A viewer is refused.
+    - The branch-mismatch case uses the business owner, so the mismatch is the cause of the refusal.
+    - A location with no branch; a location moved, inactive or gone.
+    - View policies per branch, including other people's imports at an allowed location.
+    - Empty status (`pos_import_bad_status`), the 25,000 error limit, the row size limit.
+    - Refused test users must NOT be platform admins.
+  - **No-permission user refused:** a user lacking the required keys at the branch of the location cannot create/commit/read an unauthorized batch; gets not-allowed.
   - **User-initiated commit never runs as service_role without the user's identity:** six concrete cases, each asserting the exact SQLSTATE and hint plus real row counts; a skipped case FAILS (hint names are fixed when 289/290 are drafted):
-    - P1 commit as a user: `SET LOCAL ROLE authenticated` with that user's JWT subject, user passes `pos_can_manage` and `inventory_can_manage`; commit one chunk; assert the row results and that the audit row's actor equals that user's id (not NULL, not a service identity). `SET LOCAL ROLE` alone leaves `auth.uid()` NULL, so set the JWT subject the same way the 281 proof does (read that proof before drafting).
+    - P1 commit as a user: `SET LOCAL ROLE authenticated` with that user's JWT subject, user passes `pos.import.manage` and `inventory_can_manage` at the location branch; commit one chunk; assert the row results and that the audit row's actor equals that user's id (not NULL, not a service identity). `SET LOCAL ROLE` alone leaves `auth.uid()` NULL, so set the JWT subject the same way the 281 proof does (read that proof before drafting).
     - P2 no permission: an authenticated user with neither permission is refused with `pos_forbidden`; zero rows written, zero audit rows.
     - P3 service_role without user identity: a service_role session with no user subject calls the commit RPC; it is refused by the commit RPC's own `auth.uid() IS NULL` check (`pos_audit_write` would not refuse it); zero rows written, zero audit rows.
     - P4 cross-tenant: a user who manages business A cannot commit a batch of business B; generic not-allowed.
@@ -463,7 +492,7 @@ Re-check ordering/collisions before creating mirrors. Mirrors byte-identical, no
   - Q4: unknown/missing menu section => `draft_incomplete`; never create section.
   - Q5: unknown service category => warning, category empty, never created.
   - Q3: product created `pending_review`, never active by import; publish column applies only to menu items/services.
-  - Q8: CSV price fills `inventory_items.selling_price` only; report states online Stripe price still needed; no `stripe_price_id`.
+  - Q8: product price fills `inventory_items.selling_price` only (report states online Stripe price still needed, no `stripe_price_id`). Menu item price fills `menu_items.price` and `inventory_items.selling_price` (missing or invalid => `draft_incomplete`). Service price fills `services.price` and `inventory_items.selling_price`.
   - Q9: inventory-item-only row supported; vehicles excluded/rejected.
   - Cross-tenant product/menu/service/location rejected.
   - Audit rows written and append-only.
@@ -479,7 +508,7 @@ Re-check ordering/collisions before creating mirrors. Mirrors byte-identical, no
 1. **Product required fields vs draft-incomplete (resolved by Q1).** Missing required DB product fields no longer create placeholder products. Rows with valid fundamentals but incomplete sellable create inventory item only, no sellable, no link, `draft_incomplete`. This avoids invalid DB inserts and placeholder content.
 2. **Product insert RLS requires `status='pending_review'`.** Compatible with Q3. RPC still must be deliberate/audited; no import path may set product active.
 3. **Product owner/business ownership rules live in app code.** Q2 sets `owner_id` to acting user; RPC must still validate business/tenant consistency.
-4. **Stripe price gap.** Q8: CSV price goes to `inventory_items.selling_price` only; report must state online price still needs Stripe price; no `stripe_price_id` in v1.
+4. **Stripe price gap.** Q8: for products the CSV price goes to `inventory_items.selling_price` only; report must state online price still needs Stripe price; no `stripe_price_id` in v1.
 5. **Menu section required.** Q4: batch default existing section or CSV named existing section; unknown/missing => `draft_incomplete`; never create.
 6. **Opening stock double-apply.** Prior movement at location => `stock_skipped_existing` with per-row message.
 7. **Wrapper permission/scope.** User-initiated commit must preserve user identity; never run as service_role without user identity.
