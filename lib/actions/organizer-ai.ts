@@ -17,6 +17,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { getEntityRole, ENTITY_ROLES_ALL, ENTITY_ROLES_MANAGE } from "@/lib/entity-auth";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { runOrganizerAssistantTurn, AssistantTurnResult } from "@/lib/ai/organizer-assistant-engine";
+import type { ActionProposalResult } from "@/lib/ai/organizer-tools";
 import { TenantToolContext, logToolInvocation } from "@/lib/ai/tools/tenant/tool-context";
 import { AIMessage } from "@/lib/ai/types";
 import { ACTION_REGISTRY } from "@/lib/ai/registry";
@@ -44,7 +45,12 @@ export type SendMessageErrorCode =
 export interface SendMessageResult {
   ok: boolean;
   text?: string;
-  proposal?: unknown;
+  proposal?: ActionProposalResult | null;
+  /** Commit 15b: additional proposals beyond the first, when one owner
+   * message contained several statements and 2+ were confirmed via the
+   * ask-first LIST flow. Strictly additive -- `proposal` keeps its exact
+   * existing meaning, this is undefined on every pre-15b response shape. */
+  additionalProposals?: ActionProposalResult[];
   conversationId?: string;
   error?: string;
   code?: SendMessageErrorCode;
@@ -208,11 +214,20 @@ export async function sendOrganizerMessageAction(
     metadata: {
       has_proposal: Boolean(turnResult.proposal),
       proposal_id: turnResult.proposal?.proposalId || null,
+      // Commit 15b: the proposal ids beyond the first, when one owner
+      // message produced several notes via the ask-first LIST flow.
+      // snake_case to match every other key already on this row.
+      additional_proposal_ids: (turnResult.additionalProposals || []).map((p) => p.proposalId),
       tool_steps: turnResult.toolStepsCount,
       // Commit 15a: marks this exact reply as the ask-first conversational-note
       // prompt, so a later "yes" can anchor its recovery to this specific row
       // via history metadata (role + kind + anchored template, all three).
+      // Commit 15b: "note_ask_first_list" is the SAME marker for the list
+      // template -- step 2c's recovery gates on this string matching the
+      // template it actually reads back, so the two kinds are never
+      // interchangeable.
       ...(turnResult.refusalReason === "note_ask_first" ? { kind: "note_ask_first" } : {}),
+      ...(turnResult.refusalReason === "note_ask_first_list" ? { kind: "note_ask_first_list" } : {}),
     },
   });
 
@@ -220,6 +235,7 @@ export async function sendOrganizerMessageAction(
     ok: true,
     text: turnResult.text,
     proposal: turnResult.proposal,
+    additionalProposals: turnResult.additionalProposals,
     conversationId: currentConvId,
   };
 }

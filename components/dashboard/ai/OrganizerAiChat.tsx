@@ -21,6 +21,11 @@ interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   proposal?: ActionProposalData | null;
+  /** Commit 15b: additional proposals beyond the first, when one owner
+   * message contained several statements and 2+ were confirmed via the
+   * ask-first LIST flow. Strictly additive -- `proposal` keeps its exact
+   * existing meaning (the first/only one), rendered the same way below. */
+  additionalProposals?: ActionProposalData[] | null;
   createdAt: Date;
 }
 
@@ -195,6 +200,7 @@ export default function OrganizerAiChat({
             role: "assistant",
             content: res.text,
             proposal: (res.proposal as ActionProposalData) || null,
+            additionalProposals: (res.additionalProposals as ActionProposalData[]) || null,
             createdAt: new Date(),
           },
         ]);
@@ -288,6 +294,24 @@ export default function OrganizerAiChat({
                   }}
                 />
               )}
+
+              {/* Commit 15b: one owner message can produce several proposals
+                  (the ask-first LIST flow) -- each renders as its own
+                  independent card, keyed by its own proposalId. */}
+              {m.additionalProposals?.map((p, idx) => (
+                <ActionProposalCard
+                  key={p.proposalId}
+                  proposal={p}
+                  orgId={orgId}
+                  onResolved={(status) => {
+                    if (status === "confirmed" && m.additionalProposals) {
+                      m.additionalProposals = m.additionalProposals.map((ap, i) =>
+                        i === idx ? { ...ap, status: "confirmed" } : ap
+                      );
+                    }
+                  }}
+                />
+              ))}
 
               <div
                 className={`mt-1 text-[11px] ${

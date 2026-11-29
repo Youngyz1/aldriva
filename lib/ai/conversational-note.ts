@@ -42,6 +42,7 @@
 
 import { looksLikeQuestion } from "./organizer-knowledge-shared";
 import { isNoteCommand } from "./note-command";
+import { isDirectHoursEditPhrase } from "./organizer-hours-intent";
 
 // ── Declarative-vs-imperative heuristic ─────────────────────────────────────
 //
@@ -167,6 +168,90 @@ export function detectAskFirstNoteCandidate(text: string): string | null {
   return trimmed;
 }
 
+// ── Multi-candidate splitting (commit 15b) ──────────────────────────────────
+//
+// Splits ONLY on hard sentence/line boundaries -- a period/!/? followed by
+// whitespace and an UPPERCASE letter, or an unconditional semicolon/newline.
+// Deliberately NOT "and"/commas: both are common inside one genuine
+// statement ("parking is behind the building and marked with a sign"), and
+// splitting on them risks fragmenting one fact into nonsense pieces. The
+// uppercase-after-punctuation requirement also means an abbreviation/time
+// ("6 p.m.") or an all-lowercase continuation never triggers a false split
+// -- the message is simply treated as one segment, which is always the
+// safe direction (never a WRONG split, only a possibly-merged one; a
+// merged segment still goes through every check below exactly as a single
+// message always has).
+const SEGMENT_SPLIT_RE = /(?<=[.!?])\s+(?=[A-Z])|[;\n]+/;
+
+export function splitIntoNoteSegments(text: string): string[] {
+  return (text || "")
+    .split(SEGMENT_SPLIT_RE)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** Commit 15b: propose at most this many candidates in one ask-first list;
+ * a message producing more than this falls through to the model entirely
+ * (no truncation -- never silently drop a fact the owner mentioned). */
+const MAX_LIST_CANDIDATES = 5;
+
+export type AskFirstDetection =
+  | { kind: "none" }
+  | { kind: "single"; candidate: string }
+  | { kind: "list"; candidates: string[] };
+
+/**
+ * Commit 15b: the one entry point the engine calls for ask-first DETECTION,
+ * single or multi. Splits `text` into raw segments; if there is exactly one
+ * (no sentence/line boundary found at all, OR the whole trimmed message is
+ * otherwise un-splittable), this defers ENTIRELY to the untouched 15a
+ * single-candidate path (detectAskFirstNoteCandidate + the quote-char
+ * check the engine previously applied alongside it) on the WHOLE trimmed
+ * message -- guaranteeing byte-identical behavior for every message 15a
+ * already handled, since a single-segment split result is always equal to
+ * the whole trimmed message by construction.
+ *
+ * With two or more raw segments, EVERY segment must independently pass
+ * every per-statement check already used elsewhere in this module (not a
+ * question, not a note command, declarative, no request marker, no quote
+ * character) PLUS the same hours-carve-out condition the engine's step 4b
+ * uses for a whole message (isDirectHoursEditPhrase + no explicit time) --
+ * an hours-shaped segment is excluded here as a "fact or instruction?"
+ * ambiguity the same way a whole hours-shaped message already is. ANY
+ * segment failing ANY of these checks returns "none" for the WHOLE
+ * message (never a partial list with that segment silently dropped) --
+ * the caller's normal fallthrough then reaches the model, which can
+ * actually answer or act on whatever that segment needed. More than
+ * MAX_LIST_CANDIDATES surviving segments also returns "none" (model),
+ * never truncated.
+ */
+export function detectAskFirstCandidates(text: string): AskFirstDetection {
+  const trimmed = (text || "").trim();
+  if (!trimmed) return { kind: "none" };
+
+  const segments = splitIntoNoteSegments(trimmed);
+
+  if (segments.length <= 1) {
+    const candidate = detectAskFirstNoteCandidate(trimmed);
+    if (!candidate || containsQuoteChar(candidate)) return { kind: "none" };
+    return { kind: "single", candidate };
+  }
+
+  const candidates: string[] = [];
+  for (const segment of segments) {
+    if (looksLikeQuestion(segment)) return { kind: "none" };
+    if (isNoteCommand(segment)) return { kind: "none" };
+    if (!isDeclarativeStatement(segment)) return { kind: "none" };
+    if (REQUEST_MARKER_RE.test(segment)) return { kind: "none" };
+    if (containsQuoteChar(segment)) return { kind: "none" };
+    if (isDirectHoursEditPhrase(segment) && !hasExplicitTime(segment)) return { kind: "none" };
+    candidates.push(segment);
+  }
+
+  if (candidates.length > MAX_LIST_CANDIDATES) return { kind: "none" };
+  return { kind: "list", candidates };
+}
+
 // ── Quote-character exclusion ───────────────────────────────────────────────
 
 // Straight (U+0022) and curly (U+201C/U+201D) double quotes only -- the
@@ -232,6 +317,123 @@ export function recoverAskFirstLocale(assistantText: string): "en" | "fr" | null
   if (ASK_FIRST_RECOVER_EN.test(t)) return "en";
   if (ASK_FIRST_RECOVER_FR.test(t)) return "fr";
   return null;
+}
+
+// ── Ask-first LIST template (commit 15b, server-built only -- never the
+//    model) -- a SEPARATE, differently-worded template from the single-
+//    candidate one above, never interchangeable with it. Recovery below
+//    only ever matches the shape it was built with: a message built by
+//    buildAskFirstText can never be recovered by recoverAskFirstListCandidates,
+//    and vice versa, by construction (the literal wording differs), not by
+//    a shared discriminator -- this is what keeps kind "note_ask_first"
+//    valid only with the single template and kind "note_ask_first_list"
+//    valid only with the list template: the caller gates on BOTH the
+//    stored kind AND the matching recovery function returning non-null. ──
+
+function askFirstListTextEn(candidates: string[]): string {
+  const lines = candidates.map((c, i) => `${i + 1}. "${c}"`).join("\n");
+  return `I noticed you mentioned a few things:\n${lines}\nWant me to save these as notes?`;
+}
+
+function askFirstListTextFr(candidates: string[]): string {
+  const lines = candidates.map((c, i) => `${i + 1}. "${c}"`).join("\n");
+  return `J'ai remarqué plusieurs éléments :\n${lines}\nVoulez-vous que j'enregistre ces éléments comme notes ?`;
+}
+
+export function buildAskFirstListText(candidates: string[], locale: "en" | "fr"): string {
+  return locale === "fr" ? askFirstListTextFr(candidates) : askFirstListTextEn(candidates);
+}
+
+// Anchored start to end, same discipline as the single-candidate template
+// above. Each list line is captured with [^"\n]* (not [^"]*) -- a candidate
+// can never contain an embedded newline here, since the line-by-line parse
+// below depends on each "N. "...""  occupying exactly one line.
+const ASK_FIRST_LIST_RECOVER_EN =
+  /^I noticed you mentioned a few things:\n((?:\d+\. "[^"\n]*"\n)+)Want me to save these as notes\?$/;
+const ASK_FIRST_LIST_RECOVER_FR =
+  /^J'ai remarqué plusieurs éléments :\n((?:\d+\. "[^"\n]*"\n)+)Voulez-vous que j'enregistre ces éléments comme notes \?$/;
+const LIST_LINE_RE = /^\d+\. "([^"\n]*)"$/;
+
+/**
+ * Tries the en list template, then the fr list template, against the
+ * WHOLE given text, anchored start to end. If the outer shape matches,
+ * every captured line must ALSO match the per-line "N. "..."" shape --
+ * one malformed line makes the whole thing untrusted (null), never a
+ * partial list. Returns null for a text that matches the SINGLE-candidate
+ * template instead (different literal wording, never ambiguous).
+ */
+export function recoverAskFirstListCandidates(assistantText: string): string[] | null {
+  const t = assistantText || "";
+  const match = t.match(ASK_FIRST_LIST_RECOVER_EN) || t.match(ASK_FIRST_LIST_RECOVER_FR);
+  if (!match) return null;
+  const lines = match[1].split("\n").filter(Boolean);
+  const candidates: string[] = [];
+  for (const line of lines) {
+    const lineMatch = line.match(LIST_LINE_RE);
+    if (!lineMatch) return null;
+    candidates.push(lineMatch[1]);
+  }
+  return candidates.length > 0 ? candidates : null;
+}
+
+/** Commit 15b: companion to recoverAskFirstListCandidates, mirroring
+ * recoverAskFirstLocale for the list template -- so a list-context decline
+ * ("no"/"non") replies in whichever language the list question was asked
+ * in. Returns null for a text that matches the single-candidate template
+ * instead (recoverAskFirstLocale is strictly for that one). */
+export function recoverAskFirstListLocale(assistantText: string): "en" | "fr" | null {
+  const t = assistantText || "";
+  if (ASK_FIRST_LIST_RECOVER_EN.test(t)) return "en";
+  if (ASK_FIRST_LIST_RECOVER_FR.test(t)) return "fr";
+  return null;
+}
+
+// ── Ask-first LIST confirm-time result text (commit 15b) ───────────────────
+//
+// Pure formatter: given how many of the recovered candidates actually
+// became proposals and why each failure happened, builds the one reply
+// text -- never raw exception text (the engine classifies every failure
+// into one of these four PLAIN categories before calling this), so a
+// failed candidate's reason is always a short, stable phrase, in the same
+// language as the rest of the reply.
+export type AskFirstListFailureReason = "empty" | "forbidden" | "too_long" | "failed";
+
+export interface AskFirstListFailure {
+  candidate: string;
+  reason: AskFirstListFailureReason;
+}
+
+const PLAIN_REASON_TEXT: Record<AskFirstListFailureReason, { en: string; fr: string }> = {
+  empty: { en: "left nothing to save", fr: "n'a rien laissé à enregistrer" },
+  forbidden: { en: "restricted content", fr: "contenu restreint" },
+  too_long: { en: "too long", fr: "trop long" },
+  failed: { en: "couldn't be saved", fr: "n'a pas pu être enregistrée" },
+};
+
+export function buildAskFirstListResultText(
+  successCount: number,
+  totalCount: number,
+  failures: AskFirstListFailure[],
+  locale: "en" | "fr"
+): string {
+  const fr = locale === "fr";
+  const failureLines = failures
+    .map((f) => `- "${f.candidate}" -- ${PLAIN_REASON_TEXT[f.reason][fr ? "fr" : "en"]}`)
+    .join("\n");
+
+  if (successCount === 0) {
+    return fr
+      ? `Je n'ai pas pu enregistrer ces éléments comme notes.\n\n${failureLines}`
+      : `I couldn't save any of these as notes.\n\n${failureLines}`;
+  }
+  if (successCount === totalCount) {
+    return fr
+      ? `J'ai préparé ${successCount} propositions. Veuillez vérifier les détails ci-dessous et confirmer ou ignorer chaque changement.`
+      : `I have drafted ${successCount} proposals. Please review the details below and confirm or dismiss each change.`;
+  }
+  return fr
+    ? `J'ai préparé ${successCount} proposition(s) sur ${totalCount}. Veuillez vérifier et confirmer ou ignorer ci-dessous.\n\nNon enregistré :\n${failureLines}`
+    : `I have drafted ${successCount} of ${totalCount} proposals. Please review and confirm or dismiss below.\n\nCouldn't save:\n${failureLines}`;
 }
 
 // ── Narrow yes list (en/fr) ──────────────────────────────────────────────────

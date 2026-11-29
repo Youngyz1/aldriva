@@ -41,17 +41,22 @@ import { isGreetingOnly } from "./greeting";
 import {
   isDeclarativeStatement,
   hasExplicitTime,
-  detectAskFirstNoteCandidate,
-  containsQuoteChar,
+  detectAskFirstCandidates,
   buildAskFirstText,
+  buildAskFirstListText,
+  buildAskFirstListResultText,
   recoverAskFirstCandidate,
   recoverAskFirstLocale,
+  recoverAskFirstListCandidates,
+  recoverAskFirstListLocale,
   isNarrowYes,
   isNarrowNo,
   detectOwnerMessageLocale,
+  type AskFirstListFailure,
 } from "./conversational-note";
 import { isEmptyNoteClause } from "./note-command";
 import { MAX_OWNER_MESSAGE_LENGTH } from "./organizer-knowledge-shared";
+import { SAVE_KNOWLEDGE_NOTE_ACTION } from "./registry/actions/save-knowledge-note";
 import { getKillSwitchState, AiWritesBlockedError } from "@/lib/ai/kill-switch";
 import { resolveAiLocale } from "@/lib/ai/locale";
 import { t } from "@/lib/ai/messages";
@@ -65,6 +70,12 @@ const FREE_ACTION_TOOL_NAMES = new Set(FREE_ACTION_REGISTRY.map((d) => d.toolNam
 export interface AssistantTurnResult {
   text: string;
   proposal?: ActionProposalResult | null;
+  /** Commit 15b: additional proposals beyond the first, when one owner
+   * message contained several statements and 2+ were confirmed via the
+   * ask-first LIST flow. Always undefined/empty for every existing
+   * single-proposal path -- `proposal` keeps its exact existing meaning
+   * (the first/only success), this is strictly additive. */
+  additionalProposals?: ActionProposalResult[];
   toolStepsCount: number;
   refusalReason?: string | null;
 }
@@ -470,6 +481,21 @@ export async function runOrganizerAssistantTurn(
       ? recoverAskFirstCandidate(lastHistoryEntry!.content)
       : null;
 
+    // Commit 15b: the SAME immediacy + provenance gate, for the ask-first
+    // LIST kind. Kind "note_ask_first_list" is valid only with the list
+    // template, "note_ask_first" only with the single template -- gating
+    // on BOTH the stored kind string AND the matching recovery function
+    // means a cross-mismatch (right kind, wrong template text, or vice
+    // versa) recovers nothing in either direction.
+    const hasValidListContext =
+      !!lastHistoryEntry &&
+      lastHistoryEntry.role === "assistant" &&
+      typeof askFirstKind === "string" &&
+      askFirstKind === "note_ask_first_list";
+    const recoveredCandidates = hasValidListContext
+      ? recoverAskFirstListCandidates(lastHistoryEntry!.content)
+      : null;
+
     if (recoveredCandidate && isNarrowYes(userPrompt)) {
       // Commit 15a-fix (Gate 2): deterministic replies in this branch use the
       // language of the ask-first question that was originally shown (stored in
@@ -540,15 +566,113 @@ export async function runOrganizerAssistantTurn(
       }
     }
 
+    // Commit 15b: ask-first LIST confirmation. Same immediacy/provenance
+    // gate as the single path above (hasValidListContext), same narrow
+    // "yes" check. Per-candidate checks (empty/forbidden/length) are
+    // re-run for EACH recovered candidate, never assumed still valid.
+    // Role and kill-switch are GLOBAL conditions (fixed for the whole
+    // turn, true or false for every candidate alike) -- role is checked
+    // once, upfront, before attempting any candidate; a kill-switch block
+    // discovered mid-loop aborts the remaining candidates immediately,
+    // but keeps and reports whatever already succeeded before it (the
+    // same precedent the single free-write kill-switch path already
+    // established: a change that already happened this turn is reported,
+    // never silently dropped).
+    if (recoveredCandidates && recoveredCandidates.length > 0 && isNarrowYes(userPrompt)) {
+      const listLocale = recoverAskFirstListLocale(lastHistoryEntry!.content) ?? "en";
+
+      if (!SAVE_KNOWLEDGE_NOTE_ACTION.minimumRole.includes(ctx.role)) {
+        logTurnTiming(0);
+        return {
+          text:
+            listLocale === "fr"
+              ? "Autorisation refusée : l'enregistrement de notes nécessite le rôle gestionnaire, administrateur ou propriétaire."
+              : "Permission denied: proposing knowledge notes requires manager, admin, or owner role.",
+          proposal: null,
+          toolStepsCount: 0,
+          refusalReason: "note_ask_first_list_role_denied",
+        };
+      }
+
+      const successes: ActionProposalResult[] = [];
+      const failures: AskFirstListFailure[] = [];
+      let attempted = 0;
+      let killSwitchMessage: string | null = null;
+      let killSwitchRefusal: string | null = null;
+      const listConfirmStart = Date.now();
+
+      for (const candidate of recoveredCandidates) {
+        if (isEmptyNoteClause(candidate)) {
+          failures.push({ candidate, reason: "empty" });
+          continue;
+        }
+        if (checkForbiddenIntent(candidate)) {
+          failures.push({ candidate, reason: "forbidden" });
+          continue;
+        }
+        if (candidate.length > MAX_OWNER_MESSAGE_LENGTH) {
+          failures.push({ candidate, reason: "too_long" });
+          continue;
+        }
+        attempted++;
+        try {
+          const proposal = await proposeKnowledgeNoteFromStatement(ctx, candidate);
+          successes.push(proposal);
+        } catch (err: unknown) {
+          if (err instanceof AiWritesBlockedError) {
+            killSwitchMessage = err.message;
+            killSwitchRefusal = err.mode === "all" ? "ai_disabled" : "writes_blocked";
+            break;
+          }
+          failures.push({ candidate, reason: "failed" });
+        }
+      }
+      toolMs += Date.now() - listConfirmStart;
+      logTurnTiming(attempted);
+
+      if (killSwitchMessage) {
+        const text =
+          successes.length > 0
+            ? `${buildAskFirstListResultText(successes.length, recoveredCandidates.length, failures, listLocale)}\n\n${killSwitchMessage}`
+            : killSwitchMessage;
+        return {
+          text,
+          proposal: successes[0] ?? null,
+          additionalProposals: successes.length > 1 ? successes.slice(1) : undefined,
+          toolStepsCount: attempted,
+          refusalReason: killSwitchRefusal,
+        };
+      }
+
+      const resultText = buildAskFirstListResultText(
+        successes.length,
+        recoveredCandidates.length,
+        failures,
+        listLocale
+      );
+      return {
+        text: resultText,
+        proposal: successes[0] ?? null,
+        additionalProposals: successes.length > 1 ? successes.slice(1) : undefined,
+        toolStepsCount: attempted,
+        refusalReason: successes.length === 0 ? "note_ask_first_list_all_failed" : undefined,
+      };
+    }
+
     // Commit 15a-fix: a bare "no"/"non" in the same valid ask-first context
     // gets a deterministic decline, zero model calls, using the SAME
     // role + marker + template check already computed above (no
     // re-validation needed). Replies in whichever language the ask-first
     // question was originally asked in (recoverAskFirstLocale), not a
-    // fresh guess from the one-word reply itself.
-    if (recoveredCandidate && isNarrowNo(userPrompt)) {
+    // fresh guess from the one-word reply itself. Commit 15b: the SAME
+    // decline text and logic also cover a valid LIST context -- "decline
+    // all" needs no different wording than "decline one", since nothing
+    // was saved either way.
+    if ((recoveredCandidate || (recoveredCandidates && recoveredCandidates.length > 0)) && isNarrowNo(userPrompt)) {
       logTurnTiming(0);
-      const declineLocale = recoverAskFirstLocale(lastHistoryEntry!.content) ?? "en";
+      const declineLocale = recoveredCandidate
+        ? recoverAskFirstLocale(lastHistoryEntry!.content) ?? "en"
+        : recoverAskFirstListLocale(lastHistoryEntry!.content) ?? "en";
       return {
         text: declineLocale === "fr" ? "D'accord, je ne l'enregistrerai pas." : "Okay, I won't save that.",
         proposal: null,
@@ -671,16 +795,37 @@ export async function runOrganizerAssistantTurn(
   // calls when it fires: a candidate containing the template's own quote
   // delimiter is never offered (containsQuoteChar), so recovery can never
   // be ambiguous about where the owner's quoted words end.
+  //
+  // Commit 15b: detectAskFirstCandidates (lib/ai/conversational-note.ts)
+  // is the ONE entry point for both single and multi-statement detection.
+  // Exactly one raw segment defers entirely to the untouched 15a single-
+  // candidate path (detectAskFirstNoteCandidate + the same quote check),
+  // byte-identical to today. Two or more raw segments require EVERY
+  // segment to pass every per-statement check (including the hours carve-
+  // out, applied per segment here -- step 4b above only ever sees the
+  // WHOLE userPrompt and is NOT changed) -- any failing segment, or more
+  // than 5 surviving candidates, returns "none" and falls through to the
+  // model below, never a partial list with something silently dropped.
   {
-    const noteCandidate = detectAskFirstNoteCandidate(userPrompt);
-    if (noteCandidate && !containsQuoteChar(noteCandidate)) {
+    const detection = detectAskFirstCandidates(userPrompt);
+    if (detection.kind === "single") {
       logTurnTiming(0);
-      const locale = detectOwnerMessageLocale(noteCandidate);
+      const locale = detectOwnerMessageLocale(detection.candidate);
       return {
-        text: buildAskFirstText(noteCandidate, locale),
+        text: buildAskFirstText(detection.candidate, locale),
         proposal: null,
         toolStepsCount: 0,
         refusalReason: "note_ask_first",
+      };
+    }
+    if (detection.kind === "list") {
+      logTurnTiming(0);
+      const locale = detectOwnerMessageLocale(userPrompt);
+      return {
+        text: buildAskFirstListText(detection.candidates, locale),
+        proposal: null,
+        toolStepsCount: 0,
+        refusalReason: "note_ask_first_list",
       };
     }
   }
