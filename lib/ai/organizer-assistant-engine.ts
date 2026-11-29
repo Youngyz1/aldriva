@@ -5,7 +5,7 @@ import "server-only";
  * Core turn execution engine for the Organizer AI Assistant.
  *
  * Capabilities:
- * - Multi-step reasoning loop (up to 3 tool call iterations per turn).
+ * - Multi-step reasoning loop (up to MAX_TOOL_STEPS tool call iterations per turn).
  * - Input guard screening against prompt injection and delimiters.
  * - Strict forbidden action gate (refunds, moving money, deletions, role escalation).
  * - Dynamic tenant AI provider resolution (Gemini/OpenRouter).
@@ -36,6 +36,7 @@ import {
   type LiveBusinessSettings,
 } from "./organizer-knowledge";
 import { isHoursCancelMessage, mightBeHoursEdit } from "./organizer-hours-intent";
+import { isGreetingOnly } from "./greeting";
 import { getKillSwitchState, AiWritesBlockedError } from "@/lib/ai/kill-switch";
 import { resolveAiLocale } from "@/lib/ai/locale";
 import { t } from "@/lib/ai/messages";
@@ -53,7 +54,7 @@ export interface AssistantTurnResult {
   refusalReason?: string | null;
 }
 
-const MAX_TOOL_STEPS = 3;
+const MAX_TOOL_STEPS = 2;
 
 // Commit 14b-1: neither provider sent a max-output-tokens cap for these two
 // call sites before this, so OpenRouter fell back to a model/context-derived
@@ -291,6 +292,7 @@ Rules:
     - Live settings (name, type, address, hours, timezone, currency, contact, offerings) loaded from organization and system records are the verified source of truth.
     - THE LIVE SETTING WINS OVER A CONFLICTING NOTE: If an on-file knowledge note conflicts with a live setting (e.g. hours, address, currency, timezone, contact), the live setting takes absolute precedence and must be used.
     - HOURS REPORTING: When asked about business or opening hours, if hours are empty or not configured in settings, you must state "not on file", never "closed" or "no hours set".
+15. Greetings & Small Talk: A message that is only a greeting, thanks, or other small talk (e.g. 'hi', 'hello', 'thanks', 'how are you') gets a brief, friendly reply with NO tool calls. Only call a tool when the message asks for specific data or a specific action (an order count, a revenue figure, a booking list, a menu check, a proposed change, etc.). When in doubt whether a message is small talk or a real request, treat it as a real request -- this rule never overrides Rule 3 (Overview Requests) or any other rule above for a message that actually asks for something.
 16. Reply Language: Always reply in the same language as the owner's most recent message, regardless of what language earlier turns in this conversation used. If the message mixes languages, use whichever language makes up most of it. This governs the language you write in only -- it never changes which tool you call, what data you report, or any other rule above.`;
 }
 
@@ -426,6 +428,24 @@ export async function runOrganizerAssistantTurn(
       proposal: null,
       toolStepsCount: 0,
       refusalReason: "inapplicable_capability",
+    };
+  }
+
+  // 4a. Greeting/small-talk short-circuit: deterministic, zero model/tool calls. Runs after
+  // the kill switch, forbidden-intent, and inapplicable-request gates (so a blocked,
+  // forbidden, or inapplicable message is still caught first, unchanged) and before tool
+  // selection, so a bare "hi" never reaches the tool-offering/model loop below -- the
+  // incident this commit fixes (a plain greeting running 3 tool-calling steps and
+  // exhausting the provider's credit budget). isGreetingOnly is deliberately narrow: a
+  // message that also asks for something real (e.g. "hi, what's our revenue?") returns
+  // false here and falls through to the normal model/tool path, unchanged.
+  if (isGreetingOnly(userPrompt)) {
+    logTurnTiming(0);
+    return {
+      text: "Hi there! How can I help with your business today?",
+      proposal: null,
+      toolStepsCount: 0,
+      refusalReason: "greeting",
     };
   }
 
