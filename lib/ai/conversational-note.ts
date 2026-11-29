@@ -79,6 +79,64 @@ export function isDeclarativeStatement(text: string): boolean {
   return SUBJECT_STATEMENT_RE.test(t) || COPULA_RE.test(t);
 }
 
+// ── Owner-message language detection (ask-first template build only) ───────
+//
+// Commit 15a-fix: simple deterministic language detection for the owner's
+// OWN current message, used to pick which ask-first template to build
+// instead of resolveAiLocale (which reads the owner's STORED profile/
+// cookie locale -- unrelated to what language this particular message
+// happens to be written in; the cause of a live finding where an English
+// message got a French ask-first reply because the owner's profile/cookie
+// locale was "fr"). Defaults to "en" whenever no French signal is found,
+// consistent with resolveAiLocale's own ultimate fallback.
+//
+// Commit 15a-fix (Gate 2 bugfix): a bare accented-character check
+// (previously FRENCH_ACCENT_RE) was removed -- it falsely classified
+// ordinary English sentences that merely borrow an accented word
+// ("the café is closed on Mondays", "our entrée special is jollof rice",
+// "we serve crème brûlée on Fridays") as French. Locale is now decided
+// from FRENCH_WORD_RE alone: real French function words/phrases, not the
+// mere presence of an accent mark.
+const FRENCH_WORD_RE =
+  /\b(?:nous|notre|nos|bonjour|salut|bonsoir|merci|vous|sommes|avons|voulez|pouvez|oui|ferm[ée]s?|ouvert[e]?s?)\b|c'est|n'est|s'il|d'accord/i;
+
+export function detectOwnerMessageLocale(text: string): "en" | "fr" {
+  const t = (text || "").trim();
+  if (!t) return "en";
+  if (FRENCH_WORD_RE.test(t)) return "fr";
+  return "en";
+}
+
+// ── Request-marker veto (detection only) ────────────────────────────────────
+//
+// Commit 15a-fix: a request-shaped message ("the menu is outdated, please
+// update it") can still satisfy isDeclarativeStatement's subject/copula
+// check (it has a subject + "is") while actually being a maintenance
+// REQUEST, not a fact to note. These markers are checked ANYWHERE in the
+// message (not just at the lead, unlike IMPERATIVE_LEADING_RE above) so a
+// request clause buried after a declarative lead-in is still caught.
+// Vetoing here only ever narrows detectAskFirstNoteCandidate further --
+// any message this excludes simply falls through to the normal model
+// path, where a real request is still answered or acted on normally.
+//
+// EN+FR markers (Gate 2): polite/request phrases and action/request verbs
+// in both languages. Word boundaries keep matches token-shaped; anywhere
+// matching keeps buried request clauses caught.
+//
+// KNOWN OVER-VETO (accepted tradeoff, not fixed here): the bare action
+// verbs (EN: update/fix/change/make/add/remove/set/create; FR:
+// modifier/changer/ajouter/supprimer/corriger/créer/réparer/mettre à jour)
+// match ANYWHERE, including inside ordinary factual statements that happen
+// to use the same verb non-imperatively -- "we make our bread fresh daily",
+// "our deposit is set at $200", "we add a service charge", "prices change
+// on Fridays" are ALL vetoed by this, even though none of them is a
+// request. The consequence is only ever a missed ask-first opportunity
+// (the message still reaches the model normally), never a wrong note
+// being offered or saved, so this is accepted as-is rather than narrowed
+// further.
+const REQUEST_MARKER_RE =
+  /\b(?:please|can\s+you|could\s+you|i\s+want|i\s+need|update|fix|change|make|add|remove|set|create|s'il\s+vous\s+pla[iî]t|s'il\s+te\s+pla[iî]t|svp|peux-tu|peux\s+tu|pouvez-vous|pouvez\s+vous|pourriez-vous|pourriez\s+vous|je\s+veux|j'ai\s+besoin|j'aimerais|merci\s+de|veuillez|mettre\s+[àa]\s+jour|mets?\s+[àa]\s+jour|modifie[rz]?|modifier|change[rz]?|changer|ajoute[rz]?|ajouter|supprime[rz]?|supprimer|corrige[rz]?|corriger|cr[ée]e[rz]?|cr[ée]er|r[ée]pare[rz]?|r[ée]parer)\b/i;
+
 // ── Explicit-time detection (hours/note carve-out only) ─────────────────────
 
 const EXPLICIT_TIME_RE =
@@ -105,6 +163,7 @@ export function detectAskFirstNoteCandidate(text: string): string | null {
   if (looksLikeQuestion(trimmed)) return null;
   if (isNoteCommand(trimmed)) return null;
   if (!isDeclarativeStatement(trimmed)) return null;
+  if (REQUEST_MARKER_RE.test(trimmed)) return null;
   return trimmed;
 }
 
@@ -158,6 +217,23 @@ export function recoverAskFirstCandidate(assistantText: string): string | null {
   return null;
 }
 
+/**
+ * Commit 15a-fix: companion to recoverAskFirstCandidate that reports WHICH
+ * locale's template matched, so a deterministic reply to the owner (e.g.
+ * declining a "no") can be given in the same language the ask-first
+ * question was originally asked in, without re-detecting language from a
+ * one-word reply like "no"/"non" (far too little signal on its own). Uses
+ * the exact same anchored regexes, so it agrees with recoverAskFirstCandidate
+ * on every input by construction -- one returns null exactly when the
+ * other does.
+ */
+export function recoverAskFirstLocale(assistantText: string): "en" | "fr" | null {
+  const t = assistantText || "";
+  if (ASK_FIRST_RECOVER_EN.test(t)) return "en";
+  if (ASK_FIRST_RECOVER_FR.test(t)) return "fr";
+  return null;
+}
+
 // ── Narrow yes list (en/fr) ──────────────────────────────────────────────────
 
 const YES_WORDS = new Set([
@@ -180,4 +256,23 @@ export function isNarrowYes(text: string): boolean {
     .replace(/[!.?]+$/, "")
     .trim();
   return YES_WORDS.has(t);
+}
+
+const NO_WORDS = new Set(["no", "nope", "nah", "non"]);
+
+/**
+ * Commit 15a-fix: mirrors isNarrowYes exactly, for the opposite reply.
+ * True only for an EXACT match against this small, fixed list. "no
+ * thanks", "not now", or any longer sentence is NOT a no here -- the
+ * caller must treat a false result (from both isNarrowYes and isNarrowNo)
+ * as "cancel this ask-first context and proceed on the normal path",
+ * never as "ask again".
+ */
+export function isNarrowNo(text: string): boolean {
+  const t = (text || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[!.?]+$/, "")
+    .trim();
+  return NO_WORDS.has(t);
 }

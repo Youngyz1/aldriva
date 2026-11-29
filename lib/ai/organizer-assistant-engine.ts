@@ -45,7 +45,10 @@ import {
   containsQuoteChar,
   buildAskFirstText,
   recoverAskFirstCandidate,
+  recoverAskFirstLocale,
   isNarrowYes,
+  isNarrowNo,
+  detectOwnerMessageLocale,
 } from "./conversational-note";
 import { isEmptyNoteClause } from "./note-command";
 import { MAX_OWNER_MESSAGE_LENGTH } from "./organizer-knowledge-shared";
@@ -468,13 +471,22 @@ export async function runOrganizerAssistantTurn(
       : null;
 
     if (recoveredCandidate && isNarrowYes(userPrompt)) {
+      // Commit 15a-fix (Gate 2): deterministic replies in this branch use the
+      // language of the ask-first question that was originally shown (stored in
+      // the anchored assistant template), not a fresh guess from the one-word
+      // confirmation itself. English text stays identical to the 15a strings.
+      const askFirstLocale = recoverAskFirstLocale(lastHistoryEntry!.content) ?? "en";
+
       // Re-run (never assume still valid from whenever this candidate was
       // first detected) the same three checks the rest of the codebase
       // already applies at the point of use.
       if (isEmptyNoteClause(recoveredCandidate)) {
         logTurnTiming(0);
         return {
-          text: "That didn't leave me anything to save as a note.",
+          text:
+            askFirstLocale === "fr"
+              ? "Cela ne m'a rien donné à enregistrer comme note."
+              : "That didn't leave me anything to save as a note.",
           proposal: null,
           toolStepsCount: 0,
           refusalReason: "note_ask_first_empty",
@@ -493,7 +505,10 @@ export async function runOrganizerAssistantTurn(
       if (recoveredCandidate.length > MAX_OWNER_MESSAGE_LENGTH) {
         logTurnTiming(0);
         return {
-          text: `That note is too long to save (${recoveredCandidate.length} characters). Please keep it under ${MAX_OWNER_MESSAGE_LENGTH} characters.`,
+          text:
+            askFirstLocale === "fr"
+              ? `Cette note est trop longue pour être enregistrée (${recoveredCandidate.length} caractères). Veuillez la garder sous ${MAX_OWNER_MESSAGE_LENGTH} caractères.`
+              : `That note is too long to save (${recoveredCandidate.length} characters). Please keep it under ${MAX_OWNER_MESSAGE_LENGTH} characters.`,
           proposal: null,
           toolStepsCount: 0,
           refusalReason: "note_ask_first_too_long",
@@ -506,7 +521,10 @@ export async function runOrganizerAssistantTurn(
         toolMs += Date.now() - confirmToolStart;
         logTurnTiming(1);
         return {
-          text: `I have drafted a proposal for: ${proposal.title}.\n\nPlease review the details below and confirm or dismiss the change.`,
+          text:
+            askFirstLocale === "fr"
+              ? `J'ai préparé une proposition pour : ${proposal.title}.\n\nVeuillez vérifier les détails ci-dessous et confirmer ou ignorer le changement.`
+              : `I have drafted a proposal for: ${proposal.title}.\n\nPlease review the details below and confirm or dismiss the change.`,
           proposal,
           toolStepsCount: 1,
         };
@@ -521,8 +539,25 @@ export async function runOrganizerAssistantTurn(
         return { text: message, proposal: null, toolStepsCount: 1, refusalReason: "note_ask_first_error" };
       }
     }
+
+    // Commit 15a-fix: a bare "no"/"non" in the same valid ask-first context
+    // gets a deterministic decline, zero model calls, using the SAME
+    // role + marker + template check already computed above (no
+    // re-validation needed). Replies in whichever language the ask-first
+    // question was originally asked in (recoverAskFirstLocale), not a
+    // fresh guess from the one-word reply itself.
+    if (recoveredCandidate && isNarrowNo(userPrompt)) {
+      logTurnTiming(0);
+      const declineLocale = recoverAskFirstLocale(lastHistoryEntry!.content) ?? "en";
+      return {
+        text: declineLocale === "fr" ? "D'accord, je ne l'enregistrerai pas." : "Okay, I won't save that.",
+        proposal: null,
+        toolStepsCount: 0,
+        refusalReason: "note_ask_first_declined",
+      };
+    }
     // Either there was no valid ask-first context, or the reply was not a
-    // narrow "yes" -- fall through to every normal gate below, unchanged.
+    // narrow "yes"/"no" -- fall through to every normal gate below, unchanged.
   }
 
   // 3. Resolve business capabilities
@@ -640,7 +675,7 @@ export async function runOrganizerAssistantTurn(
     const noteCandidate = detectAskFirstNoteCandidate(userPrompt);
     if (noteCandidate && !containsQuoteChar(noteCandidate)) {
       logTurnTiming(0);
-      const locale = await resolveAiLocale(ctx.userId);
+      const locale = detectOwnerMessageLocale(noteCandidate);
       return {
         text: buildAskFirstText(noteCandidate, locale),
         proposal: null,
