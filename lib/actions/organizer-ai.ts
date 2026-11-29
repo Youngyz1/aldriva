@@ -27,9 +27,7 @@ import { getKillSwitchState, assertWritesAllowed, AiWritesBlockedError } from "@
 import { checkChatRateLimit, checkConfirmRateLimit } from "@/lib/ai/ai-rate-limit";
 import { resolveAiLocale } from "@/lib/ai/locale";
 import { t } from "@/lib/ai/messages";
-
-/** Owner chat messages above this length are rejected before storage or the model ever sees them. */
-const MAX_OWNER_MESSAGE_LENGTH = 2000;
+import { MAX_OWNER_MESSAGE_LENGTH } from "@/lib/ai/organizer-knowledge-shared";
 
 /** Discriminates why an ok:false SendMessageResult failed, so callers (the
  * REST route at app/api/org/[id]/ai/chat/route.ts, specifically) can map it
@@ -137,17 +135,24 @@ export async function sendOrganizerMessageAction(
   // messages forever, once it grows past 10 total.
   const { data: msgRows } = await admin
     .from("messages")
-    .select("sender_type, content, created_at")
+    .select("sender_type, content, created_at, metadata")
     .eq("conversation_id", currentConvId)
     .order("created_at", { ascending: false })
     .limit(10);
 
+  // Commit 15a: `metadata` is carried through so the engine's own gates (the
+  // ask-first conversational-note confirmation, specifically) can read back
+  // provenance it itself wrote on a prior outbound reply -- see
+  // lib/ai/types.ts's AIMessage.metadata doc comment for why this must never
+  // reach an AI provider (the engine strips it before building the provider
+  // message array).
   const history: AIMessage[] = (msgRows || [])
     .slice()
     .reverse()
     .map((m) => ({
       role: m.sender_type === "organizer" ? "user" : "assistant",
       content: m.content || "",
+      metadata: m.metadata && typeof m.metadata === "object" ? (m.metadata as Record<string, unknown>) : undefined,
     }));
 
   // Store user message
@@ -204,6 +209,10 @@ export async function sendOrganizerMessageAction(
       has_proposal: Boolean(turnResult.proposal),
       proposal_id: turnResult.proposal?.proposalId || null,
       tool_steps: turnResult.toolStepsCount,
+      // Commit 15a: marks this exact reply as the ask-first conversational-note
+      // prompt, so a later "yes" can anchor its recovery to this specific row
+      // via history metadata (role + kind + anchored template, all three).
+      ...(turnResult.refusalReason === "note_ask_first" ? { kind: "note_ask_first" } : {}),
     },
   });
 

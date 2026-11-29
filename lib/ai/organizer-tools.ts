@@ -29,6 +29,7 @@ import { normalizeContent, normalizeHours, type ContentHours } from "@/lib/websi
 import {
   isQuestionOrNonInstruction,
   extractOwnerWordsForNote,
+  NOTE_TITLE_MAX_LENGTH,
 } from "./organizer-knowledge-shared";
 import { parseHoursIntent } from "./organizer-hours-intent";
 import { resolveScope } from "./registry/scope-resolver";
@@ -1121,6 +1122,87 @@ export async function proposeKnowledgeNote(
   }
 
   logToolInvocation(ctx, null, "proposeKnowledgeNote", args, "allowed", "success", 1);
+  return {
+    proposalId: data.id,
+    actionType: "save_knowledge_note",
+    title,
+    description,
+    parameters,
+    requiredRole: "manager",
+    status: "pending",
+    expiresAt,
+  };
+}
+
+/**
+ * Commit 15a: deterministic counterpart to proposeKnowledgeNote for the
+ * ask-first conversational-note flow. Called DIRECTLY by the engine --
+ * never through the model/tool-call loop, never offered to the model as
+ * a tool -- after the owner has explicitly confirmed ("yes") a candidate
+ * sentence the engine itself detected, recovered, and re-validated
+ * (empty-content / forbidden-intent / length) before calling this.
+ *
+ * Unlike proposeKnowledgeNote, there is no model-supplied title and no
+ * owner directive to extract from: `body` is already the final, verbatim
+ * candidate text to store, supplied by the caller -- this function does
+ * not re-derive it from ctx.activeUserPrompt (the current "yes" message
+ * is not the note text; the caller already resolved that separately).
+ * The title is deterministically derived from `body` itself (truncated
+ * the same way the stored `description` already is below), since no
+ * model call produced one.
+ */
+export async function proposeKnowledgeNoteFromStatement(
+  ctx: TenantToolContext,
+  body: string
+): Promise<ActionProposalResult> {
+  const tenantId = requireToolContext(ctx, "proposeKnowledgeNoteFromStatement", { body });
+
+  if (!SAVE_KNOWLEDGE_NOTE_ACTION.minimumRole.includes(ctx.role)) {
+    logToolInvocation(ctx, null, "proposeKnowledgeNoteFromStatement", { body }, "denied", "error", 0, "Insufficient role for proposing knowledge note");
+    throw new Error("Permission denied: proposing knowledge notes requires manager, admin, or owner role.");
+  }
+
+  await assertWritesAllowed(ctx);
+
+  const rawTitle =
+    body.length > NOTE_TITLE_MAX_LENGTH ? `${body.slice(0, NOTE_TITLE_MAX_LENGTH - 3)}...` : body;
+
+  const validatedTitle = await SAVE_KNOWLEDGE_NOTE_ACTION.fields.title.validate(rawTitle, ctx);
+  const validatedBody = await SAVE_KNOWLEDGE_NOTE_ACTION.fields.body.validate(body, ctx);
+
+  const title = `Save Knowledge Note: ${validatedTitle}`;
+  const description = validatedBody.length > 120 ? `${validatedBody.slice(0, 117)}...` : validatedBody;
+  const parameters = {
+    title: validatedTitle,
+    body: validatedBody,
+  };
+
+  const admin = createSupabaseAdmin();
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+  const { data, error } = await admin
+    .from("organizer_ai_proposals")
+    .insert({
+      tenant_id: tenantId,
+      user_id: ctx.userId,
+      conversation_id: ctx.conversationId || null,
+      action_type: "save_knowledge_note",
+      title,
+      description,
+      parameters,
+      required_role: "manager",
+      status: "pending",
+      expires_at: expiresAt,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    logToolInvocation(ctx, null, "proposeKnowledgeNoteFromStatement", { body }, "allowed", "error", 0, error?.message);
+    throw new Error(`Failed to store proposal: ${error?.message || "unknown error"}`);
+  }
+
+  logToolInvocation(ctx, null, "proposeKnowledgeNoteFromStatement", { body }, "allowed", "success", 1);
   return {
     proposalId: data.id,
     actionType: "save_knowledge_note",

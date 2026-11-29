@@ -47,6 +47,11 @@ export const NOTE_BODY_MAX_LENGTH = 1500;
 export const MAX_NOTES_PER_TENANT = 100;
 export const CONTEXTUAL_NOTES_RETRIEVAL_LIMIT = 5;
 
+/** Commit 15a: shared with lib/actions/organizer-ai.ts (which now imports this
+ * instead of defining its own copy) and with the ask-first conversational-note
+ * flow's confirm-time length re-check, so both read the exact same limit. */
+export const MAX_OWNER_MESSAGE_LENGTH = 2000;
+
 // ── Validation Patterns (Rejects PII, Credentials & Secrets) ─────────────────
 
 // Email pattern
@@ -163,13 +168,18 @@ export function formatHoursDisplay(
 }
 
 /**
- * Distinguishes questions/inquiries from explicit instructions to save knowledge.
- * A question (e.g. "so no refund policy set up yet?", "what is our policy?") MUST NEVER trigger a note proposal.
- * Only explicit commands ("remember that...", "note that...", "save this policy: ...") may create a proposal.
+ * True when `text` reads as a question or inquiry on its own terms --
+ * ends with "?", or opens with inquiry phrasing ("what is...", "do we...",
+ * etc.). Extracted from isQuestionOrNonInstruction (which additionally
+ * treats any non-directive statement as a "non-instruction", a much
+ * broader meaning not wanted by other callers) so the pure "is this
+ * literally a question" check has a single definition, reused by
+ * lib/ai/conversational-note.ts's ask-first detector (commit 15a) instead
+ * of being re-implemented there.
  */
-export function isQuestionOrNonInstruction(prompt: string): boolean {
-  if (!prompt || typeof prompt !== "string") return true;
-  const p = prompt.trim().toLowerCase();
+export function looksLikeQuestion(text: string): boolean {
+  if (!text || typeof text !== "string") return true;
+  const p = text.trim().toLowerCase();
   if (!p) return true;
 
   // Any message ending with a question mark is a question, even when it happens
@@ -184,6 +194,18 @@ export function isQuestionOrNonInstruction(prompt: string): boolean {
   ) {
     return true;
   }
+
+  return false;
+}
+
+/**
+ * Distinguishes questions/inquiries from explicit instructions to save knowledge.
+ * A question (e.g. "so no refund policy set up yet?", "what is our policy?") MUST NEVER trigger a note proposal.
+ * Only explicit commands ("remember that...", "note that...", "save this policy: ...") may create a proposal.
+ */
+export function isQuestionOrNonInstruction(prompt: string): boolean {
+  if (looksLikeQuestion(prompt)) return true;
+  const p = (prompt || "").trim().toLowerCase();
 
   // A save/remember directive only counts when it opens the message, optionally
   // after a polite lead-in ("please", "can you"). A directive buried mid-sentence

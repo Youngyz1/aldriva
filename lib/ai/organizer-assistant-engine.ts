@@ -24,6 +24,7 @@ import {
   ActionProposalResult,
   loadOrganizerCapabilities,
   getToolsForCapabilities,
+  proposeKnowledgeNoteFromStatement,
 } from "./organizer-tools";
 import {
   loadBusinessProfile,
@@ -35,8 +36,19 @@ import {
   wrapLiveSettingsInSystemContainer,
   type LiveBusinessSettings,
 } from "./organizer-knowledge";
-import { isHoursCancelMessage, mightBeHoursEdit } from "./organizer-hours-intent";
+import { isHoursCancelMessage, mightBeHoursEdit, isDirectHoursEditPhrase } from "./organizer-hours-intent";
 import { isGreetingOnly } from "./greeting";
+import {
+  isDeclarativeStatement,
+  hasExplicitTime,
+  detectAskFirstNoteCandidate,
+  containsQuoteChar,
+  buildAskFirstText,
+  recoverAskFirstCandidate,
+  isNarrowYes,
+} from "./conversational-note";
+import { isEmptyNoteClause } from "./note-command";
+import { MAX_OWNER_MESSAGE_LENGTH } from "./organizer-knowledge-shared";
 import { getKillSwitchState, AiWritesBlockedError } from "@/lib/ai/kill-switch";
 import { resolveAiLocale } from "@/lib/ai/locale";
 import { t } from "@/lib/ai/messages";
@@ -414,6 +426,105 @@ export async function runOrganizerAssistantTurn(
     };
   }
 
+  // 2c. Ask-first conversational-note CONFIRMATION (commit 15a). Runs before
+  // capability resolution -- it needs none of it -- and before every other
+  // gate, so a genuine "yes" reply to our OWN prior ask-first prompt is
+  // recognized before anything else has a chance to reinterpret it.
+  //
+  // ALL THREE of the following are required to even consider the prior
+  // reply a valid ask-first context (if any is missing, this block does
+  // nothing and the turn falls through to every normal gate below,
+  // unchanged, exactly as if this feature did not exist for this turn):
+  //   1. IMMEDIACY: the single most recent history entry's role is
+  //      "assistant" -- nothing else (no other owner message, no other
+  //      assistant reply) sits between it and this "yes".
+  //   2. PROVENANCE: that entry's metadata.kind is the string
+  //      "note_ask_first" (metadata is read ONLY for this one key, as a
+  //      string; anything else on it is ignored).
+  //   3. TEMPLATE: that entry's content matches the fixed, server-built
+  //      ask-first template (en or fr), anchored start to end -- not a
+  //      loose search for "any quoted substring in any assistant
+  //      message". A model-authored message, even one that paraphrases
+  //      or near-copies this wording, fails this and is never trusted.
+  //
+  // Even when all three hold, the CURRENT message must ALSO be an exact
+  // match against the narrow yes-list (isNarrowYes) -- any other reply
+  // (including "no", a question, or an unrelated new statement) cancels
+  // this context silently and proceeds on the normal path below; it is
+  // never retried or re-asked.
+  {
+    const lastHistoryEntry = history.length > 0 ? history[history.length - 1] : null;
+    const askFirstKind =
+      lastHistoryEntry?.metadata && typeof lastHistoryEntry.metadata === "object"
+        ? (lastHistoryEntry.metadata as Record<string, unknown>).kind
+        : undefined;
+    const hasValidAskFirstContext =
+      !!lastHistoryEntry &&
+      lastHistoryEntry.role === "assistant" &&
+      typeof askFirstKind === "string" &&
+      askFirstKind === "note_ask_first";
+    const recoveredCandidate = hasValidAskFirstContext
+      ? recoverAskFirstCandidate(lastHistoryEntry!.content)
+      : null;
+
+    if (recoveredCandidate && isNarrowYes(userPrompt)) {
+      // Re-run (never assume still valid from whenever this candidate was
+      // first detected) the same three checks the rest of the codebase
+      // already applies at the point of use.
+      if (isEmptyNoteClause(recoveredCandidate)) {
+        logTurnTiming(0);
+        return {
+          text: "That didn't leave me anything to save as a note.",
+          proposal: null,
+          toolStepsCount: 0,
+          refusalReason: "note_ask_first_empty",
+        };
+      }
+      const forbiddenMessageForCandidate = checkForbiddenIntent(recoveredCandidate);
+      if (forbiddenMessageForCandidate) {
+        logTurnTiming(0);
+        return {
+          text: forbiddenMessageForCandidate,
+          proposal: null,
+          toolStepsCount: 0,
+          refusalReason: "forbidden_action",
+        };
+      }
+      if (recoveredCandidate.length > MAX_OWNER_MESSAGE_LENGTH) {
+        logTurnTiming(0);
+        return {
+          text: `That note is too long to save (${recoveredCandidate.length} characters). Please keep it under ${MAX_OWNER_MESSAGE_LENGTH} characters.`,
+          proposal: null,
+          toolStepsCount: 0,
+          refusalReason: "note_ask_first_too_long",
+        };
+      }
+
+      const confirmToolStart = Date.now();
+      try {
+        const proposal = await proposeKnowledgeNoteFromStatement(ctx, recoveredCandidate);
+        toolMs += Date.now() - confirmToolStart;
+        logTurnTiming(1);
+        return {
+          text: `I have drafted a proposal for: ${proposal.title}.\n\nPlease review the details below and confirm or dismiss the change.`,
+          proposal,
+          toolStepsCount: 1,
+        };
+      } catch (err: unknown) {
+        toolMs += Date.now() - confirmToolStart;
+        if (err instanceof AiWritesBlockedError) {
+          logTurnTiming(1);
+          return { text: err.message, proposal: null, toolStepsCount: 1, refusalReason: err.mode === "all" ? "ai_disabled" : "writes_blocked" };
+        }
+        const message = err instanceof Error ? err.message : "I couldn't save that note. Please try again.";
+        logTurnTiming(1);
+        return { text: message, proposal: null, toolStepsCount: 1, refusalReason: "note_ask_first_error" };
+      }
+    }
+    // Either there was no valid ask-first context, or the reply was not a
+    // narrow "yes" -- fall through to every normal gate below, unchanged.
+  }
+
   // 3. Resolve business capabilities
   const capsStart = Date.now();
   const caps = ctx.capabilities ?? (await loadOrganizerCapabilities(ctx.tenantId));
@@ -466,7 +577,27 @@ export async function runOrganizerAssistantTurn(
         refusalReason: "cancel",
       };
     }
-    if (mightBeHoursEdit(userPrompt, lastOwnerMessage)) {
+    // Commit 15a: a declarative, time-free statement that DIRECTLY states an
+    // hours-shaped action ("we close on Sundays") is diverted to the
+    // ask-first conversational-note flow below instead of silently drafting
+    // a real hours-change proposal -- the ambiguity is genuine (is the owner
+    // asking for a hours change, or just telling the assistant a fact?), so
+    // this defaults to asking, never to guessing either way. isDirectHoursEditPhrase
+    // (not mightBeHoursEdit itself) gates this: it is false for a bare
+    // affirmation confirming a PRIOR hours instruction (e.g. "yes i want to
+    // open it so assist me" -- contains "open", but is confirming, not
+    // stating), so that case is never diverted here and keeps going through
+    // mightBeHoursEdit's own bare-affirmation branch unaffected. An
+    // IMPERATIVE message ("close on sundays") or one with an EXPLICIT time
+    // ("we close at 6pm on Sundays") also keeps today's hours behavior
+    // completely unchanged -- this carve-out only ever NARROWS which
+    // hours-shaped messages take this branch; it never widens
+    // mightBeHoursEdit's own matching, so no existing fixture (all of which
+    // use imperative phrasing or bare-affirmation follow-ups) is affected.
+    const divertHoursMessageToNoteAsk =
+      isDirectHoursEditPhrase(userPrompt) && isDeclarativeStatement(userPrompt) && !hasExplicitTime(userPrompt);
+
+    if (mightBeHoursEdit(userPrompt, lastOwnerMessage) && !divertHoursMessageToNoteAsk) {
       const hoursCtx: TenantToolContext = {
         ...ctx,
         activeUserPrompt: userPrompt,
@@ -492,6 +623,30 @@ export async function runOrganizerAssistantTurn(
         logTurnTiming(1);
         return { text: message, proposal: null, toolStepsCount: 1, refusalReason: "hours_intent" };
       }
+    }
+  }
+
+  // 4c. Ask-first conversational-note DETECTION (commit 15a, note-only --
+  // this never asks about hours; the carve-out above already decided that).
+  // Runs regardless of caps.hasWebsite (a note-worthy statement is not
+  // website/hours-specific) for any message that reaches this point --
+  // i.e. one that was not a greeting, not an hours-cancel, and either never
+  // matched mightBeHoursEdit at all ("parking is behind the building") or
+  // was just diverted here above ("we close on Sundays"). Zero model/tool
+  // calls when it fires: a candidate containing the template's own quote
+  // delimiter is never offered (containsQuoteChar), so recovery can never
+  // be ambiguous about where the owner's quoted words end.
+  {
+    const noteCandidate = detectAskFirstNoteCandidate(userPrompt);
+    if (noteCandidate && !containsQuoteChar(noteCandidate)) {
+      logTurnTiming(0);
+      const locale = await resolveAiLocale(ctx.userId);
+      return {
+        text: buildAskFirstText(noteCandidate, locale),
+        proposal: null,
+        toolStepsCount: 0,
+        refusalReason: "note_ask_first",
+      };
     }
   }
 
@@ -563,10 +718,15 @@ export async function runOrganizerAssistantTurn(
     // 6. Resolve tenant's AI provider
     const provider = await getTenantAIProvider(ctx.tenantId);
 
-    // 7. Prepare message chain
+    // 7. Prepare message chain. Commit 15a: history entries may now carry a
+    // `metadata` field (server-side-only provenance, e.g. the ask-first
+    // marker read above) -- rebuilt here with ONLY role/content so it is
+    // never forwarded to the provider. openrouter.ts's normalizeMessages
+    // spreads AIMessage objects directly into its request payload, so
+    // without this strip, metadata would otherwise reach OpenRouter verbatim.
     const messages: AIMessage[] = [
       { role: "system", content: systemPrompt },
-      ...history.slice(-10), // keep recent context
+      ...history.slice(-10).map(({ role, content }) => ({ role, content })), // keep recent context, metadata stripped
       { role: "user", content: inputGuard.sanitizedText },
     ];
 

@@ -304,6 +304,27 @@ export function isHoursCancelMessage(text: string): boolean {
 }
 
 /**
+ * Commit 15a: true when `text` ALONE (ignoring any prior/follow-up
+ * context) directly states an hours-edit-shaped action -- the specific
+ * sub-case mightBeHoursEdit matches BEFORE it ever considers a bare
+ * affirmation's prior message. Exposed separately so the ask-first
+ * conversational-note flow can distinguish "this message itself describes
+ * an hours action" from "this message merely confirms a PRIOR hours
+ * instruction": a bare affirmation that happens to contain an edit-shaped
+ * word inside a conversational reply (e.g. "yes i want to open it so
+ * assist me") must never be treated as a declarative statement of fact --
+ * it is confirming, not stating, and must keep going through
+ * mightBeHoursEdit's own bare-affirmation branch unaffected.
+ */
+export function isDirectHoursEditPhrase(text: string): boolean {
+  const current = (text || "").trim();
+  if (!current || isQuestion(current) || CANCEL_RE.test(current)) return false;
+  if (isNoteCommand(current)) return false;
+  if (looksLikeBareFollowUp(current)) return false;
+  return EDIT_VERB_RE.test(current) || CLOSE_VERB_RE.test(current);
+}
+
+/**
  * Cheap, DB-free pre-check for the engine: worth even trying the deterministic hours flow?
  * True for a direct edit/close instruction, or for a bare affirmation ("yes", "assist me")
  * whose prior owner message itself looked like an hours edit attempt. False for everything
