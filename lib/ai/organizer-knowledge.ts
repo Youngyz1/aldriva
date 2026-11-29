@@ -175,6 +175,141 @@ export function retrieveRelevantNotes(
   return scoredNotes.slice(0, Math.min(limit, 5)).map((s) => s.note);
 }
 
+// ── 3b. Budget-based contextual retrieval (commit 15d-0) ───────────────────
+// retrieveRelevantNotes above is left completely unmodified -- its own test
+// (lib/ai/__tests__/organizer-ai-round1.test.cjs, "contextual note retrieval:
+// scores by relevance, caps at 5 notes, does not load all notes") locks the
+// hard-5-cap, zero-when-unmatched behavior this function deliberately
+// replaces at the real engine call site. selectNotesForPrompt is the new
+// decision: under a character budget, send EVERY note (ordered by relevance
+// then recency); over budget, keyword-rank and ALWAYS fall back to the most
+// recent notes when nothing scores -- a genuinely on-file fact must never
+// become invisible just because the owner's wording didn't literally overlap.
+
+const FR_STOP_WORDS = new Set([
+  "les", "des", "une", "dans", "sur", "avec", "pour", "que", "qui", "nos", "nous",
+  "vous", "est", "sont", "nest", "cest", "comme", "plus", "tout", "tous", "cette",
+]);
+
+export const NOTES_PROMPT_BUDGET_CHARS = 8000;
+
+/** Lowercases AND strips accents (NFD + combining-mark removal, the same
+ * idiom already used by lib/slug.ts, lib/storefront-browse.ts, and
+ * lib/storefront-settings.ts) before the existing non-alphanumeric strip --
+ * so "café" and "cafe" match each other, in either direction, in either
+ * the query or the note text. */
+function normalizeForMatch(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ");
+}
+
+/** Same length/stopword filter as retrieveRelevantNotes, extended with
+ * FR_STOP_WORDS and a simple, deliberately narrow plural handling: for each
+ * kept token, also add its "+s"/"-s" counterpart, so a singular query word
+ * matches plural note text and vice versa (e.g. "item" <-> "items"). This
+ * does not handle irregular plurals (e.g. French "-x" plurals) -- a known,
+ * documented gap, not fixed here. */
+function extractQueryTokens(queryText: string): string[] {
+  const kept = new Set<string>();
+  for (const w of normalizeForMatch(queryText).split(/\s+/)) {
+    if (w.length < 3 || COMMON_STOP_WORDS.has(w) || FR_STOP_WORDS.has(w)) continue;
+    kept.add(w);
+    if (w.length > 4 && w.endsWith("s")) {
+      kept.add(w.slice(0, -1));
+    } else {
+      kept.add(`${w}s`);
+    }
+  }
+  return [...kept];
+}
+
+function scoreNotesAccentInsensitive(
+  allNotes: KnowledgeNote[],
+  tokens: string[]
+): Array<{ note: KnowledgeNote; score: number }> {
+  return allNotes.map((note) => {
+    const title = normalizeForMatch(note.title);
+    const body = normalizeForMatch(note.body);
+    let score = 0;
+    for (const t of tokens) {
+      if (title.includes(t)) score += 3;
+      if (body.includes(t)) score += 1;
+    }
+    return { note, score };
+  });
+}
+
+function byRecencyDesc(a: KnowledgeNote, b: KnowledgeNote): number {
+  return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+}
+
+export interface NotesPromptSelection {
+  notes: KnowledgeNote[];
+  totalCount: number;
+  includedMode: "all" | "ranked" | "fallback_recent" | "none";
+}
+
+/**
+ * Selects which on-file knowledge notes to inject into the system prompt
+ * this turn. Never silently drops every note just because the owner's
+ * wording didn't literally overlap with any note's text -- see the
+ * module-level comment above for why this coexists with, rather than
+ * replaces, retrieveRelevantNotes.
+ */
+export function selectNotesForPrompt(
+  allNotes: KnowledgeNote[],
+  queryText: string,
+  budgetChars: number = NOTES_PROMPT_BUDGET_CHARS
+): NotesPromptSelection {
+  const totalCount = allNotes?.length || 0;
+  if (totalCount === 0) {
+    return { notes: [], totalCount: 0, includedMode: "none" };
+  }
+
+  const totalChars = allNotes.reduce((sum, n) => sum + n.title.length + n.body.length, 0);
+  const tokens = extractQueryTokens(queryText || "");
+  const scored = tokens.length > 0 ? scoreNotesAccentInsensitive(allNotes, tokens) : allNotes.map((note) => ({ note, score: 0 }));
+  const anyScored = scored.some((s) => s.score > 0);
+
+  if (totalChars <= budgetChars) {
+    const ordered = anyScored
+      ? [...scored].sort((a, b) => b.score - a.score || byRecencyDesc(a.note, b.note)).map((s) => s.note)
+      : [...allNotes].sort(byRecencyDesc);
+    return { notes: ordered, totalCount, includedMode: "all" };
+  }
+
+  if (anyScored) {
+    const ranked = scored
+      .filter((s) => s.score > 0)
+      .sort((a, b) => b.score - a.score || byRecencyDesc(a.note, b.note))
+      .map((s) => s.note);
+    const trimmed: KnowledgeNote[] = [];
+    let used = 0;
+    for (const n of ranked) {
+      const size = n.title.length + n.body.length;
+      if (trimmed.length > 0 && used + size > budgetChars) break;
+      trimmed.push(n);
+      used += size;
+    }
+    return { notes: trimmed, totalCount, includedMode: "ranked" };
+  }
+
+  // Nothing scored at all -- never return empty; fall back to the most
+  // recent notes, still trimmed to the budget.
+  const recent: KnowledgeNote[] = [];
+  let used = 0;
+  for (const n of [...allNotes].sort(byRecencyDesc)) {
+    const size = n.title.length + n.body.length;
+    if (recent.length > 0 && used + size > budgetChars) break;
+    recent.push(n);
+    used += size;
+  }
+  return { notes: recent, totalCount, includedMode: "fallback_recent" };
+}
+
 // ── 4. Database Access Methods ─────────────────────────────────────────────
 
 export async function loadBusinessProfile(

@@ -51,6 +51,13 @@ export interface SendMessageResult {
    * ask-first LIST flow. Strictly additive -- `proposal` keeps its exact
    * existing meaning, this is undefined on every pre-15b response shape. */
   additionalProposals?: ActionProposalResult[];
+  /** Commit 15d-2: set only when this reply IS a fresh ask-first prompt
+   * (single or list), so the chat UI can render one-tap Save/Don't-save
+   * buttons without inspecting a loosely-typed refusal string. Derived
+   * 1:1 from turnResult.refusalReason, exactly like the `kind` row metadata
+   * already written below -- never set on any other reply. */
+  askFirstKind?: "note_ask_first" | "note_ask_first_list";
+  askFirstLocale?: "en" | "fr";
   conversationId?: string;
   error?: string;
   code?: SendMessageErrorCode;
@@ -228,6 +235,13 @@ export async function sendOrganizerMessageAction(
       // interchangeable.
       ...(turnResult.refusalReason === "note_ask_first" ? { kind: "note_ask_first" } : {}),
       ...(turnResult.refusalReason === "note_ask_first_list" ? { kind: "note_ask_first_list" } : {}),
+      // Commit 15d-0: diagnostic-only, additive. Null on every turn that
+      // never reached step 5b (greeting, ask-first short-circuit, etc.) --
+      // see AssistantTurnResult's doc comment. Lets the notes-retrieval
+      // path be verified live via SQL, with zero extra model calls.
+      notes_total: turnResult.notesTotal ?? null,
+      notes_included: turnResult.notesIncluded ?? null,
+      notes_included_mode: turnResult.notesIncludedMode ?? null,
     },
   });
 
@@ -236,6 +250,9 @@ export async function sendOrganizerMessageAction(
     text: turnResult.text,
     proposal: turnResult.proposal,
     additionalProposals: turnResult.additionalProposals,
+    ...(turnResult.refusalReason === "note_ask_first" ? { askFirstKind: "note_ask_first" as const } : {}),
+    ...(turnResult.refusalReason === "note_ask_first_list" ? { askFirstKind: "note_ask_first_list" as const } : {}),
+    askFirstLocale: turnResult.askFirstLocale,
     conversationId: currentConvId,
   };
 }

@@ -23,6 +23,8 @@
   "lib/ai/__tests__/ask-first-note-fix-action.test.cjs",
   "lib/ai/__tests__/ask-first-note-list.test.cjs",
   "lib/ai/__tests__/ask-first-note-fr.test.cjs",
+  "lib/ai/__tests__/ask-first-note-buttons.test.cjs",
+  "lib/ai/__tests__/notes-contextual-retrieval-budget.test.cjs",
   "lib/ai/__tests__/organizer-ai-chat-history-window.test.cjs",
   "lib/ai/__tests__/organizer-assistant-engine-max-tokens.test.cjs",
   "lib/ai/__tests__/organizer-assistant-reply-language.test.cjs",

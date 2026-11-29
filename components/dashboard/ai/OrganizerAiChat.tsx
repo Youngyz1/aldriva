@@ -15,6 +15,11 @@ import {
 } from "@tabler/icons-react";
 import ActionProposalCard, { ActionProposalData } from "./ActionProposalCard";
 import { sendOrganizerMessageAction } from "@/lib/actions/organizer-ai";
+import {
+  shouldShowAskFirstButtons,
+  getAskFirstButtonLabels,
+  type AskFirstKind,
+} from "@/lib/ai/ask-first-buttons";
 
 interface ChatMessage {
   id: string;
@@ -26,6 +31,11 @@ interface ChatMessage {
    * ask-first LIST flow. Strictly additive -- `proposal` keeps its exact
    * existing meaning (the first/only one), rendered the same way below. */
   additionalProposals?: ActionProposalData[] | null;
+  /** Commit 15d-2: set only when this message IS a fresh ask-first prompt,
+   * threaded straight from SendMessageResult.askFirstKind/askFirstLocale.
+   * Undefined/null on every other message. */
+  askFirstKind?: AskFirstKind | null;
+  askFirstLocale?: "en" | "fr" | null;
   createdAt: Date;
 }
 
@@ -158,6 +168,14 @@ export default function OrganizerAiChat({
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [conversationId, setConversationId] = useState<string | undefined>(undefined);
+  // Commit 15d-2: message ids whose ask-first buttons have already been
+  // clicked once. The ref is the actual click guard (read/written
+  // synchronously, immune to React's async state batching -- a second,
+  // fast click on the same prompt sees its own id already present and is
+  // a no-op); the state copy exists only to re-render the now-disabled
+  // buttons. Never mutates a message object directly.
+  const resolvedAskFirstIdsRef = useRef<Set<string>>(new Set());
+  const [resolvedAskFirstIds, setResolvedAskFirstIds] = useState<Set<string>>(new Set());
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
@@ -201,6 +219,8 @@ export default function OrganizerAiChat({
             content: res.text,
             proposal: (res.proposal as ActionProposalData) || null,
             additionalProposals: (res.additionalProposals as ActionProposalData[]) || null,
+            askFirstKind: res.askFirstKind || null,
+            askFirstLocale: res.askFirstLocale || null,
             createdAt: new Date(),
           },
         ]);
@@ -230,6 +250,20 @@ export default function OrganizerAiChat({
     }
   };
 
+  // Commit 15d-2: one-tap reply to an ask-first prompt. Sends the exact
+  // literal text a typed "yes"/"no" reply would send, through the same
+  // handleSubmit -> sendOrganizerMessageAction path -- no new server
+  // action, no change to the engine's confirm logic (isNarrowYes/
+  // isNarrowNo already accept these words regardless of the prompt's own
+  // language). The ref check+write happens before handleSubmit is ever
+  // called, so a double-click cannot get two requests in flight.
+  const handleAskFirstReply = (messageId: string, reply: "yes" | "no") => {
+    if (resolvedAskFirstIdsRef.current.has(messageId)) return;
+    resolvedAskFirstIdsRef.current.add(messageId);
+    setResolvedAskFirstIds(new Set(resolvedAskFirstIdsRef.current));
+    handleSubmit(reply);
+  };
+
   return (
     <div className="flex h-[calc(100vh-14rem)] flex-col rounded-xl border border-zinc-200 bg-white">
       {/* Header bar */}
@@ -256,7 +290,7 @@ export default function OrganizerAiChat({
 
       {/* Message history */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {messages.map((m) => (
+        {messages.map((m, idx) => (
           <div
             key={m.id}
             className={`flex items-start gap-3 ${
@@ -298,7 +332,7 @@ export default function OrganizerAiChat({
               {/* Commit 15b: one owner message can produce several proposals
                   (the ask-first LIST flow) -- each renders as its own
                   independent card, keyed by its own proposalId. */}
-              {m.additionalProposals?.map((p, idx) => (
+              {m.additionalProposals?.map((p, pIdx) => (
                 <ActionProposalCard
                   key={p.proposalId}
                   proposal={p}
@@ -306,12 +340,43 @@ export default function OrganizerAiChat({
                   onResolved={(status) => {
                     if (status === "confirmed" && m.additionalProposals) {
                       m.additionalProposals = m.additionalProposals.map((ap, i) =>
-                        i === idx ? { ...ap, status: "confirmed" } : ap
+                        i === pIdx ? { ...ap, status: "confirmed" } : ap
                       );
                     }
                   }}
                 />
               ))}
+
+              {shouldShowAskFirstButtons({
+                askFirstKind: m.askFirstKind,
+                isLastMessage: idx === messages.length - 1,
+                isRequestInFlight: loading,
+                isResolved: resolvedAskFirstIds.has(m.id),
+              }) && (
+                <div className="mt-2 flex items-center gap-2">
+                  {(() => {
+                    const labels = getAskFirstButtonLabels(m.askFirstLocale);
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleAskFirstReply(m.id, "yes")}
+                          className="rounded-lg bg-orange-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-orange-700"
+                        >
+                          {labels.save}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAskFirstReply(m.id, "no")}
+                          className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:border-zinc-400"
+                        >
+                          {labels.dontSave}
+                        </button>
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
 
               <div
                 className={`mt-1 text-[11px] ${
