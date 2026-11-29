@@ -55,6 +55,18 @@ export interface AssistantTurnResult {
 
 const MAX_TOOL_STEPS = 3;
 
+// Commit 14b-1: neither provider sent a max-output-tokens cap for these two
+// call sites before this, so OpenRouter fell back to a model/context-derived
+// default completion budget large enough to trigger 402s asking for far more
+// credits than a normal reply needs (observed: 32768 and 107599 tokens).
+// TOOL_CALL_MAX_TOKENS bounds each of up to MAX_TOOL_STEPS tool-calling
+// iterations (usually empty or short text mid-loop). SUMMARY_MAX_TOKENS
+// bounds the one-shot fallback that produces the actual final answer when
+// the loop exhausts its steps without a natural stop -- sized for a
+// multi-section business summary (see Rule 3 in the system prompt below).
+const TOOL_CALL_MAX_TOKENS = 2048;
+const SUMMARY_MAX_TOKENS = 1500;
+
 /**
  * Action-intent based patterns for strictly forbidden production actions.
  * Only blocks requests to PERFORM refunds, fund transfers, destructive deletions,
@@ -278,7 +290,8 @@ Rules:
 14. Authoritative Live Settings Precedence:
     - Live settings (name, type, address, hours, timezone, currency, contact, offerings) loaded from organization and system records are the verified source of truth.
     - THE LIVE SETTING WINS OVER A CONFLICTING NOTE: If an on-file knowledge note conflicts with a live setting (e.g. hours, address, currency, timezone, contact), the live setting takes absolute precedence and must be used.
-    - HOURS REPORTING: When asked about business or opening hours, if hours are empty or not configured in settings, you must state "not on file", never "closed" or "no hours set".`;
+    - HOURS REPORTING: When asked about business or opening hours, if hours are empty or not configured in settings, you must state "not on file", never "closed" or "no hours set".
+16. Reply Language: Always reply in the same language as the owner's most recent message, regardless of what language earlier turns in this conversation used. If the message mixes languages, use whichever language makes up most of it. This governs the language you write in only -- it never changes which tool you call, what data you report, or any other rule above.`;
 }
 
 export const ORGANIZER_ASSISTANT_SYSTEM_PROMPT = `You are the Aldriva Organizer Assistant, a trusted business co-pilot for owners and managers in their dashboard.
@@ -548,6 +561,7 @@ export async function runOrganizerAssistantTurn(
         {
           temperature: 0.2,
           systemPrompt,
+          maxTokens: TOOL_CALL_MAX_TOKENS,
         }
       );
       providerMs += Date.now() - providerCallStart;
@@ -677,6 +691,7 @@ export async function runOrganizerAssistantTurn(
       const summaryGen = await provider.generateText(messages, {
         temperature: 0.3,
         systemPrompt,
+        maxTokens: SUMMARY_MAX_TOKENS,
       });
       providerMs += Date.now() - summaryGenStart;
       finalText = summaryGen.text;

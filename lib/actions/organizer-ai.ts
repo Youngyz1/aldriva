@@ -31,12 +31,25 @@ import { t } from "@/lib/ai/messages";
 /** Owner chat messages above this length are rejected before storage or the model ever sees them. */
 const MAX_OWNER_MESSAGE_LENGTH = 2000;
 
+/** Discriminates why an ok:false SendMessageResult failed, so callers (the
+ * REST route at app/api/org/[id]/ai/chat/route.ts, specifically) can map it
+ * to a proper HTTP status instead of a single generic one. Optional and
+ * additive: existing callers that only read `ok`/`error` are unaffected. */
+export type SendMessageErrorCode =
+  | "unauthenticated"
+  | "forbidden"
+  | "validation"
+  | "ai_disabled"
+  | "ai_rate_limited"
+  | "server_error";
+
 export interface SendMessageResult {
   ok: boolean;
   text?: string;
   proposal?: unknown;
   conversationId?: string;
   error?: string;
+  code?: SendMessageErrorCode;
 }
 
 export interface ProposalActionResult {
@@ -53,22 +66,23 @@ export async function sendOrganizerMessageAction(
 ): Promise<SendMessageResult> {
   const user = await getCurrentUser();
   if (!user) {
-    return { ok: false, error: "Authentication required." };
+    return { ok: false, error: "Authentication required.", code: "unauthenticated" };
   }
 
   const role = await getEntityRole(user.id, organizerId);
   if (!role || !ENTITY_ROLES_ALL.includes(role)) {
-    return { ok: false, error: "Access denied: you are not a member of this organization." };
+    return { ok: false, error: "Access denied: you are not a member of this organization.", code: "forbidden" };
   }
 
   const trimmed = (userMessage || "").trim();
   if (!trimmed) {
-    return { ok: false, error: "Message cannot be empty." };
+    return { ok: false, error: "Message cannot be empty.", code: "validation" };
   }
   if (trimmed.length > MAX_OWNER_MESSAGE_LENGTH) {
     return {
       ok: false,
       error: `Message is too long (${trimmed.length} characters). Please keep it under ${MAX_OWNER_MESSAGE_LENGTH} characters.`,
+      code: "validation",
     };
   }
 
@@ -83,17 +97,17 @@ export async function sendOrganizerMessageAction(
   const killSwitch = await getKillSwitchState(organizerId);
   if (killSwitch.blocked === "all") {
     const locale = await resolveAiLocale(user.id);
-    return { ok: false, error: t("ai_disabled", locale) };
+    return { ok: false, error: t("ai_disabled", locale), code: "ai_disabled" };
   }
 
   const chatRateOutcome = await checkChatRateLimit(user.id, organizerId);
   if (chatRateOutcome === "limited") {
     const locale = await resolveAiLocale(user.id);
-    return { ok: false, error: t("ai_rate_limited", locale) };
+    return { ok: false, error: t("ai_rate_limited", locale), code: "ai_rate_limited" };
   }
   if (chatRateOutcome === "unavailable") {
     const locale = await resolveAiLocale(user.id);
-    return { ok: false, error: t("ai_disabled", locale) };
+    return { ok: false, error: t("ai_disabled", locale), code: "ai_disabled" };
   }
 
   let currentConvId = conversationId;
@@ -112,23 +126,29 @@ export async function sendOrganizerMessageAction(
       .single();
 
     if (convError || !conv) {
-      return { ok: false, error: "Failed to create conversation." };
+      return { ok: false, error: "Failed to create conversation.", code: "server_error" };
     }
     currentConvId = conv.id;
   }
 
-  // Fetch recent conversation history
+  // Fetch recent conversation history. Newest 10 first (descending), then
+  // reversed back into chronological order below -- ordering ascending with
+  // the same limit would instead return the conversation's OLDEST 10
+  // messages forever, once it grows past 10 total.
   const { data: msgRows } = await admin
     .from("messages")
     .select("sender_type, content, created_at")
     .eq("conversation_id", currentConvId)
-    .order("created_at", { ascending: true })
+    .order("created_at", { ascending: false })
     .limit(10);
 
-  const history: AIMessage[] = (msgRows || []).map((m) => ({
-    role: m.sender_type === "organizer" ? "user" : "assistant",
-    content: m.content || "",
-  }));
+  const history: AIMessage[] = (msgRows || [])
+    .slice()
+    .reverse()
+    .map((m) => ({
+      role: m.sender_type === "organizer" ? "user" : "assistant",
+      content: m.content || "",
+    }));
 
   // Store user message
   await admin.from("messages").insert({
@@ -170,7 +190,7 @@ export async function sendOrganizerMessageAction(
       content: failureText,
       metadata: { has_proposal: false, proposal_id: null, tool_steps: 0, turn_failed: true },
     });
-    return { ok: false, error: failureText, conversationId: currentConvId };
+    return { ok: false, error: failureText, conversationId: currentConvId, code: "server_error" };
   }
 
   // Store assistant response
