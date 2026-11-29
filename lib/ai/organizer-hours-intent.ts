@@ -8,6 +8,8 @@
  * truth for which day/time an hours change applies to — only this parser is.
  */
 
+import { isNoteCommand } from "./note-command";
+
 export const HOURS_DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 export type HoursDayKey = (typeof HOURS_DAY_KEYS)[number];
 
@@ -314,6 +316,10 @@ export function mightBeHoursEdit(
 ): boolean {
   const current = (currentMessage || "").trim();
   if (!current || isQuestion(current) || CANCEL_RE.test(current)) return false;
+  // An explicit note command ("Save a note: we are closed on Sundays") must never be
+  // hijacked into the hours shortcut, even though its own words can contain
+  // EDIT_VERB_RE/CLOSE_VERB_RE matches (e.g. "save", "close").
+  if (isNoteCommand(current)) return false;
   if (EDIT_VERB_RE.test(current) || CLOSE_VERB_RE.test(current)) return true;
   if (!looksLikeBareFollowUp(current)) return false;
   // Deliberately NOT the loose EDIT_VERB_RE/CLOSE_VERB_RE test here: "make", "set", "put",
@@ -323,6 +329,9 @@ export function mightBeHoursEdit(
   // message actually looked like an hours attempt. openDays=[] is fine here — it can only
   // affect which *content* a day-less prior resolves to, never whether it's recognized.
   const prior = (lastOwnerMessage || "").trim();
+  // A prior note command is never used as hours context either -- "yes" after "Remember
+  // that we close on Sundays" must not be read as continuing an hours edit.
+  if (isNoteCommand(prior)) return false;
   return parseCompleteInstruction(prior, []) !== null;
 }
 
@@ -339,6 +348,10 @@ export function parseHoursIntent(
   const current = (currentMessage || "").trim();
   if (!current) return { kind: "none" };
 
+  // An explicit note command never yields an hours proposal, even when a model calls
+  // proposeStoreHours directly for one (bypassing the engine's own mightBeHoursEdit gate).
+  if (isNoteCommand(current)) return { kind: "none" };
+
   if (CANCEL_RE.test(current)) return { kind: "cancel" };
 
   const direct = parseCompleteInstruction(current, openDays);
@@ -348,8 +361,10 @@ export function parseHoursIntent(
     // Only continue the hours flow when the OWNER's own prior message was itself attempting
     // an hours edit. Without that, a bare "yes"/"ok" is answering something else entirely
     // (e.g. confirming a revenue summary) and must never be hijacked into an hours question.
+    // A prior that is itself a note command ("Remember that we close on Sundays") is never
+    // used as hours context either.
     const prior = (lastOwnerMessage || "").trim();
-    if (prior) {
+    if (prior && !isNoteCommand(prior)) {
       const fromPrior = parseCompleteInstruction(prior, openDays);
       if (fromPrior) return fromPrior;
     }

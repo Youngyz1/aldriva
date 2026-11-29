@@ -8,6 +8,8 @@
  * Contains ZERO server-only imports, database calls, or Node-specific dependencies.
  */
 
+import { isNoteCommand, extractNoteCommandWords, isEmptyNoteClause } from "./note-command";
+
 export interface BusinessProfile {
   id?: string;
   tenant_id: string;
@@ -191,7 +193,13 @@ export function isQuestionOrNonInstruction(prompt: string): boolean {
       p
     );
 
-  return !directiveAtStart;
+  if (directiveAtStart) return false;
+
+  // The shared note-command classifier (lib/ai/note-command.ts) extends acceptance to
+  // forms the narrower regex above does not cover -- lead-ins beyond please/can you
+  // ("yes", "ok", "oui", "d'accord", ...), create/make/write, and French -- without
+  // narrowing anything the regex above already accepts.
+  return !isNoteCommand(prompt.trim());
 }
 
 /**
@@ -208,8 +216,19 @@ export function extractOwnerWordsForNote(prompt: string): string | null {
   const cleanPrompt = prompt.trim();
   if (!cleanPrompt) return null;
 
-  // The directive must open the message (optionally after a polite lead-in),
-  // matching the same rule used by isQuestionOrNonInstruction.
+  // The shared note-command classifier (lib/ai/note-command.ts) recognizes a specific,
+  // well-defined set of directive shapes (including French, and lead-ins beyond
+  // please/can you). When it recognizes this message, its own extraction is the single
+  // source of truth for where the directive ends -- checked FIRST, so a French "Note que
+  // ..." is never partly consumed by the English-only regex below (which would otherwise
+  // match a bare "note" and wrongly include "que" in the stored clause).
+  if (isNoteCommand(cleanPrompt)) {
+    return extractNoteCommandWords(cleanPrompt);
+  }
+
+  // Fallback: forms the shared classifier does not recognize but this narrower, older
+  // regex does -- e.g. "Remember our cancellation policy: ..." (bare "remember" with no
+  // "that", a shape the shared classifier deliberately excludes).
   const directiveMatch = cleanPrompt.match(
     /^(?:(?:please|can\s+you|could\s+you)[,:]?\s+)*(?:remember(?:\s+that)?(?:\s+(?:our|this|the|a)\s+(?:policy|note|rule|preference))?|note(?:\s+that)?(?:\s+(?:our|this|the|a)\s+(?:policy|note|rule|preference))?|save(?:\s+(?:this|our|a|the)\s+(?:policy|note|rule|preference))?|record(?:\s+that)?|store(?:\s+(?:this|our|that)\s+(?:policy|note|rule|preference))?|add\s+(?:a\s+)?note|keep\s+in\s+mind\s+that)\s*[:\-–—,]?\s*([\s\S]+)$/i
   );
@@ -217,16 +236,11 @@ export function extractOwnerWordsForNote(prompt: string): string | null {
   if (!directiveMatch || !directiveMatch[1]) return null;
 
   const clause = directiveMatch[1].trim();
-  if (!clause) return null;
-
   // A directive with no clause (e.g. "Remember our policy" / "Note that") must
-  // not become a note containing only the directive's connector or noun.
-  if (
-    /^(?:(?:our|this|the|a)\s+)?(?:policy|note|rule|preference)[.!]?$/i.test(clause) ||
-    /^(?:that|this|it|them|to|our|the|a)[.!]?$/i.test(clause)
-  ) {
-    return null;
-  }
+  // not become a note containing only the directive's connector or noun. Same
+  // guard as the shared classifier's own extraction (lib/ai/note-command.ts),
+  // so "empty content" means the same thing in both extraction paths.
+  if (isEmptyNoteClause(clause)) return null;
 
   return clause;
 }
