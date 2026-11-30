@@ -18,7 +18,7 @@
  * than breaking.
  */
 
-export type ProviderErrorCode = "http_402" | "http_429" | "timeout" | "other";
+export type ProviderErrorCode = "http_402" | "http_429" | "http_5xx" | "timeout" | "other";
 
 export interface ProviderErrorDiagnostics {
   code: ProviderErrorCode;
@@ -36,6 +36,7 @@ export function classifyProviderError(err: unknown): ProviderErrorDiagnostics {
     const status = parseInt(statusMatch[1], 10);
     if (status === 402) return { code: "http_402", httpStatus: status };
     if (status === 429) return { code: "http_429", httpStatus: status };
+    if (status >= 500 && status <= 599) return { code: "http_5xx", httpStatus: status };
     return { code: "other", httpStatus: status };
   }
 

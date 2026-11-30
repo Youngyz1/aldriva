@@ -99,7 +99,7 @@ export interface AssistantTurnResult {
    * return path (classifyProviderError in lib/ai/provider-error-diagnostics.ts).
    * Never carries the raw error text -- only the coarse code and, when
    * extractable, the bare HTTP status number. */
-  providerErrorCode?: "http_402" | "http_429" | "timeout" | "other";
+  providerErrorCode?: "http_402" | "http_429" | "http_5xx" | "timeout" | "other";
   providerErrorStatus?: number | null;
   /** Commit 16d: diagnostic-only, additive. "primary" when the turn
    * succeeded on the tenant's normally-resolved provider; "fallback" when
@@ -148,7 +148,7 @@ function isProviderConfigured(id: string): boolean {
   return Boolean(envName && process.env[envName]);
 }
 
-const FAILOVER_ELIGIBLE_CODES = new Set(["http_402", "http_429", "timeout"]);
+const FAILOVER_ELIGIBLE_CODES = new Set(["http_402", "http_429", "http_5xx", "timeout"]);
 
 /**
  * Thrown by attemptTurnWithProvider (defined inside runOrganizerAssistantTurn)
@@ -1211,7 +1211,9 @@ export async function runOrganizerAssistantTurn(
       // this throw out of the catch block.
     }
     const text =
-      diagnostics.code === "http_402" || diagnostics.code === "http_429"
+      diagnostics.code === "http_402" ||
+      diagnostics.code === "http_429" ||
+      diagnostics.code === "http_5xx"
         ? t("ai_at_capacity", capacityLocale)
         : "I ran into a problem reaching the assistant just now. Please try again in a moment.";
     return {
