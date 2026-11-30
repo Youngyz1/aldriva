@@ -14,6 +14,8 @@ import {
 } from "@/components/payments";
 import ProgressBar from "@/components/ui/ProgressBar";
 import { calculateFundraisingPercentage } from "@/lib/fundraising-progress";
+import { useTranslations } from "next-intl";
+import { isDemoMode, isPaymentsInTestMode } from "@/lib/demo-mode";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -166,6 +168,9 @@ export default function DonatePage({
   })();
 
   const total = donationAmount + tipAmount;
+  const tDemo = useTranslations("Demo");
+  const demoMode = isDemoMode();
+  const paymentsTestMode = isPaymentsInTestMode();
   const pct = calculateFundraisingPercentage(raised, goal);
 
   // ─── Create PaymentIntent ────────────────────────────────────────────────────
@@ -354,20 +359,26 @@ export default function DonatePage({
       </div>
 
       {/* Raised amount — open progress block. */}
-      <div className="space-y-2 border-b border-zinc-100 pb-4">
-        <div className="flex justify-between text-sm">
-          <span className="text-zinc-500">
-            ${raised.toLocaleString()} raised
-          </span>
-          <span className="font-black text-green-700">{pct}%</span>
+      {demoMode ? (
+        <div className="border-b border-zinc-100 pb-4">
+          <p className="text-sm font-bold text-zinc-500">{tDemo("sampleCampaign")}</p>
         </div>
-        <ProgressBar percentage={pct} height={8} />
-        {goal > 0 && (
-          <p className="text-xs text-zinc-400">
-            Goal: ${goal.toLocaleString()}
-          </p>
-        )}
-      </div>
+      ) : (
+        <div className="space-y-2 border-b border-zinc-100 pb-4">
+          <div className="flex justify-between text-sm">
+            <span className="text-zinc-500">
+              ${raised.toLocaleString()} raised
+            </span>
+            <span className="font-black text-green-700">{pct}%</span>
+          </div>
+          <ProgressBar percentage={pct} height={8} />
+          {goal > 0 && (
+            <p className="text-xs text-zinc-400">
+              Goal: ${goal.toLocaleString()}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Give once / Monthly toggle — Monthly is disabled until recurring billing is wired up */}
       <div className="relative">
@@ -660,7 +671,7 @@ export default function DonatePage({
         <a href="/privacy" className="underline hover:text-zinc-600">
           Privacy Policy
         </a>
-        . Payments are processed securely via Stripe or NOWPayments.
+        . {paymentsTestMode ? tDemo("paymentsTestMode") : "Payments are processed securely via Stripe or NOWPayments."}
       </p>
 
     </>
@@ -692,7 +703,7 @@ export default function DonatePage({
       right={rightColumn}
       legalText={
         <>
-          Donations processed securely via Stripe or NOWPayments.{" "}
+          {paymentsTestMode ? tDemo("paymentsTestMode") : "Donations processed securely via Stripe or NOWPayments."}{" "}
           <a href="/terms" className="underline hover:text-zinc-600">
             Terms
           </a>{" "}

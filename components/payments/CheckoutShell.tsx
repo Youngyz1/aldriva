@@ -22,6 +22,8 @@
 
 import Link from "next/link";
 import { IconLock as Lock, IconArrowLeft as ArrowLeft } from "@tabler/icons-react";
+import { useTranslations } from "next-intl";
+import { isPaymentsInTestMode } from "@/lib/demo-mode";
 
 type Props = {
   backHref: string;
@@ -38,6 +40,8 @@ export default function CheckoutShell({
   right,
   legalText,
 }: Props) {
+  const tDemo = useTranslations("Demo");
+  const paymentsTestMode = isPaymentsInTestMode();
   return (
     <main className="min-h-screen bg-zinc-50">
       {/* Top bar */}
@@ -52,7 +56,7 @@ export default function CheckoutShell({
           </Link>
           <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-400">
             <Lock className="h-3.5 w-3.5" />
-            Secure checkout
+            {paymentsTestMode ? tDemo("paymentsTestMode") : "Secure checkout"}
           </div>
         </div>
       </div>

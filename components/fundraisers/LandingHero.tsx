@@ -27,7 +27,7 @@ export interface LandingHeroProps {
    * Block C stat headline — the live, formatted lead figure (e.g. total raised).
    * Always derived from real data by the caller, never hardcoded.
    */
-  impactStatValue: string;
+  impactStatValue?: string;
   /** Block C stat headline — the wording that follows {impactStatValue}. */
   impactStatCaption: string;
   /** Block C — short paragraph on how fundraising works on the platform. */
@@ -89,7 +89,12 @@ export default function LandingHero({
           </span>
 
           <h2 className="mt-6 text-3xl font-black leading-tight tracking-tight text-zinc-950 sm:text-4xl">
-            <span className="text-emerald-600">{impactStatValue}</span> {impactStatCaption}
+            {impactStatValue ? (
+              <>
+                <span className="text-emerald-600">{impactStatValue}</span>{" "}
+              </>
+            ) : null}
+            {impactStatCaption}
           </h2>
 
           <p className="mx-auto mt-4 max-w-2xl text-base font-medium text-zinc-600">

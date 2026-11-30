@@ -18,6 +18,7 @@ import TrustBar from "@/components/public/TrustBar";
 import CategoryGrid from "@/components/CategoryGrid";
 import { MarketingSection } from "@/components/footers";
 import { getCategoryChips } from "@/lib/category-chips";
+import { isDemoMode, isPaymentsInTestMode } from "@/lib/demo-mode";
 
 const siteUrl = getSiteUrl();
 
@@ -185,6 +186,9 @@ export default async function HomePage() {
   const tHomepage = await getTranslations('Homepage');
   const tCommon = await getTranslations('Common');
   const tEvents = await getTranslations('Events');
+  const tDemo = await getTranslations('Demo');
+  const demoMode = isDemoMode();
+  const paymentsTestMode = isPaymentsInTestMode();
   // 1. Hero settings (5-min cache, shared with generateMetadata)
   const hero = await getCachedHeroSettings();
 
@@ -321,7 +325,10 @@ export default async function HomePage() {
     { label: tHomepage('liveEvents'), value: `${totalEvents}+` },
     { label: tHomepage('activeCampaigns'), value: `${totalFundraisers}+` },
     { label: tHomepage('organizations'), value: `${totalOrganizers}+` },
-    { label: tHomepage('secureCheckout'), value: "Stripe" },
+    {
+      label: tHomepage('secureCheckout'),
+      value: paymentsTestMode ? tDemo('paymentsTestMode') : "Stripe",
+    },
   ];
 
   // Deduplicate events grid
@@ -336,7 +343,9 @@ export default async function HomePage() {
   const fundraiserGalleryItems: Gallery4Item[] = fundraisersResult.map((fundraiser) => ({
     id: fundraiser.id,
     title: fundraiser.title,
-    description: `${moneyLocalized(fundraiser.raised)} raised of ${moneyLocalized(fundraiser.goal)} goal`,
+    description: demoMode
+      ? tDemo('sampleCampaign')
+      : `${moneyLocalized(fundraiser.raised)} raised of ${moneyLocalized(fundraiser.goal)} goal`,
     href: `/fundraisers/${fundraiser.slug}`,
     image: fundraiserImage(fundraiser.banner),
     cta: tCommon('viewAll'),
@@ -391,7 +400,11 @@ export default async function HomePage() {
         <CategoryGrid categories={categories} />
       </section>
 
-      <TrustBar stats={trustStats} />
+      {demoMode ? (
+        <TrustBar stats={[]} notice={tDemo('previewNotice')} />
+      ) : (
+        <TrustBar stats={trustStats} />
+      )}
 
       <section className="bg-white py-7 sm:py-10">
         <div className="mx-auto mb-3 flex max-w-7xl items-center justify-between px-3 sm:mb-5 sm:px-6 lg:px-8">

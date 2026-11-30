@@ -2537,5 +2537,11 @@
     "featureCustomColors": "Custom colors",
     "featureCustomFonts": "Custom fonts",
     "featureAdjustableTextSize": "Adjustable text size"
+  },
+  "Demo": {
+    "previewNotice": "Platform preview – all content shown is sample data",
+    "fundraisersHeroHeadline": "Sample campaigns – platform preview",
+    "sampleCampaign": "Sample campaign",
+    "paymentsTestMode": "Payments in test mode"
   }
 }

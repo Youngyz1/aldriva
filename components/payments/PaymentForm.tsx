@@ -21,6 +21,8 @@
 import { useState } from "react";
 import { useStripe, useElements, PaymentElement } from "@stripe/react-stripe-js";
 import { IconLock as Lock } from "@tabler/icons-react";
+import { useTranslations } from "next-intl";
+import { isPaymentsInTestMode } from "@/lib/demo-mode";
 
 type Props = {
   onSuccess: () => void;
@@ -65,6 +67,8 @@ export default function PaymentForm({
 }: Props) {
   const stripe = useStripe();
   const elements = useElements();
+  const tDemo = useTranslations("Demo");
+  const paymentsTestMode = isPaymentsInTestMode();
 
   const [name, setName] = useState(initialName);
   const [email, setEmail] = useState(initialEmail);
@@ -314,7 +318,7 @@ export default function PaymentForm({
       {/* Security trust line */}
       <p className="flex items-center justify-center gap-1.5 text-xs text-zinc-400">
         <Lock className="h-3 w-3" aria-hidden />
-        Secured by Stripe · SSL encrypted
+        {paymentsTestMode ? tDemo("paymentsTestMode") : "Secured by Stripe · SSL encrypted"}
       </p>
     </form>
   );

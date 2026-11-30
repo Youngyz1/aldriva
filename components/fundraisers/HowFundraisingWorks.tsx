@@ -1,4 +1,6 @@
 import Image from "next/image";
+import { getTranslations } from "next-intl/server";
+import { isPaymentsInTestMode } from "@/lib/demo-mode";
 import { FaFacebookF, FaWhatsapp, FaXTwitter, FaLinkedinIn, FaLink } from "react-icons/fa6";
 import HowItWorks, { type HowItWorksStep } from "@/components/marketing/HowItWorks";
 
@@ -127,13 +129,21 @@ const FUNDRAISER_STEPS: HowItWorksStep[] = [
   },
 ];
 
-export default function HowFundraisingWorks() {
+export default async function HowFundraisingWorks() {
+  const paymentsTestMode = isPaymentsInTestMode();
+  const tDemo = await getTranslations("Demo");
+  const steps = paymentsTestMode
+    ? FUNDRAISER_STEPS.map((step, idx) =>
+        idx === 2 ? { ...step, description: tDemo("paymentsTestMode") } : step
+      )
+    : FUNDRAISER_STEPS;
+
   return (
     <HowItWorks
       eyebrow="How it works"
       heading="Start strong in three simple steps"
       subheading="From your first draft to funds in your account — Aldriva keeps every step clear and secure."
-      steps={FUNDRAISER_STEPS}
+      steps={steps}
     />
   );
 }

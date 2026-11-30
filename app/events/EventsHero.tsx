@@ -3,6 +3,7 @@ import { HOMEPAGE_SETTING_KEYS, getHomepageSettings } from "@/lib/homepage-hero"
 import Link from "next/link";
 import { cacheLife } from "next/cache";
 import { getTranslations } from "next-intl/server";
+import { isDemoMode } from "@/lib/demo-mode";
 
 async function getEventsPageCmsAndStats() {
   "use cache";
@@ -22,9 +23,10 @@ async function getEventsPageCmsAndStats() {
   ]);
 
   const cms = getHomepageSettings(cmsRows);
-  const totalEvents = totalEventsCount ?? 0;
-  const ticketsSold = ticketSalesData?.reduce((sum, order) => sum + (order.quantity || 0), 0) || 0;
-  const activeOrganizers = activeOrganizersCount ?? 0;
+  const demoMode = isDemoMode();
+  const totalEvents = demoMode ? 0 : (totalEventsCount ?? 0);
+  const ticketsSold = demoMode ? 0 : (ticketSalesData?.reduce((sum, order) => sum + (order.quantity || 0), 0) || 0);
+  const activeOrganizers = demoMode ? 0 : (activeOrganizersCount ?? 0);
 
   return { cms, totalEvents, ticketsSold, activeOrganizers };
 }

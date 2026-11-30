@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { money } from "@/lib/format";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import ProgressRing from "@/components/ui/ProgressRing";
+import { useTranslations } from "next-intl";
+import { isDemoMode } from "@/lib/demo-mode";
 
 export function ShareFundraiserButton({
   title,
@@ -77,6 +79,8 @@ export default function FundraiserFloatingActions({
   donationCardId?: string;
   variant?: "default" | "green";
 }) {
+  const tDemo = useTranslations("Demo");
+  const demoMode = isDemoMode();
   const [isFloatingVisible, setIsFloatingVisible] = useState(false);
   const isGreen = variant === "green";
 
@@ -122,31 +126,37 @@ export default function FundraiserFloatingActions({
       aria-hidden={!isFloatingVisible}
     >
       <div className="mx-auto max-w-xl flex flex-col gap-2.5">
-        <div className="flex items-center gap-3">
-          <div className="shrink-0">
-            <ProgressRing
-              percentage={percentage}
-              size={44}
-              strokeWidth={4.5}
-              showDetails={true}
-              animated={false}
-              textColor="text-brand-900"
-              trackColor="#d1fae5"
-              progressColor="#059669"
-            />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-xs sm:text-sm font-black text-zinc-950 truncate leading-tight">
-              {money(raised)} raised
-              <span className="font-semibold text-zinc-500 text-xs ml-1">of {money(goal)}</span>
-            </p>
-            {donationCount !== undefined && (
-              <p className="text-[11px] font-semibold text-zinc-500 leading-tight">
-                {donationCount.toLocaleString()} donation{donationCount === 1 ? "" : "s"}
+        {demoMode ? (
+          <p className="text-xs sm:text-sm font-black text-zinc-700">
+            {tDemo("sampleCampaign")}
+          </p>
+        ) : (
+          <div className="flex items-center gap-3">
+            <div className="shrink-0">
+              <ProgressRing
+                percentage={percentage}
+                size={44}
+                strokeWidth={4.5}
+                showDetails={true}
+                animated={false}
+                textColor="text-brand-900"
+                trackColor="#d1fae5"
+                progressColor="#059669"
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs sm:text-sm font-black text-zinc-950 truncate leading-tight">
+                {money(raised)} raised
+                <span className="font-semibold text-zinc-500 text-xs ml-1">of {money(goal)}</span>
               </p>
-            )}
+              {donationCount !== undefined && (
+                <p className="text-[11px] font-semibold text-zinc-500 leading-tight">
+                  {donationCount.toLocaleString()} donation{donationCount === 1 ? "" : "s"}
+                </p>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="flex gap-2.5">
           <ShareFundraiserButton
