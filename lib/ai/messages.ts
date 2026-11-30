@@ -11,7 +11,7 @@
 
 export type Locale = "en" | "fr";
 
-export type MessageKey = "ai_disabled" | "ai_writes_paused" | "ai_rate_limited";
+export type MessageKey = "ai_disabled" | "ai_writes_paused" | "ai_rate_limited" | "ai_at_capacity";
 
 const CATALOG: Record<MessageKey, Record<Locale, string>> = {
   ai_disabled: {
@@ -25,6 +25,13 @@ const CATALOG: Record<MessageKey, Record<Locale, string>> = {
   ai_rate_limited: {
     en: "You've reached the usage limit. Please try again later.",
     fr: "Vous avez atteint la limite d'utilisation. Veuillez réessayer plus tard.",
+  },
+  // Commit 15e: shown only for a classified 402/429 provider error
+  // (lib/ai/provider-error-diagnostics.ts), never for a timeout or any
+  // other provider failure, which keep the existing generic fallback text.
+  ai_at_capacity: {
+    en: "The assistant is busy right now. Please try again in a minute.",
+    fr: "L'assistant est occupé pour le moment. Veuillez réessayer dans une minute.",
   },
 };
 

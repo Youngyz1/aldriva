@@ -42,6 +42,24 @@ export interface EntityDefinition {
   safeColumns: readonly string[];
   /** Capability flag name required to offer this tool (see TenantBusinessCapabilities). */
   capability?: string;
+  /**
+   * Commit 16a: generic-read-only fields for the list_records/count_records/
+   * sum_records/get_record tools (lib/ai/registry/generic-reads.ts). All
+   * optional and additive — an entity ported before 16a (MENU_ITEMS_SEARCH_ENTITY's
+   * own hand-written searchMenu consumer) never reads any of these.
+   */
+  /** Column used for a dateRange filter ("today", a date window). Omit if the entity has no meaningful date. */
+  dateField?: string;
+  /** Column sum_records may total. Omit to make sum_records refuse this entity outright. */
+  sumField?: string;
+  /** Subset of safeColumns usable as a `filters` key. An unlisted key is rejected, never silently ignored. */
+  allowedFilterColumns?: readonly string[];
+  /** Per-column allowed literal values for `filters`. A value outside this list is rejected. */
+  allowedFilterValues?: Readonly<Record<string, readonly string[]>>;
+  /** Minimum role required to read this entity. Omitted = ENTITY_ROLES_ALL (every chat member). */
+  minimumRole?: readonly string[];
+  /** Hard cap on rows list_records may return, independent of any requested limit. */
+  rowCap?: number;
 }
 
 // TParams is constrained to `object` (not `Record<string, unknown>`) so that fixed-shape

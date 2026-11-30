@@ -60,6 +60,7 @@ import { SAVE_KNOWLEDGE_NOTE_ACTION } from "./registry/actions/save-knowledge-no
 import { getKillSwitchState, AiWritesBlockedError } from "@/lib/ai/kill-switch";
 import { resolveAiLocale } from "@/lib/ai/locale";
 import { t } from "@/lib/ai/messages";
+import { classifyProviderError } from "@/lib/ai/provider-error-diagnostics";
 import { FREE_ACTION_REGISTRY } from "@/lib/ai/registry";
 
 /** Tool names of free actions (immediate writes, no stored proposal) — used only to
@@ -93,6 +94,12 @@ export interface AssistantTurnResult {
   notesTotal?: number | null;
   notesIncluded?: number | null;
   notesIncludedMode?: "all" | "ranked" | "fallback_recent" | "none" | null;
+  /** Commit 15e: diagnostic-only, additive. Set only on the provider_error
+   * return path (classifyProviderError in lib/ai/provider-error-diagnostics.ts).
+   * Never carries the raw error text -- only the coarse code and, when
+   * extractable, the bare HTTP status number. */
+  providerErrorCode?: "http_402" | "http_429" | "timeout" | "other";
+  providerErrorStatus?: number | null;
 }
 
 const MAX_TOOL_STEPS = 2;
@@ -335,7 +342,8 @@ Rules:
     - THE LIVE SETTING WINS OVER A CONFLICTING NOTE: If an on-file knowledge note conflicts with a live setting (e.g. hours, address, currency, timezone, contact), the live setting takes absolute precedence and must be used.
     - HOURS REPORTING: When asked about business or opening hours, if hours are empty or not configured in settings, you must state "not on file", never "closed" or "no hours set".
 15. Greetings & Small Talk: A message that is only a greeting, thanks, or other small talk (e.g. 'hi', 'hello', 'thanks', 'how are you') gets a brief, friendly reply with NO tool calls. Only call a tool when the message asks for specific data or a specific action (an order count, a revenue figure, a booking list, a menu check, a proposed change, etc.). When in doubt whether a message is small talk or a real request, treat it as a real request -- this rule never overrides Rule 3 (Overview Requests) or any other rule above for a message that actually asks for something.
-16. Reply Language: Always reply in the same language as the owner's most recent message, regardless of what language earlier turns in this conversation used. If the message mixes languages, use whichever language makes up most of it. This governs the language you write in only -- it never changes which tool you call, what data you report, or any other rule above.`;
+16. Reply Language: Always reply in the same language as the owner's most recent message, regardless of what language earlier turns in this conversation used. If the message mixes languages, use whichever language makes up most of it. This governs the language you write in only -- it never changes which tool you call, what data you report, or any other rule above.
+17. Reported Numbers: For any count or total you report (how many, how much), prefer count_records or sum_records over counting or adding up rows yourself -- never compute a total from a list_records result. If a sum_records result has truncated set to true, report the total as partial (a lower bound), not as the final number.`;
 }
 
 export const ORGANIZER_ASSISTANT_SYSTEM_PROMPT = `You are the Aldriva Organizer Assistant, a trusted business co-pilot for owners and managers in their dashboard.
@@ -1103,15 +1111,33 @@ export async function runOrganizerAssistantTurn(
       `[organizer-assistant] turn failed for conversation ${ctx.conversationId ?? "unknown"}:`,
       err instanceof Error ? err.message : String(err)
     );
+    // Commit 15e: classify the error into a coarse, safe-to-store category
+    // (never the raw message -- see provider-error-diagnostics.ts's own
+    // doc comment on why this depends on each provider's exact wording).
+    const diagnostics = classifyProviderError(err);
     logTurnTiming(toolStepsCount);
+    let capacityLocale: "en" | "fr" = "en";
+    try {
+      capacityLocale = await resolveAiLocale(ctx.userId);
+    } catch {
+      // A second failure (locale lookup) must never block returning a
+      // graceful reply for the first failure (the provider) -- fall back
+      // to English rather than letting this throw out of the catch block.
+    }
+    const text =
+      diagnostics.code === "http_402" || diagnostics.code === "http_429"
+        ? t("ai_at_capacity", capacityLocale)
+        : "I ran into a problem reaching the assistant just now. Please try again in a moment.";
     return {
-      text: "I ran into a problem reaching the assistant just now. Please try again in a moment.",
+      text,
       proposal: null,
       toolStepsCount,
       refusalReason: "provider_error",
       notesTotal,
       notesIncluded,
       notesIncludedMode,
+      providerErrorCode: diagnostics.code,
+      providerErrorStatus: diagnostics.httpStatus,
     };
   }
 

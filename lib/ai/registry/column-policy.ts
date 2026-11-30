@@ -44,6 +44,14 @@ export const REVIEWED_COLUMN_EXCEPTIONS: ReadonlySet<string> = new Set([
   // This is a READ exception only (see REVIEWED_WRITE_EXCEPTIONS below for the separate,
   // action-specific write review). Reviewed 2026-11-27.
   "menu_items.price",
+  // orders.total_amount: commit 16a's orders_read generic entity. READ-ONLY (sum_records/
+  // list_records only, no write path); the entity declares minimumRole ENTITY_ROLES_MANAGE
+  // (owner/admin/manager) specifically because this column is money, a tighter bar than
+  // the entity-less default (ENTITY_ROLES_ALL). Reviewed 2026-11-29.
+  "orders.total_amount",
+  // rental_bookings.rental_amount: commit 16a's rental_bookings_read generic entity.
+  // READ-ONLY, same ENTITY_ROLES_MANAGE gate as above, for the same reason. Reviewed 2026-11-29.
+  "rental_bookings.rental_amount",
 ]);
 
 export function isColumnDenylisted(table: string, column: string): boolean {

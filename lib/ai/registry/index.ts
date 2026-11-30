@@ -9,13 +9,23 @@
 
 import type { ActionDefinition, EntityDefinition, FreeActionDefinition } from "./types";
 import { MENU_ITEMS_SEARCH_ENTITY } from "./entities/menu-items";
+import { VEHICLES_READ_ENTITY } from "./entities/vehicles-read";
+import { RENTAL_BOOKINGS_READ_ENTITY } from "./entities/rental-bookings-read";
+import { ORDERS_READ_ENTITY } from "./entities/orders-read";
+import { RESERVATIONS_READ_ENTITY } from "./entities/reservations-read";
 import { SAVE_KNOWLEDGE_NOTE_ACTION } from "./actions/save-knowledge-note";
 import { PRICE_CHANGE_ACTION } from "./actions/price-change";
 import { STORE_HOURS_UPDATE_ACTION } from "./actions/store-hours-update";
 import { PROMO_CODE_CREATE_ACTION } from "./actions/promo-code-create";
 import { SET_MENU_ITEM_SOLD_OUT_ACTION } from "./actions/set-menu-item-sold-out";
 
-export const ENTITY_REGISTRY: readonly EntityDefinition[] = [MENU_ITEMS_SEARCH_ENTITY];
+export const ENTITY_REGISTRY: readonly EntityDefinition[] = [
+  MENU_ITEMS_SEARCH_ENTITY,
+  VEHICLES_READ_ENTITY,
+  RENTAL_BOOKINGS_READ_ENTITY,
+  ORDERS_READ_ENTITY,
+  RESERVATIONS_READ_ENTITY,
+];
 
 /**
  * Each ActionDefinition<TParams> is defined with its own specific, strongly-typed
@@ -56,6 +66,11 @@ export * from "./rpc-allowlist";
 export * from "./resolve-fields";
 export * from "./capability-gate";
 export * from "./entities/menu-items";
+export * from "./entities/vehicles-read";
+export * from "./entities/rental-bookings-read";
+export * from "./entities/orders-read";
+export * from "./entities/reservations-read";
+export * from "./generic-reads";
 export * from "./actions/save-knowledge-note";
 export * from "./actions/price-change";
 export * from "./actions/store-hours-update";

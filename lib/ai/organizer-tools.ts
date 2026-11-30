@@ -34,6 +34,13 @@ import {
 import { parseHoursIntent } from "./organizer-hours-intent";
 import { resolveScope } from "./registry/scope-resolver";
 import { MENU_ITEMS_SEARCH_ENTITY } from "./registry/entities/menu-items";
+import {
+  GENERIC_READ_ENTITIES,
+  listRecords,
+  countRecords,
+  sumRecords,
+  getRecord,
+} from "./registry/generic-reads";
 import { SAVE_KNOWLEDGE_NOTE_ACTION } from "./registry/actions/save-knowledge-note";
 import { SET_MENU_ITEM_SOLD_OUT_ACTION } from "./registry/actions/set-menu-item-sold-out";
 import { PRICE_CHANGE_ACTION } from "./registry/actions/price-change";
@@ -502,6 +509,93 @@ export async function loadOrganizerCapabilities(
   }
 }
 
+// ---------------------------------------------------------------------------
+// Commit 16a: generic, registry-driven reads (list_records/count_records/
+// sum_records/get_record). The `entity` enum is built from
+// GENERIC_READ_ENTITIES's own keys so a future entity never needs its
+// description text edited by hand. Capability and role gating happen
+// per-entity inside lib/ai/registry/generic-reads.ts, not at the tool
+// level — these 4 definitions are offered unconditionally, the same way
+// getRevenueSummary/listPaymentsAndRefunds already are.
+// ---------------------------------------------------------------------------
+
+const GENERIC_READ_ENTITY_KEYS = Object.keys(GENERIC_READ_ENTITIES);
+
+export const listRecordsDefinition: AIToolDefinition = {
+  name: "list_records",
+  description:
+    "Lists rows for a known business entity (e.g. vehicles_read, orders_read), scoped to this business only, capped at a fixed row limit. Prefer count_records/sum_records over this when the owner only wants a number.",
+  parameters: {
+    type: "object",
+    properties: {
+      entity: { type: "string", enum: GENERIC_READ_ENTITY_KEYS, description: "Which entity to read." },
+      filters: { type: "object", description: "Optional column -> value filters, from that entity's allowed filter columns only." },
+      dateRange: {
+        type: "object",
+        description: "Optional {from, to} ISO date strings, only for entities with a date field.",
+        properties: { from: { type: "string" }, to: { type: "string" } },
+      },
+      limit: { type: "number", description: "Optional row limit; always capped server-side regardless of this value." },
+    },
+    required: ["entity"],
+  },
+  scope: "tenant_scoped",
+};
+
+export const countRecordsDefinition: AIToolDefinition = {
+  name: "count_records",
+  description:
+    "Returns the exact count of rows for a known business entity, scoped to this business only — a true database count, never limited by any row cap. Use this for any 'how many' question.",
+  parameters: {
+    type: "object",
+    properties: {
+      entity: { type: "string", enum: GENERIC_READ_ENTITY_KEYS, description: "Which entity to count." },
+      filters: { type: "object", description: "Optional column -> value filters, from that entity's allowed filter columns only." },
+      dateRange: {
+        type: "object",
+        description: "Optional {from, to} ISO date strings, only for entities with a date field.",
+        properties: { from: { type: "string" }, to: { type: "string" } },
+      },
+    },
+    required: ["entity"],
+  },
+  scope: "tenant_scoped",
+};
+
+export const sumRecordsDefinition: AIToolDefinition = {
+  name: "sum_records",
+  description:
+    "Sums a known business entity's amount field (e.g. total rental revenue), scoped to this business only. Only works for entities with a summable field. If the result's truncated flag is true, report the total as partial (a lower bound), not as the final number.",
+  parameters: {
+    type: "object",
+    properties: {
+      entity: { type: "string", enum: GENERIC_READ_ENTITY_KEYS, description: "Which entity to sum." },
+      filters: { type: "object", description: "Optional column -> value filters, from that entity's allowed filter columns only." },
+      dateRange: {
+        type: "object",
+        description: "Optional {from, to} ISO date strings, only for entities with a date field.",
+        properties: { from: { type: "string" }, to: { type: "string" } },
+      },
+    },
+    required: ["entity"],
+  },
+  scope: "tenant_scoped",
+};
+
+export const getRecordDefinition: AIToolDefinition = {
+  name: "get_record",
+  description: "Gets one row of a known business entity by id, scoped to this business only.",
+  parameters: {
+    type: "object",
+    properties: {
+      entity: { type: "string", enum: GENERIC_READ_ENTITY_KEYS, description: "Which entity to read." },
+      id: { type: "string", description: "The row id." },
+    },
+    required: ["entity", "id"],
+  },
+  scope: "tenant_scoped",
+};
+
 /**
  * Filters the available tool definitions based on the business's capabilities.
  * If a business does not have a store, proposePromoCode is excluded.
@@ -565,6 +659,11 @@ export function getToolsForCapabilities(
   if (caps.hasProducts || caps.hasMenu || caps.hasServices) {
     tools.push(draftProductDescriptionDefinition);
   }
+
+  // Commit 16a: offered unconditionally, like getRevenueSummary/
+  // listPaymentsAndRefunds above — per-entity capability/role gating
+  // happens inside lib/ai/registry/generic-reads.ts at call time, not here.
+  tools.push(listRecordsDefinition, countRecordsDefinition, sumRecordsDefinition, getRecordDefinition);
 
   return tools;
 }
@@ -2340,6 +2439,14 @@ export async function executeOrganizerTool(
       return listUpcomingRentalBookings(ctx, args as { status?: string; limit?: number });
     case "setMenuItemSoldOut":
       return setMenuItemSoldOut(ctx, args as { menuItemId: string; isSoldOut: boolean });
+    case "list_records":
+      return listRecords(ctx, caps, args as { entity?: string; filters?: unknown; dateRange?: unknown; limit?: number });
+    case "count_records":
+      return countRecords(ctx, caps, args as { entity?: string; filters?: unknown; dateRange?: unknown });
+    case "sum_records":
+      return sumRecords(ctx, caps, args as { entity?: string; filters?: unknown; dateRange?: unknown });
+    case "get_record":
+      return getRecord(ctx, caps, args as { entity?: string; id?: string });
     case "proposePromoCode":
       return proposePromoCode(ctx, args as {
         code: string;

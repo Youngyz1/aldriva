@@ -280,6 +280,17 @@ export type AskFirstDetection =
  * MAX_LIST_CANDIDATES surviving segments also returns "none" (model),
  * never truncated.
  */
+// Gap 35: strips trailing soft punctuation (comma, semicolon, colon) and
+// whitespace from a candidate's end, in any order/repetition, stopping at
+// the first character outside this set -- so terminal . ! ? are left
+// exactly as today (not in this set, never touched). Applied ONLY to the
+// final candidate value returned to the caller; every detection check
+// above (question/note-command/declarative/request-marker/quote/hours)
+// still runs against the original, unstripped segment.
+function stripTrailingSoftPunctuation(text: string): string {
+  return text.replace(/[,;:\s]+$/, "");
+}
+
 export function detectAskFirstCandidates(text: string): AskFirstDetection {
   const trimmed = (text || "").trim();
   if (!trimmed) return { kind: "none" };
@@ -289,7 +300,7 @@ export function detectAskFirstCandidates(text: string): AskFirstDetection {
   if (segments.length <= 1) {
     const candidate = detectAskFirstNoteCandidate(trimmed);
     if (!candidate || containsQuoteChar(candidate)) return { kind: "none" };
-    return { kind: "single", candidate };
+    return { kind: "single", candidate: stripTrailingSoftPunctuation(candidate) };
   }
 
   const candidates: string[] = [];
@@ -300,7 +311,7 @@ export function detectAskFirstCandidates(text: string): AskFirstDetection {
     if (REQUEST_MARKER_RE.test(segment)) return { kind: "none" };
     if (containsQuoteChar(segment)) return { kind: "none" };
     if (isDirectHoursEditPhrase(segment) && !hasExplicitTime(segment)) return { kind: "none" };
-    candidates.push(segment);
+    candidates.push(stripTrailingSoftPunctuation(segment));
   }
 
   if (candidates.length > MAX_LIST_CANDIDATES) return { kind: "none" };

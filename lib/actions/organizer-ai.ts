@@ -242,6 +242,11 @@ export async function sendOrganizerMessageAction(
       notes_total: turnResult.notesTotal ?? null,
       notes_included: turnResult.notesIncluded ?? null,
       notes_included_mode: turnResult.notesIncludedMode ?? null,
+      // Commit 15e: diagnostic-only, additive. Never the raw error text --
+      // only the coarse classified code and, when extractable, the bare
+      // HTTP status number (see classifyProviderError's doc comment).
+      provider_error_code: turnResult.providerErrorCode ?? null,
+      provider_error_status: turnResult.providerErrorStatus ?? null,
     },
   });
 
