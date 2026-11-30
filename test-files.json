@@ -380,5 +380,6 @@
   "lib/inventory/__tests__/errors-phase2.test.cjs",
   "lib/inventory/__tests__/errors.test.cjs",
   "lib/staff/__tests__/staff-capabilities.test.cjs",
-  "lib/ai/__tests__/knowledge-tab-18c.test.cjs"
+  "lib/ai/__tests__/knowledge-tab-18c.test.cjs",
+  "lib/ai/__tests__/organizer-ai-chat-18b.test.cjs"
 ]
