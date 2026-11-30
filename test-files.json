@@ -383,5 +383,6 @@
   "lib/ai/__tests__/knowledge-tab-18c.test.cjs",
   "lib/ai/__tests__/organizer-ai-chat-18b.test.cjs",
   "lib/ai/__tests__/organizer-ai-chat-18d.test.cjs",
-  "lib/ai/__tests__/organizer-ai-chat-18e.test.cjs"
+  "lib/ai/__tests__/organizer-ai-chat-18e.test.cjs",
+  "lib/security/__tests__/permissions-policy-microphone.test.cjs"
 ]
