@@ -21,6 +21,7 @@ export interface ChatUiStrings {
   pendingProposalsBanner: string;
   genericError: string;
   networkErrorPrefix: string;
+  speechPrivacyNote: string;
 }
 
 export const CHAT_UI: Record<ChipLocale, ChatUiStrings> = {
@@ -32,11 +33,12 @@ export const CHAT_UI: Record<ChipLocale, ChatUiStrings> = {
     stopLabel: "Stop",
     stoppedNotice: "Stopped. Changes already made are not undone.",
     lateProposalTitle: "A proposal arrived from your stopped request:",
-    composerPlaceholder: "Ask your assistant anything or give an instruction...",
+    composerPlaceholder: "Ask your assistant anything",
     sendLabel: "Send message",
     pendingProposalsBanner: "pending proposal(s) await your review.",
     genericError: "Something went wrong while processing your request. Please try again.",
     networkErrorPrefix: "Error:",
+    speechPrivacyNote: "Your browser's speech service transcribes what you say.",
   },
   fr: {
     assistantTitle: "Assistant",
@@ -46,11 +48,12 @@ export const CHAT_UI: Record<ChipLocale, ChatUiStrings> = {
     stopLabel: "Arrêter",
     stoppedNotice: "Arrêté. Les modifications déjà effectuées ne sont pas annulées.",
     lateProposalTitle: "Une proposition est arrivée pour votre demande arrêtée :",
-    composerPlaceholder: "Posez une question ou donnez une instruction à l’assistant...",
+    composerPlaceholder: "Posez une question à l'assistant",
     sendLabel: "Envoyer le message",
     pendingProposalsBanner: "proposition(s) en attente de validation.",
     genericError: "Une erreur est survenue lors du traitement de votre demande. Veuillez réessayer.",
     networkErrorPrefix: "Erreur :",
+    speechPrivacyNote: "Le service vocal de votre navigateur transcrit ce que vous dites.",
   },
 };
 

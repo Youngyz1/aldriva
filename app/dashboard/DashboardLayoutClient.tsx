@@ -20,6 +20,7 @@ export default function DashboardLayoutClient({
   const pathname = (rawPathname ?? "").replace(/^\/(?:en|fr)(?=\/|$)/, "");
   const isBuilder = pathname?.includes("/website/builder");
   const isOrgWorkspace = pathname?.startsWith("/dashboard/org/");
+  const isOrgAiChat = /^\/dashboard\/org\/[^/]+\/ai$/.test(pathname ?? "");
   const isFundraiserManagement = !!pathname?.match(/^\/dashboard\/fundraisers\/[^/]+(\/.*)?$/);
   const isEventManagement = !!pathname?.match(/^\/dashboard\/events\/[^/]+(\/.*)?$/);
   const isBusinessManagement = !!pathname?.match(/^\/dashboard\/businesses\/[^/]+(\/.*)?$/);
@@ -49,6 +50,13 @@ export default function DashboardLayoutClient({
 
   // Builder, Organizer workspace and Entity management need full viewport — no global dashboard chrome
   if (isBuilder || isOrgWorkspace || isFundraiserManagement || isEventManagement || isBusinessManagement) {
+    if (isOrgAiChat) {
+      return (
+        <div className="flex h-[calc(100dvh-3.5rem)] sm:h-[calc(100dvh-4rem)] flex-col overflow-hidden bg-background text-foreground">
+          <main className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</main>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen bg-zinc-100 text-zinc-950">
         <main className="min-w-0 flex-1">{children}</main>

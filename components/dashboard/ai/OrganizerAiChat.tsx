@@ -13,6 +13,7 @@ import {
   IconInfoCircle,
 } from "@tabler/icons-react";
 import ActionProposalCard, { ActionProposalData } from "./ActionProposalCard";
+import VoiceInputButton from "./VoiceInputButton";
 import { sendOrganizerMessageAction } from "@/lib/actions/organizer-ai";
 import {
   shouldShowAskFirstButtons,
@@ -30,6 +31,7 @@ import {
   formatGreeting,
   resolveChatResultOnStop,
 } from "@/lib/ai/chat-ui-helpers";
+import { useSpeechInput } from "@/lib/ai/use-speech-input";
 
 interface ChatMessage {
   id: string;
@@ -92,18 +94,32 @@ export default function OrganizerAiChat({
   // buttons. Never mutates a message object directly.
   const resolvedAskFirstIdsRef = useRef<Set<string>>(new Set());
   const [resolvedAskFirstIds, setResolvedAskFirstIds] = useState<Set<string>>(new Set());
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
+  const {
+    supported: speechSupported,
+    isListening,
+    errorMessage: speechError,
+    showPrivacyNote,
+    toggleListening,
+    stopListening,
+  } = useSpeechInput({
+    locale: chatLocale,
+    currentInput: input,
+    onTranscriptChange: setInput,
+  });
 
   useEffect(() => {
-    scrollToBottom();
+    if (messages.length === 0 && !loading) return;
+    const el = scrollContainerRef.current;
+    if (el) {
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    }
   }, [messages, loading]);
 
   const handleStop = () => {
+    stopListening();
     if (!inFlightRef.current && !loading) return;
     requestSeqRef.current += 1;
     inFlightRef.current = false;
@@ -112,6 +128,7 @@ export default function OrganizerAiChat({
   };
 
   const handleSubmit = async (textToSend?: string) => {
+    stopListening();
     const messageText = (textToSend || input).trim();
     if (!messageText || loading || inFlightRef.current) return;
 
@@ -241,14 +258,14 @@ export default function OrganizerAiChat({
   };
 
   return (
-    <div className="flex h-[calc(100dvh-12.5rem)] sm:h-[calc(100dvh-13rem)] lg:h-[calc(100dvh-7rem)] min-h-[420px] flex-col rounded-xl border border-border bg-background text-foreground">
+    <div data-ai-fullscreen="" className="flex min-h-0 flex-1 flex-col bg-background text-foreground">
       {/* Slim header bar */}
-      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-2.5">
           <Link
             href={`/dashboard/org/${orgId}`}
             aria-label={t.backLabel}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+            className="hidden lg:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
           >
             <IconArrowLeft className="h-4 w-4" />
           </Link>
@@ -260,7 +277,7 @@ export default function OrganizerAiChat({
               {t.assistantTitle}
             </h1>
             {businessName && (
-              <span className="truncate text-xs text-muted-foreground">
+              <span className="hidden lg:inline truncate text-xs text-muted-foreground">
                 · {businessName}
               </span>
             )}
@@ -278,203 +295,231 @@ export default function OrganizerAiChat({
 
       {/* Pending proposals notification banner (if any) */}
       {initialProposals.length > 0 && (
-        <div className="border-b border-border bg-muted/50 px-4 py-2 text-xs text-muted-foreground">
-          <span className="font-semibold text-foreground">{initialProposals.length}</span>{" "}
-          {t.pendingProposalsBanner}
+        <div className="shrink-0 border-b border-border bg-muted/50 px-4 py-2 text-xs text-muted-foreground">
+          <div className="mx-auto max-w-3xl">
+            <span className="font-semibold text-foreground">{initialProposals.length}</span>{" "}
+            {t.pendingProposalsBanner}
+          </div>
         </div>
       )}
 
-      {/* Message history or empty state */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {messages.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center px-4 text-center">
-            <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <IconSparkles className="h-5 w-5" />
-            </div>
-            <h2 className="max-w-md text-lg font-semibold tracking-tight text-foreground">
-              {greeting}
-            </h2>
-            <div className="mt-5 flex max-w-xl flex-wrap items-center justify-center gap-2">
-              {chips.map((chip) => (
-                <button
-                  key={chip.id}
-                  type="button"
-                  disabled={loading}
-                  onClick={() => handleChipClick(chip)}
-                  className="rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground hover:border-primary hover:text-primary disabled:opacity-50 transition-colors"
-                >
-                  {chip.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : (
-          messages.map((m, idx) => (
-            <div
-              key={m.id}
-              className={`flex items-start gap-3 ${
-                m.role === "user" ? "flex-row-reverse" : "flex-row"
-              }`}
-            >
-              <div
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                  m.role === "user"
-                    ? "bg-foreground text-background"
-                    : "bg-primary/10 text-primary"
-                }`}
-              >
-                {m.role === "user" ? (
-                  <IconUser className="h-4 w-4" />
-                ) : (
-                  <IconSparkles className="h-4 w-4" />
-                )}
+      {/* Single full-width scroll container (scrollbar at right edge; centered max-w-3xl column inside) */}
+      <div
+        ref={scrollContainerRef}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
+        <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 py-4 sm:px-6">
+          {messages.length === 0 ? (
+            <div className="my-auto flex flex-col items-center justify-center py-6 text-center">
+              <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <IconSparkles className="h-5 w-5" />
               </div>
-
-              <div
-                className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
-                  m.role === "user"
-                    ? "bg-foreground text-background"
-                    : "border border-border bg-card text-foreground"
-                }`}
-              >
-                <div className="whitespace-pre-wrap">{m.content}</div>
-
-                {m.proposal && (
-                  <ActionProposalCard
-                    proposal={m.proposal}
-                    orgId={orgId}
-                    onResolved={(status) => {
-                      if (status === "confirmed") {
-                        m.proposal = { ...m.proposal!, status: "confirmed" };
-                      }
-                    }}
-                  />
-                )}
-
-                {/* Commit 15b: one owner message can produce several proposals
-                    (the ask-first LIST flow) -- each renders as its own
-                    independent card, keyed by its own proposalId. */}
-                {m.additionalProposals?.map((p, pIdx) => (
-                  <ActionProposalCard
-                    key={p.proposalId}
-                    proposal={p}
-                    orgId={orgId}
-                    onResolved={(status) => {
-                      if (status === "confirmed" && m.additionalProposals) {
-                        m.additionalProposals = m.additionalProposals.map((ap, i) =>
-                          i === pIdx ? { ...ap, status: "confirmed" } : ap
-                        );
-                      }
-                    }}
-                  />
+              <h2 className="max-w-md text-lg font-semibold tracking-tight text-foreground">
+                {greeting}
+              </h2>
+              <div className="mt-5 flex max-w-xl flex-wrap items-center justify-center gap-2">
+                {chips.map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleChipClick(chip)}
+                    className="rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground hover:border-primary hover:text-primary disabled:opacity-50 transition-colors"
+                  >
+                    {chip.label}
+                  </button>
                 ))}
-
-                {shouldShowAskFirstButtons({
-                  askFirstKind: m.askFirstKind,
-                  isLastMessage: idx === messages.length - 1,
-                  isRequestInFlight: loading,
-                  isResolved: resolvedAskFirstIds.has(m.id),
-                }) && (
-                  <div className="mt-2 flex items-center gap-2">
-                    {(() => {
-                      const labels = getAskFirstButtonLabels(m.askFirstLocale);
-                      return (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleAskFirstReply(m.id, "yes")}
-                            className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90"
-                          >
-                            {labels.save}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleAskFirstReply(m.id, "no")}
-                            className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
-                          >
-                            {labels.dontSave}
-                          </button>
-                        </>
-                      );
-                    })()}
-                  </div>
-                )}
-
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {messages.map((m, idx) => (
                 <div
-                  className={`mt-1 text-[11px] ${
-                    m.role === "user"
-                      ? "text-background/70 text-right"
-                      : "text-muted-foreground"
+                  key={m.id}
+                  className={`flex items-start gap-3 ${
+                    m.role === "user" ? "flex-row-reverse" : "flex-row"
                   }`}
                 >
-                  {new Date(m.createdAt).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
+                  <div
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                      m.role === "user"
+                        ? "bg-foreground text-background"
+                        : "bg-primary/10 text-primary"
+                    }`}
+                  >
+                    {m.role === "user" ? (
+                      <IconUser className="h-4 w-4" />
+                    ) : (
+                      <IconSparkles className="h-4 w-4" />
+                    )}
+                  </div>
+
+                  <div
+                    className={`max-w-[85%] text-sm leading-relaxed ${
+                      m.role === "user"
+                        ? "rounded-2xl bg-foreground px-4 py-3 text-background"
+                        : "py-1 text-foreground"
+                    }`}
+                  >
+                    <div className="whitespace-pre-wrap">{m.content}</div>
+
+                    {m.proposal && (
+                      <ActionProposalCard
+                        proposal={m.proposal}
+                        orgId={orgId}
+                        onResolved={(status) => {
+                          if (status === "confirmed") {
+                            m.proposal = { ...m.proposal!, status: "confirmed" };
+                          }
+                        }}
+                      />
+                    )}
+
+                    {/* Commit 15b: one owner message can produce several proposals
+                        (the ask-first LIST flow) -- each renders as its own
+                        independent card, keyed by its own proposalId. */}
+                    {m.additionalProposals?.map((p, pIdx) => (
+                      <ActionProposalCard
+                        key={p.proposalId}
+                        proposal={p}
+                        orgId={orgId}
+                        onResolved={(status) => {
+                          if (status === "confirmed" && m.additionalProposals) {
+                            m.additionalProposals = m.additionalProposals.map((ap, i) =>
+                              i === pIdx ? { ...ap, status: "confirmed" } : ap
+                            );
+                          }
+                        }}
+                      />
+                    ))}
+
+                    {shouldShowAskFirstButtons({
+                      askFirstKind: m.askFirstKind,
+                      isLastMessage: idx === messages.length - 1,
+                      isRequestInFlight: loading,
+                      isResolved: resolvedAskFirstIds.has(m.id),
+                    }) && (
+                      <div className="mt-2 flex items-center gap-2">
+                        {(() => {
+                          const labels = getAskFirstButtonLabels(m.askFirstLocale);
+                          return (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleAskFirstReply(m.id, "yes")}
+                                className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90"
+                              >
+                                {labels.save}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleAskFirstReply(m.id, "no")}
+                                className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
+                              >
+                                {labels.dontSave}
+                              </button>
+                            </>
+                          );
+                        })()}
+                      </div>
+                    )}
+
+                    <div
+                      className={`mt-1 text-[11px] ${
+                        m.role === "user"
+                          ? "text-background/70 text-right"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      {new Date(m.createdAt).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
-          ))
-        )}
+              ))}
 
-        {loading && (
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <IconSparkles className="h-4 w-4" />
-            </div>
-            <div className="inline-flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-2 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-2">
-                <IconLoader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                <span>{t.workingLabel}</span>
-              </span>
-              <button
-                type="button"
-                onClick={handleStop}
-                className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] font-medium text-foreground hover:bg-muted transition-colors"
-              >
-                <IconPlayerStop className="h-3 w-3" />
-                {t.stopLabel}
-              </button>
-            </div>
-          </div>
-        )}
+              {loading && (
+                <div className="flex items-center gap-3">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <IconSparkles className="h-4 w-4" />
+                  </div>
+                  <div className="inline-flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-2 text-xs text-muted-foreground">
+                    <span className="inline-flex items-center gap-2">
+                      <IconLoader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                      <span>{t.workingLabel}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleStop}
+                      className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] font-medium text-foreground hover:bg-muted transition-colors"
+                    >
+                      <IconPlayerStop className="h-3 w-3" />
+                      {t.stopLabel}
+                    </button>
+                  </div>
+                </div>
+              )}
 
-        {stoppedNotice && !loading && (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground px-1">
-            <IconInfoCircle className="h-3.5 w-3.5 shrink-0" />
-            <span>{t.stoppedNotice}</span>
-          </div>
-        )}
-
-        <div ref={messagesEndRef} />
+              {stoppedNotice && !loading && (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground px-1">
+                  <IconInfoCircle className="h-3.5 w-3.5 shrink-0" />
+                  <span>{t.stoppedNotice}</span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Pill Input Composer (room reserved in flex layout for future attach/voice controls) */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleSubmit();
-        }}
-        className="flex items-center gap-2 border-t border-border bg-background p-3"
-      >
-        <input
-          ref={inputRef}
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder={t.composerPlaceholder}
-          disabled={loading}
-          className="min-w-0 flex-1 rounded-full border border-border bg-card px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-60"
-        />
-        <button
-          type="submit"
-          disabled={loading || !input.trim()}
-          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40 transition-opacity"
-          aria-label={t.sendLabel}
-        >
-          <IconSend className="h-4 w-4" />
-        </button>
-      </form>
+      {/* Centered Floating Pill Composer */}
+      <div className="shrink-0 bg-background">
+        <div className="mx-auto w-full max-w-3xl px-4 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6 lg:pb-4">
+          {speechError && (
+            <p className="mb-1.5 px-3 text-xs text-destructive" role="status">
+              {speechError}
+            </p>
+          )}
+          {showPrivacyNote && (
+            <p className="mb-1.5 px-3 text-[11px] text-muted-foreground">
+              {t.speechPrivacyNote}
+            </p>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSubmit();
+            }}
+            className="flex items-center gap-2 rounded-3xl border border-border bg-card px-3 py-2 shadow-xs"
+          >
+            <input
+              ref={inputRef}
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={t.composerPlaceholder}
+              disabled={loading}
+              className="min-w-0 flex-1 bg-transparent px-2 py-1 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-60"
+            />
+            <VoiceInputButton
+              supported={speechSupported}
+              isListening={isListening}
+              disabled={loading}
+              locale={chatLocale}
+              onToggle={toggleListening}
+            />
+            <button
+              type="submit"
+              disabled={loading || !input.trim()}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40 transition-opacity"
+              aria-label={t.sendLabel}
+            >
+              <IconSend className="h-4 w-4" />
+            </button>
+          </form>
+        </div>
+      </div>
     </div>
   );
 }
