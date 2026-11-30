@@ -78,6 +78,10 @@ const EMAIL_PATTERN =
 const PHONE_PATTERN =
   /(?:\+?1[-.\s])?(\([0-9]{3}\)[-.\s]|[0-9]{3}[-.\s])[0-9]{3}[-.\s][0-9]{4}/g;
 
+/** Website URL pattern to detect external links or unauthorized websites */
+const URL_PATTERN =
+  /\bhttps?:\/\/[^\s<>"'{}|\\^`]+|\bwww\.[^\s<>"'{}|\\^`]+/gi;
+
 /** UUID v4 pattern — used to detect UUIDs that weren't part of tool inputs. */
 const UUID_PATTERN =
   /\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi;
@@ -155,10 +159,17 @@ export function logRejection(
  * // The current single-admin gate means any admin can see all data, so UUID
  * // checking is about cross-user leakage prevention rather than role isolation.
  */
+export interface AllowedContactDetails {
+  emails?: (string | null | undefined)[];
+  phones?: (string | null | undefined)[];
+  websites?: (string | null | undefined)[];
+}
+
 export function screenModelOutput(
   text: string,
   context: string,
-  knownUuids: string[] = []
+  knownUuids: string[] = [],
+  allowedContact?: AllowedContactDetails
 ): GuardResult {
   if (!text || typeof text !== 'string') {
     return { verdict: 'pass' };
@@ -179,20 +190,65 @@ export function screenModelOutput(
     }
   }
 
-  // ── 2. Email PII detection ────────────────────────────────────────────────
+  // ── 2. Email PII detection (allow only tenant's own live contact email) ───
   const emailMatches = text.match(EMAIL_PATTERN);
   if (emailMatches && emailMatches.length > 0) {
-    const reason = `Output contains email address(es): ${emailMatches.join(', ')}`;
-    logRejection(context, 'pii_email', reason, text, { verdict: 'rejected' });
-    return { verdict: 'rejected', reason, category: 'pii_email' };
+    const allowedEmails = (allowedContact?.emails || [])
+      .filter((e): e is string => Boolean(e && typeof e === 'string'))
+      .map((e) => e.toLowerCase().trim());
+
+    const unapprovedEmails = emailMatches.filter(
+      (m) => !allowedEmails.includes(m.toLowerCase().trim())
+    );
+
+    if (unapprovedEmails.length > 0) {
+      const reason = `Output contains unapproved email address(es): ${unapprovedEmails.join(', ')}`;
+      logRejection(context, 'pii_email', reason, text, { verdict: 'rejected' });
+      return { verdict: 'rejected', reason, category: 'pii_email' };
+    }
   }
 
-  // ── 3. Phone number PII detection ─────────────────────────────────────────
+  // ── 3. Phone number PII detection (allow only tenant's own live contact phone) ───
   const phoneMatches = text.match(PHONE_PATTERN);
   if (phoneMatches && phoneMatches.length > 0) {
-    const reason = `Output contains phone number(s): ${phoneMatches.join(', ')}`;
-    logRejection(context, 'pii_phone', reason, text, { verdict: 'rejected' });
-    return { verdict: 'rejected', reason, category: 'pii_phone' };
+    const allowedPhones = (allowedContact?.phones || [])
+      .filter((p): p is string => Boolean(p && typeof p === 'string'))
+      .map((p) => p.replace(/\D/g, ''));
+
+    const unapprovedPhones = phoneMatches.filter((m) => {
+      const digits = m.replace(/\D/g, '');
+      return !allowedPhones.some(
+        (allowedDigits) =>
+          allowedDigits.length >= 7 &&
+          (digits.endsWith(allowedDigits) || allowedDigits.endsWith(digits))
+      );
+    });
+
+    if (unapprovedPhones.length > 0) {
+      const reason = `Output contains unapproved phone number(s): ${unapprovedPhones.join(', ')}`;
+      logRejection(context, 'pii_phone', reason, text, { verdict: 'rejected' });
+      return { verdict: 'rejected', reason, category: 'pii_phone' };
+    }
+  }
+
+  // ── 3b. Website URL detection (allow only tenant's own website / aldriva platform) ───
+  const urlMatches = text.match(URL_PATTERN);
+  if (urlMatches && urlMatches.length > 0) {
+    const allowedWebsites = (allowedContact?.websites || [])
+      .filter((w): w is string => Boolean(w && typeof w === 'string'))
+      .map((w) => w.toLowerCase().trim().replace(/^https?:\/\//, '').replace(/\/$/, ''));
+
+    const unapprovedUrls = urlMatches.filter((u) => {
+      const cleanUrl = u.toLowerCase().trim().replace(/^https?:\/\//, '').replace(/\/$/, '');
+      if (cleanUrl.includes('aldriva.com') || cleanUrl.includes('localhost')) return false;
+      return !allowedWebsites.some((allowed) => cleanUrl.startsWith(allowed) || allowed.startsWith(cleanUrl));
+    });
+
+    if (unapprovedUrls.length > 0) {
+      const reason = `Output contains unapproved website URL(s): ${unapprovedUrls.join(', ')}`;
+      logRejection(context, 'suspicious_pattern', reason, text, { verdict: 'rejected' });
+      return { verdict: 'rejected', reason, category: 'suspicious_pattern' };
+    }
   }
 
   // ── 4. UUID leakage detection ─────────────────────────────────────────────
