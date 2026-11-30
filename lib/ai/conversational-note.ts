@@ -104,8 +104,16 @@ const FR_COPULA_RE = /\b(?:est|sont|était|étaient)\b/i;
 // declarative via the later "est" copula. "mets" (not "met") deliberately,
 // so the real English word "met" ("We met our sales goal") is never
 // vetoed.
+//
+// Commit 16c (Bug 2): more leading command verbs (search, tell, show,
+// give, list, find, check, send, mark, apply, draft, write, compose,
+// help, display) and French (cherche(z), liste(z), vérifie(z)) -- without
+// these, "Search our menu items and tell me what is currently available
+// or sold out." matched none of the English list above, so the leading
+// veto never fired, and the embedded "is" (in "what is currently
+// available") made EN_COPULA_RE match further down, below.
 const IMPERATIVE_LEADING_RE =
-  /^(?:please\s+)?(?:change|set|update|adjust|make|open|close|closed|closes|move|extend|shorten|store|save|put)\b|^(?:peux-tu|pouvez-vous|pourriez-vous|s'il\s+(?:vous|te)\s+pla[iî]t|veuillez|mets|ajoute[rz]?|changez|supprime[rz]?|modifie[rz]?|corrige[rz]?|cr[ée]e[rz]?|ferme[rz]?|ouvre[z]?|r[ée]pare[rz]?)\b/i;
+  /^(?:please\s+)?(?:change|set|update|adjust|make|open|close|closed|closes|move|extend|shorten|store|save|put|search|tell|show|give|list|find|check|send|mark|apply|draft|write|compose|help|display)\b|^(?:peux-tu|pouvez-vous|pourriez-vous|s'il\s+(?:vous|te)\s+pla[iî]t|veuillez|mets|ajoute[rz]?|changez|supprime[rz]?|modifie[rz]?|corrige[rz]?|cr[ée]e[rz]?|ferme[rz]?|ouvre[z]?|r[ée]pare[rz]?|cherche[z]?|liste[z]?|v[ée]rifie[z]?)\b/i;
 
 export function isDeclarativeStatement(text: string): boolean {
   const t = (text || "").trim();
@@ -193,6 +201,33 @@ export function detectOwnerMessageLocale(text: string): "en" | "fr" {
 const REQUEST_MARKER_RE =
   /\b(?:please|can\s+you|could\s+you|i\s+want|i\s+need|update|fix|change|make|add|remove|set|create|s'il\s+vous\s+pla[iî]t|s'il\s+te\s+pla[iî]t|svp|peux-tu|peux\s+tu|pouvez-vous|pouvez\s+vous|pourriez-vous|pourriez\s+vous|je\s+veux|j'ai\s+besoin|j'aimerais|merci\s+de|veuillez|mettre\s+[àa]\s+jour|mets?\s+[àa]\s+jour|modifie[rz]?|modifier|change[rz]?|changer|ajoute[rz]?|ajouter|supprime[rz]?|supprimer|corrige[rz]?|corriger|cr[ée]e[rz]?|cr[ée]er|r[ée]pare[rz]?|r[ée]parer)\b/i;
 
+// Commit 16c (Bug 2): "Search our menu items and tell me what is
+// currently available or sold out." opens with "Search" (now caught by
+// IMPERATIVE_LEADING_RE above), but "the question is search the menu and
+// tell me what we have" does NOT open with an imperative at all -- the
+// imperative is mid-sentence ("tell me"). Checked anywhere, same as
+// REQUEST_MARKER_RE, so a buried "tell me"/"show me"/"give me"/"let me"
+// (or its French equivalent) is still caught regardless of position.
+// Deliberately "tell/show/give ME" and "let ME" only -- "tell HIM"/"ask
+// her" etc. are not requests directed at the assistant and are not
+// vetoed by this (an embedded question elsewhere in such a message is
+// instead caught by EMBEDDED_QUESTION_RE below).
+const DIRECT_ADDRESS_VETO_RE =
+  /\b(?:tell|show|give)\s+me\b|\blet\s+me\b|\bdis-moi\b|\bmontre-moi\b|\bdonne-moi\b/i;
+
+// Commit 16c (Bug 2): catches a disguised question ANYWHERE in the
+// message -- the shape neither IMPERATIVE_LEADING_RE nor
+// DIRECT_ADDRESS_VETO_RE catches: an embedded "what/which/how/when/
+// where/who" immediately followed by "is/are/do/does", not at the lead
+// (e.g. "she asked what is on the menu"). Deliberately requires IMMEDIATE
+// adjacency (\s+, never a wildcard) -- "we close WHEN the kitchen IS
+// empty" contains both words but NOT adjacently ("the kitchen" sits
+// between them), so it is correctly left alone and stays a valid fact.
+// A looser "both words appear somewhere" version would wrongly veto that
+// exact sentence -- verified in Gate 1/2, this is the one design choice
+// that matters most here.
+const EMBEDDED_QUESTION_RE = /\b(?:what|which|how|when|where|who)\s+(?:is|are|do|does)\b/i;
+
 // ── Explicit-time detection (hours/note carve-out only) ─────────────────────
 
 const EXPLICIT_TIME_RE =
@@ -220,6 +255,8 @@ export function detectAskFirstNoteCandidate(text: string): string | null {
   if (isNoteCommand(trimmed)) return null;
   if (!isDeclarativeStatement(trimmed)) return null;
   if (REQUEST_MARKER_RE.test(trimmed)) return null;
+  if (DIRECT_ADDRESS_VETO_RE.test(trimmed)) return null;
+  if (EMBEDDED_QUESTION_RE.test(trimmed)) return null;
   return trimmed;
 }
 
@@ -309,6 +346,8 @@ export function detectAskFirstCandidates(text: string): AskFirstDetection {
     if (isNoteCommand(segment)) return { kind: "none" };
     if (!isDeclarativeStatement(segment)) return { kind: "none" };
     if (REQUEST_MARKER_RE.test(segment)) return { kind: "none" };
+    if (DIRECT_ADDRESS_VETO_RE.test(segment)) return { kind: "none" };
+    if (EMBEDDED_QUESTION_RE.test(segment)) return { kind: "none" };
     if (containsQuoteChar(segment)) return { kind: "none" };
     if (isDirectHoursEditPhrase(segment) && !hasExplicitTime(segment)) return { kind: "none" };
     candidates.push(stripTrailingSoftPunctuation(segment));

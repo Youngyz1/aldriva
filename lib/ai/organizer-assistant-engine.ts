@@ -15,7 +15,8 @@ import "server-only";
  */
 
 import { getTenantAIProvider } from "./tenant-provider";
-import { AIMessage } from "./types";
+import { getAIProvider } from "./provider-factory";
+import { AIMessage, AIProvider } from "./types";
 import { screenUntrustedInput } from "./input-guard";
 import { screenModelOutput } from "./output-guard";
 import { TenantToolContext, TenantBusinessCapabilities } from "./tools/tenant/tool-context";
@@ -100,6 +101,14 @@ export interface AssistantTurnResult {
    * extractable, the bare HTTP status number. */
   providerErrorCode?: "http_402" | "http_429" | "timeout" | "other";
   providerErrorStatus?: number | null;
+  /** Commit 16d: diagnostic-only, additive. "primary" when the turn
+   * succeeded on the tenant's normally-resolved provider; "fallback" when
+   * the primary failed with a classified 402/429/timeout and the retry on
+   * the other configured provider succeeded. Null/undefined on every turn
+   * that never reaches a provider call at all, and on a turn where BOTH
+   * providers failed (neither was "used" in the sense of producing a
+   * reply). Never the provider's key or raw error text. */
+  providerUsed?: "primary" | "fallback" | null;
 }
 
 const MAX_TOOL_STEPS = 2;
@@ -115,6 +124,49 @@ const MAX_TOOL_STEPS = 2;
 // multi-section business summary (see Rule 3 in the system prompt below).
 const TOOL_CALL_MAX_TOKENS = 2048;
 const SUMMARY_MAX_TOKENS = 1500;
+
+// Commit 16d: automatic provider failover. Both real providers expose a
+// stable `.id` ("gemini" | "openrouter") and read their own API key
+// directly from their own named env var -- checked here only for
+// PRESENCE, never read or stored, so failover can decide whether the
+// other provider is even configured before attempting it.
+const PROVIDER_API_KEY_ENV: Record<string, string> = {
+  gemini: "GEMINI_API_KEY",
+  openrouter: "OPENROUTER_API_KEY",
+};
+
+function isProviderFailoverDisabled(): boolean {
+  return process.env.AI_PROVIDER_FAILOVER_DISABLED === "true";
+}
+
+function otherProviderId(id: string): string {
+  return id === "gemini" ? "openrouter" : "gemini";
+}
+
+function isProviderConfigured(id: string): boolean {
+  const envName = PROVIDER_API_KEY_ENV[id];
+  return Boolean(envName && process.env[envName]);
+}
+
+const FAILOVER_ELIGIBLE_CODES = new Set(["http_402", "http_429", "timeout"]);
+
+/**
+ * Thrown by attemptTurnWithProvider (defined inside runOrganizerAssistantTurn)
+ * instead of letting the raw provider error propagate directly, so the
+ * caller can decide whether a retry on the other provider is SAFE --
+ * never when a tool already executed a real change this attempt (a free
+ * write or a stored proposal), regardless of how the call itself failed.
+ */
+class ProviderTurnError extends Error {
+  constructor(public readonly cause: unknown, public readonly hasSideEffects: boolean) {
+    super("provider turn failed");
+  }
+}
+
+function causeMessage(err: unknown): string {
+  const cause = err instanceof ProviderTurnError ? err.cause : err;
+  return cause instanceof Error ? cause.message : String(cause);
+}
 
 /**
  * Action-intent based patterns for strictly forbidden production actions.
@@ -910,19 +962,6 @@ export async function runOrganizerAssistantTurn(
   let toolStepsCount = 0;
   let activeProposal: ActionProposalResult | null = null;
   let finalText = "";
-  // Set when a tool call is blocked by the writes gate (kill switch). Tracked
-  // separately from finalText so the block can be detected AFTER the loop and
-  // reported with the exact catalog text, never fed to the model as a tool
-  // result to paraphrase (see the catch below).
-  let writesBlockedText: string | null = null;
-  // Each entry is a server-data-built sentence for one free action
-  // (setMenuItemSoldOut — immediate write, no stored proposal) that already
-  // succeeded earlier in THIS turn, before a later tool call in the same
-  // turn got blocked. A list, not a boolean: more than one free write can
-  // succeed before the block, and each must be reported, not just the fact
-  // that "something" happened. activeProposal alone cannot represent this
-  // at all, since a free action never produces a proposal.
-  const appliedFreeWriteReports: string[] = [];
 
   // Bind caller prompt to tool context so tools can verify instructions vs questions
   const callCtx: TenantToolContext = {
@@ -930,199 +969,246 @@ export async function runOrganizerAssistantTurn(
     activeUserPrompt: userPrompt,
   };
 
-  // Steps 6-8 (provider resolution, the tool-call loop, and the fallback summary
-  // generation) all make real calls to the tenant's AI provider, which can throw for many
-  // reasons outside this code's control (network failure, rate limit, malformed request
-  // after a tool-error round-trip). None of those calls were wrapped before, so any such
-  // throw propagated all the way to sendOrganizerMessageAction's catch — which logged
-  // nothing — surfacing only "Assistant turn failed." with no diagnostic trail at all.
-  try {
-    // 6. Resolve tenant's AI provider
-    const provider = await getTenantAIProvider(ctx.tenantId);
+  // Commit 16d: one attempt of steps 6-8 (the tool-call loop + fallback
+  // summary) against ONE given provider. Every mutable piece of state
+  // (toolStepsCount, activeProposal, finalText, writesBlockedText,
+  // appliedFreeWriteReports) is LOCAL to this one attempt -- a failed
+  // attempt's partial state is never carried into a retry on the other
+  // provider, and a successful attempt's state is returned explicitly,
+  // never written to the outer scope from inside here. On any thrown
+  // provider error, wraps it in ProviderTurnError tagged with whether a
+  // real change (a stored proposal or a free write) already happened
+  // THIS attempt -- the caller uses that flag to refuse a retry when one
+  // did, since redoing the whole attempt on the fallback provider would
+  // re-execute that same tool call a second time.
+  type AttemptOutcome =
+    | { tag: "complete"; result: AssistantTurnResult }
+    | { tag: "raw"; finalText: string; toolStepsCount: number; activeProposal: ActionProposalResult | null };
 
-    // 7. Prepare message chain. Commit 15a: history entries may now carry a
-    // `metadata` field (server-side-only provenance, e.g. the ask-first
-    // marker read above) -- rebuilt here with ONLY role/content so it is
-    // never forwarded to the provider. openrouter.ts's normalizeMessages
-    // spreads AIMessage objects directly into its request payload, so
-    // without this strip, metadata would otherwise reach OpenRouter verbatim.
-    const messages: AIMessage[] = [
-      { role: "system", content: systemPrompt },
-      ...history.slice(-10).map(({ role, content }) => ({ role, content })), // keep recent context, metadata stripped
-      { role: "user", content: inputGuard.sanitizedText },
-    ];
+  async function attemptTurnWithProvider(provider: AIProvider): Promise<AttemptOutcome> {
+    let toolStepsCountLocal = 0;
+    let activeProposalLocal: ActionProposalResult | null = null;
+    let finalTextLocal = "";
+    // Set when a tool call is blocked by the writes gate (kill switch). Tracked
+    // separately from finalText so the block can be detected AFTER the loop and
+    // reported with the exact catalog text, never fed to the model as a tool
+    // result to paraphrase (see the catch below).
+    let writesBlockedTextLocal: string | null = null;
+    // Each entry is a server-data-built sentence for one free action
+    // (setMenuItemSoldOut — immediate write, no stored proposal) that already
+    // succeeded earlier in THIS turn, before a later tool call in the same
+    // turn got blocked. A list, not a boolean: more than one free write can
+    // succeed before the block, and each must be reported, not just the fact
+    // that "something" happened. activeProposal alone cannot represent this
+    // at all, since a free action never produces a proposal.
+    const appliedFreeWriteReportsLocal: string[] = [];
 
-    // 8. Multi-step reasoning loop (up to MAX_TOOL_STEPS iterations)
-    while (toolStepsCount < MAX_TOOL_STEPS) {
-      toolStepsCount++;
+    try {
+      // 7. Prepare message chain. Commit 15a: history entries may now carry a
+      // `metadata` field (server-side-only provenance, e.g. the ask-first
+      // marker read above) -- rebuilt here with ONLY role/content so it is
+      // never forwarded to the provider. openrouter.ts's normalizeMessages
+      // spreads AIMessage objects directly into its request payload, so
+      // without this strip, metadata would otherwise reach OpenRouter verbatim.
+      const messages: AIMessage[] = [
+        { role: "system", content: systemPrompt },
+        ...history.slice(-10).map(({ role, content }) => ({ role, content })), // keep recent context, metadata stripped
+        { role: "user", content: inputGuard.sanitizedText },
+      ];
 
-      const providerCallStart = Date.now();
-      const callResult = await provider.toolCall(
-        messages,
-        availableTools,
-        {
-          temperature: 0.2,
-          systemPrompt,
-          maxTokens: TOOL_CALL_MAX_TOKENS,
+      // 8. Multi-step reasoning loop (up to MAX_TOOL_STEPS iterations)
+      while (toolStepsCountLocal < MAX_TOOL_STEPS) {
+        toolStepsCountLocal++;
+
+        const providerCallStart = Date.now();
+        const callResult = await provider.toolCall(
+          messages,
+          availableTools,
+          {
+            temperature: 0.2,
+            systemPrompt,
+            maxTokens: TOOL_CALL_MAX_TOKENS,
+          }
+        );
+        providerMs += Date.now() - providerCallStart;
+
+        // If no tool calls requested, we have the model's final response
+        if (!callResult.toolCalls || callResult.toolCalls.length === 0) {
+          finalTextLocal = callResult.text || "I have reviewed your request. How else may I assist you?";
+          break;
         }
-      );
-      providerMs += Date.now() - providerCallStart;
 
-      // If no tool calls requested, we have the model's final response
-      if (!callResult.toolCalls || callResult.toolCalls.length === 0) {
-        finalText = callResult.text || "I have reviewed your request. How else may I assist you?";
-        break;
+        // Process tool calls
+        let hasProposalAction = false;
+        for (const toolCall of callResult.toolCalls) {
+          let args: Record<string, unknown> = {};
+          try {
+            args = JSON.parse(toolCall.function.arguments);
+          } catch {
+            args = {};
+          }
+
+          let toolOutput: unknown;
+          const toolCallStart = Date.now();
+          try {
+            toolOutput = await executeOrganizerTool(toolCall.function.name, args, callCtx);
+          } catch (err: unknown) {
+            if (err instanceof AiWritesBlockedError) {
+              // Never feed this to the model as a tool result (it would get
+              // paraphrased on the model's next turn) -- stop processing this
+              // response's remaining tool calls and report the exact text below.
+              writesBlockedTextLocal = err.message;
+              break;
+            }
+            const message = err instanceof Error ? err.message : "Tool execution failed";
+            toolOutput = { error: message };
+          }
+          toolMs += Date.now() - toolCallStart;
+
+          // Check if this tool returned an action proposal card
+          if (
+            toolOutput &&
+            typeof toolOutput === "object" &&
+            "proposalId" in (toolOutput as Record<string, unknown>)
+          ) {
+            activeProposalLocal = toolOutput as ActionProposalResult;
+            hasProposalAction = true;
+          } else if (
+            FREE_ACTION_TOOL_NAMES.has(toolCall.function.name) &&
+            toolOutput &&
+            typeof toolOutput === "object" &&
+            (toolOutput as Record<string, unknown>).success === true
+          ) {
+            const out = toolOutput as Record<string, unknown>;
+            if (typeof out.itemName === "string" && typeof out.isSoldOut === "boolean") {
+              appliedFreeWriteReportsLocal.push(`${out.itemName} is now marked as ${out.isSoldOut ? "sold out" : "available"}.`);
+            } else {
+              // A free action's result is missing the server data this report needs --
+              // log and skip the report line rather than fabricate one or crash the turn.
+              console.error(
+                "[organizer-assistant] free-action result missing itemName/isSoldOut for partial-success reporting:",
+                JSON.stringify(out)
+              );
+            }
+          }
+
+          // Append assistant functionCall and tool response to history for next iteration
+          messages.push({
+            role: "assistant",
+            content: "",
+            tool_calls: [toolCall],
+          });
+
+          messages.push({
+            role: "tool",
+            tool_call_id: toolCall.id,
+            name: toolCall.function.name,
+            content: JSON.stringify(toolOutput),
+          });
+        }
+
+        if (writesBlockedTextLocal !== null) break;
+
+        // If an approval action was created, we break out to prompt the user to confirm
+        if (hasProposalAction && activeProposalLocal) {
+          // Chat text renders as plain text (no markdown parsing), so no ** markup here.
+          finalTextLocal = `I have drafted a proposal for: ${activeProposalLocal.title}.\n\nPlease review the details below and confirm or dismiss the change.`;
+          break;
+        }
       }
 
-      // Process tool calls
-      let hasProposalAction = false;
-      for (const toolCall of callResult.toolCalls) {
-        let args: Record<string, unknown> = {};
-        try {
-          args = JSON.parse(toolCall.function.arguments);
-        } catch {
-          args = {};
-        }
-
-        let toolOutput: unknown;
-        const toolCallStart = Date.now();
-        try {
-          toolOutput = await executeOrganizerTool(toolCall.function.name, args, callCtx);
-        } catch (err: unknown) {
-          if (err instanceof AiWritesBlockedError) {
-            // Never feed this to the model as a tool result (it would get
-            // paraphrased on the model's next turn) -- stop processing this
-            // response's remaining tool calls and report the exact text below.
-            writesBlockedText = err.message;
-            break;
-          }
-          const message = err instanceof Error ? err.message : "Tool execution failed";
-          toolOutput = { error: message };
-        }
-        toolMs += Date.now() - toolCallStart;
-
-        // Check if this tool returned an action proposal card
-        if (
-          toolOutput &&
-          typeof toolOutput === "object" &&
-          "proposalId" in (toolOutput as Record<string, unknown>)
-        ) {
-          activeProposal = toolOutput as ActionProposalResult;
-          hasProposalAction = true;
-        } else if (
-          FREE_ACTION_TOOL_NAMES.has(toolCall.function.name) &&
-          toolOutput &&
-          typeof toolOutput === "object" &&
-          (toolOutput as Record<string, unknown>).success === true
-        ) {
-          const out = toolOutput as Record<string, unknown>;
-          if (typeof out.itemName === "string" && typeof out.isSoldOut === "boolean") {
-            appliedFreeWriteReports.push(`${out.itemName} is now marked as ${out.isSoldOut ? "sold out" : "available"}.`);
-          } else {
-            // A free action's result is missing the server data this report needs --
-            // log and skip the report line rather than fabricate one or crash the turn.
-            console.error(
-              "[organizer-assistant] free-action result missing itemName/isSoldOut for partial-success reporting:",
-              JSON.stringify(out)
+      if (writesBlockedTextLocal !== null) {
+        logTurnTiming(toolStepsCountLocal);
+        if (activeProposalLocal || appliedFreeWriteReportsLocal.length > 0) {
+          // Something already changed this turn before the block -- report
+          // EVERY applied change (the proposal card, and/or every free-write
+          // sentence built from server data), then append the "disabled" text,
+          // never the "writes paused" text (which says "Nothing was changed,"
+          // which would be false here).
+          const disabledLocale = await resolveAiLocale(ctx.userId);
+          const parts: string[] = [];
+          if (activeProposalLocal) {
+            parts.push(
+              `I have drafted a proposal for: ${activeProposalLocal.title}.\n\nPlease review the details below and confirm or dismiss the change.`
             );
           }
+          if (appliedFreeWriteReportsLocal.length > 0) {
+            parts.push(appliedFreeWriteReportsLocal.join(" "));
+          }
+          parts.push(t("ai_disabled", disabledLocale));
+          return {
+            tag: "complete",
+            result: {
+              text: parts.join("\n\n"),
+              proposal: activeProposalLocal,
+              toolStepsCount: toolStepsCountLocal,
+              refusalReason: "ai_disabled",
+              notesTotal,
+              notesIncluded,
+              notesIncludedMode,
+            },
+          };
         }
-
-        // Append assistant functionCall and tool response to history for next iteration
-        messages.push({
-          role: "assistant",
-          content: "",
-          tool_calls: [toolCall],
-        });
-
-        messages.push({
-          role: "tool",
-          tool_call_id: toolCall.id,
-          name: toolCall.function.name,
-          content: JSON.stringify(toolOutput),
-        });
-      }
-
-      if (writesBlockedText !== null) break;
-
-      // If an approval action was created, we break out to prompt the user to confirm
-      if (hasProposalAction && activeProposal) {
-        // Chat text renders as plain text (no markdown parsing), so no ** markup here.
-        finalText = `I have drafted a proposal for: ${activeProposal.title}.\n\nPlease review the details below and confirm or dismiss the change.`;
-        break;
-      }
-    }
-
-    if (writesBlockedText !== null) {
-      logTurnTiming(toolStepsCount);
-      if (activeProposal || appliedFreeWriteReports.length > 0) {
-        // Something already changed this turn before the block -- report
-        // EVERY applied change (the proposal card, and/or every free-write
-        // sentence built from server data), then append the "disabled" text,
-        // never the "writes paused" text (which says "Nothing was changed,"
-        // which would be false here).
-        const disabledLocale = await resolveAiLocale(ctx.userId);
-        const parts: string[] = [];
-        if (activeProposal) {
-          parts.push(
-            `I have drafted a proposal for: ${activeProposal.title}.\n\nPlease review the details below and confirm or dismiss the change.`
-          );
-        }
-        if (appliedFreeWriteReports.length > 0) {
-          parts.push(appliedFreeWriteReports.join(" "));
-        }
-        parts.push(t("ai_disabled", disabledLocale));
         return {
-          text: parts.join("\n\n"),
-          proposal: activeProposal,
-          toolStepsCount,
-          refusalReason: "ai_disabled",
-          notesTotal,
-          notesIncluded,
-          notesIncludedMode,
+          tag: "complete",
+          result: {
+            text: writesBlockedTextLocal,
+            proposal: null,
+            toolStepsCount: toolStepsCountLocal,
+            refusalReason: "writes_blocked",
+            notesTotal,
+            notesIncluded,
+            notesIncludedMode,
+          },
         };
       }
-      return {
-        text: writesBlockedText,
-        proposal: null,
-        toolStepsCount,
-        refusalReason: "writes_blocked",
-        notesTotal,
-        notesIncluded,
-        notesIncludedMode,
-      };
-    }
 
-    // If we exited the loop after max tool calls without final text, generate a summary
-    if (!finalText) {
-      const summaryGenStart = Date.now();
-      const summaryGen = await provider.generateText(messages, {
-        temperature: 0.3,
-        systemPrompt,
-        maxTokens: SUMMARY_MAX_TOKENS,
-      });
-      providerMs += Date.now() - summaryGenStart;
-      finalText = summaryGen.text;
+      // If we exited the loop after max tool calls without final text, generate a summary
+      if (!finalTextLocal) {
+        const summaryGenStart = Date.now();
+        const summaryGen = await provider.generateText(messages, {
+          temperature: 0.3,
+          systemPrompt,
+          maxTokens: SUMMARY_MAX_TOKENS,
+        });
+        providerMs += Date.now() - summaryGenStart;
+        finalTextLocal = summaryGen.text;
+      }
+
+      return {
+        tag: "raw",
+        finalText: finalTextLocal,
+        toolStepsCount: toolStepsCountLocal,
+        activeProposal: activeProposalLocal,
+      };
+    } catch (err: unknown) {
+      const hasSideEffects = activeProposalLocal !== null || appliedFreeWriteReportsLocal.length > 0;
+      throw new ProviderTurnError(err, hasSideEffects);
     }
-  } catch (err: unknown) {
-    // Real error (never the owner's message text) logged server-side only, tagged with the
-    // conversation id so it can be correlated with the thread that failed.
-    console.error(
-      `[organizer-assistant] turn failed for conversation ${ctx.conversationId ?? "unknown"}:`,
-      err instanceof Error ? err.message : String(err)
-    );
+  }
+
+  // Commit 15e/16c: builds the existing busy/generic error reply. Used
+  // whichever provider's attempt ultimately failed last.
+  async function buildProviderErrorResult(cause: unknown): Promise<AssistantTurnResult> {
     // Commit 15e: classify the error into a coarse, safe-to-store category
     // (never the raw message -- see provider-error-diagnostics.ts's own
     // doc comment on why this depends on each provider's exact wording).
-    const diagnostics = classifyProviderError(err);
+    const diagnostics = classifyProviderError(cause);
     logTurnTiming(toolStepsCount);
+    // Commit 16c: the owner's CURRENT message language, not the stored
+    // profile/cookie locale -- the same class of bug 15a-fix already
+    // fixed for the ask-first template (an English message getting a
+    // French reply because the profile locale was "fr"). detectOwnerMessageLocale
+    // is a pure, synchronous function over the already-in-memory prompt and
+    // should never throw in practice; the try/catch is kept anyway so a
+    // second failure here can never block returning a graceful reply for
+    // the first failure (the provider).
     let capacityLocale: "en" | "fr" = "en";
     try {
-      capacityLocale = await resolveAiLocale(ctx.userId);
+      capacityLocale = detectOwnerMessageLocale(userPrompt);
     } catch {
-      // A second failure (locale lookup) must never block returning a
-      // graceful reply for the first failure (the provider) -- fall back
-      // to English rather than letting this throw out of the catch block.
+      // See comment above -- fall back to English rather than letting
+      // this throw out of the catch block.
     }
     const text =
       diagnostics.code === "http_402" || diagnostics.code === "http_429"
@@ -1138,10 +1224,73 @@ export async function runOrganizerAssistantTurn(
       notesIncludedMode,
       providerErrorCode: diagnostics.code,
       providerErrorStatus: diagnostics.httpStatus,
+      providerUsed: null,
     };
   }
 
-  // 6. Screen output and redact tool name leaks before returning
+  // 6. Resolve tenant's AI provider, then run one attempt. Steps 6-8 all
+  // make real calls to the tenant's AI provider, which can throw for many
+  // reasons outside this code's control (network failure, rate limit,
+  // malformed request after a tool-error round-trip).
+  const primaryProvider = await getTenantAIProvider(ctx.tenantId);
+  let providerUsedResult: "primary" | "fallback" | null = null;
+  let outcome: AttemptOutcome;
+
+  try {
+    outcome = await attemptTurnWithProvider(primaryProvider);
+    providerUsedResult = "primary";
+  } catch (err: unknown) {
+    // Real error (never the owner's message text) logged server-side only, tagged with the
+    // conversation id so it can be correlated with the thread that failed.
+    console.error(
+      `[organizer-assistant] turn failed for conversation ${ctx.conversationId ?? "unknown"} (provider=${primaryProvider.id}):`,
+      causeMessage(err)
+    );
+    const primaryCause = err instanceof ProviderTurnError ? err.cause : err;
+    const hasSideEffects = err instanceof ProviderTurnError ? err.hasSideEffects : false;
+    const diagnostics = classifyProviderError(primaryCause);
+
+    // Commit 16d: automatic failover. Retries the SAME turn ONCE on the
+    // other configured provider, only when: failover is not disabled, the
+    // error classifies as 402/429/timeout (never any other error), the
+    // other provider's key is actually configured, and NOTHING already
+    // changed this attempt (a stored proposal or a free write) -- redoing
+    // the whole attempt on the fallback would otherwise re-execute that
+    // same tool call a second time. Never loops: at most this one retry.
+    const fallbackId = otherProviderId(primaryProvider.id);
+    const failoverEligible =
+      !hasSideEffects &&
+      !isProviderFailoverDisabled() &&
+      FAILOVER_ELIGIBLE_CODES.has(diagnostics.code) &&
+      isProviderConfigured(fallbackId);
+
+    if (!failoverEligible) {
+      return buildProviderErrorResult(primaryCause);
+    }
+
+    try {
+      const fallbackProvider = getAIProvider(fallbackId);
+      outcome = await attemptTurnWithProvider(fallbackProvider);
+      providerUsedResult = "fallback";
+    } catch (err2: unknown) {
+      console.error(
+        `[organizer-assistant] fallback provider turn also failed for conversation ${ctx.conversationId ?? "unknown"} (provider=${fallbackId}):`,
+        causeMessage(err2)
+      );
+      const fallbackCause = err2 instanceof ProviderTurnError ? err2.cause : err2;
+      return buildProviderErrorResult(fallbackCause);
+    }
+  }
+
+  if (outcome.tag === "complete") {
+    return { ...outcome.result, providerUsed: providerUsedResult };
+  }
+
+  toolStepsCount = outcome.toolStepsCount;
+  activeProposal = outcome.activeProposal;
+  finalText = outcome.finalText;
+
+  // Screen output and redact tool name leaks before returning
   // Allow only the tenant's own verified live contact fields (email, phone, website). Anything else stays blocked.
   const allowedContact = {
     emails: [liveSettings?.contact?.email].filter(Boolean) as string[],
@@ -1171,5 +1320,6 @@ export async function runOrganizerAssistantTurn(
     notesTotal,
     notesIncluded,
     notesIncludedMode,
+    providerUsed: providerUsedResult,
   };
 }

@@ -247,6 +247,10 @@ export async function sendOrganizerMessageAction(
       // HTTP status number (see classifyProviderError's doc comment).
       provider_error_code: turnResult.providerErrorCode ?? null,
       provider_error_status: turnResult.providerErrorStatus ?? null,
+      // Commit 16d: diagnostic-only, additive. "primary"/"fallback"/null --
+      // never the provider's key or raw error text (see AssistantTurnResult's
+      // own doc comment on providerUsed).
+      provider_used: turnResult.providerUsed ?? null,
     },
   });
 

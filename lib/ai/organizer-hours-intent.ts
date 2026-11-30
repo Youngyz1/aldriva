@@ -200,6 +200,45 @@ const CLOSE_VERB_RE = /\b(?:close|closed|closes)\b/i;
 const EDIT_VERB_RE =
   /\b(?:change|set|update|adjust|make|open|close|closed|closes|move|extend|shorten|store|save|put)\b/i;
 
+// Commit 16c (Bug 1): EDIT_VERB_RE/CLOSE_VERB_RE alone was enough to divert
+// a message into the deterministic hours flow -- "change the price of
+// Jellof Smoky rice to 45" matched "change" with zero other hours-shaped
+// evidence at all, and got answered with the hours fallback text instead
+// of reaching the model. Requiring at least one of these in ADDITION to
+// the edit/close verb narrows the trigger without touching
+// parseHoursIntent/parseCompleteInstruction themselves -- a message that
+// fails this check never even reaches the parser.
+const HOURS_VOCAB_RE = new RegExp(
+  `\\bhours?\\b|\\bopen(?:ing)?\\b|\\bclos(?:e|ed|es|ing)\\b|\\b(?:${DAY_ALTERNATION})s?\\b`,
+  "i"
+);
+// Local, deliberately not imported from conversational-note.ts's own
+// EXPLICIT_TIME_RE -- that file already imports isDirectHoursEditPhrase
+// FROM this one, so importing the other way would be circular. Same
+// pattern, duplicated on purpose.
+const EXPLICIT_TIME_LOCAL_RE =
+  /\b\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)\b|\b([01]?\d|2[0-3]):[0-5]\d\b|\bnoon\b|\bmidnight\b/i;
+
+function hasHoursVocabulary(text: string): boolean {
+  return HOURS_VOCAB_RE.test(text) || EXPLICIT_TIME_LOCAL_RE.test(text);
+}
+
+// A message naming one of these topics is almost certainly NOT an hours
+// edit (price changes, menu/item edits, sold-out toggles, promos,
+// discounts) -- EXCEPT when it also carries an "hour(s)" word or an
+// explicit clock time (e.g. "update the menu hours to 9am to 5pm" really
+// is an hours edit that happens to mention "menu"). The veto is checked
+// only when NEITHER of those two hours-specific signals is present.
+const NON_HOURS_TOPIC_RE =
+  /\bprice\b|\bmenu\b|\bitems?\b|\bsold\s*out\b|\bpromo(?:tion|\s*code)?\b|\bdiscount\b/i;
+
+function namesNonHoursTopicWithoutHoursSignal(text: string): boolean {
+  if (!NON_HOURS_TOPIC_RE.test(text)) return false;
+  const hasHourWord = /\bhours?\b/i.test(text);
+  const hasExplicitTime = EXPLICIT_TIME_LOCAL_RE.test(text);
+  return !hasHourWord && !hasExplicitTime;
+}
+
 function isQuestion(text: string): boolean {
   const t = text.trim();
   if (!t) return true;
@@ -321,7 +360,10 @@ export function isDirectHoursEditPhrase(text: string): boolean {
   if (!current || isQuestion(current) || CANCEL_RE.test(current)) return false;
   if (isNoteCommand(current)) return false;
   if (looksLikeBareFollowUp(current)) return false;
-  return EDIT_VERB_RE.test(current) || CLOSE_VERB_RE.test(current);
+  // Commit 16c (Bug 1): see mightBeHoursEdit's matching comment below --
+  // same narrowing, same reasoning, kept identical in both functions.
+  if (namesNonHoursTopicWithoutHoursSignal(current)) return false;
+  return (EDIT_VERB_RE.test(current) || CLOSE_VERB_RE.test(current)) && hasHoursVocabulary(current);
 }
 
 /**
@@ -341,7 +383,20 @@ export function mightBeHoursEdit(
   // hijacked into the hours shortcut, even though its own words can contain
   // EDIT_VERB_RE/CLOSE_VERB_RE matches (e.g. "save", "close").
   if (isNoteCommand(current)) return false;
-  if (EDIT_VERB_RE.test(current) || CLOSE_VERB_RE.test(current)) return true;
+  // Commit 16c (Bug 1): a bare edit/close verb match ("change", "set",
+  // "make", ...) used to be enough on its own -- "change the price of
+  // Jellof Smoky rice to 45" matched "change" with zero other hours-shaped
+  // evidence and was wrongly answered by the hours fallback text instead
+  // of reaching the model. Now also requires hours vocabulary (an
+  // "hour(s)" word, "open"/"opening", "close"/"closing", a day name, or an
+  // explicit clock time), and is vetoed outright when the message names a
+  // non-hours topic (price/menu/item(s)/sold out/promo/discount) with
+  // NEITHER an "hour(s)" word NOR an explicit time present -- so "update
+  // the menu hours to 9am to 5pm" still reaches the hours flow (it has
+  // "hours" and "9am"), but "change the price of Pasta to 45" and "open
+  // the menu items page" no longer do.
+  if (namesNonHoursTopicWithoutHoursSignal(current)) return false;
+  if ((EDIT_VERB_RE.test(current) || CLOSE_VERB_RE.test(current)) && hasHoursVocabulary(current)) return true;
   if (!looksLikeBareFollowUp(current)) return false;
   // Deliberately NOT the loose EDIT_VERB_RE/CLOSE_VERB_RE test here: "make", "set", "put",
   // "store", "save" etc. are common English words ("how much revenue did we MAKE this

@@ -67,6 +67,14 @@ export const GENERIC_READ_ENTITIES: Readonly<Record<string, EntityDefinition>> =
 const DEFAULT_ROW_CAP = 50;
 /** sum_records' safety ceiling (commit 16a decision 3). */
 export const SUM_ROW_CEILING = 10000;
+/**
+ * Commit 16d: supabase/config.toml's `max_rows = 1000` -- PostgREST's own
+ * hard cap on any single response, independent of any `.limit()` a query
+ * requests above it. sum_records uses this to flag truncation whenever a
+ * response reaches this many rows, since that is the point past which
+ * "is this the true total?" can no longer be answered from one request.
+ */
+export const SUPABASE_EFFECTIVE_ROW_CAP = 1000;
 
 /** Thrown for every validation failure in this module — caught the same way as any other tool error (organizer-tools.ts wraps tool execution in its own try/catch). */
 export class GenericReadError extends Error {}
@@ -250,8 +258,19 @@ export async function sumRecords(
   // collapses supabase-js's inferred row type to GenericStringError — same cast
   // precedent as scope-resolver.ts's resolveJoinedScope for the same reason.
   const rows = (data || []) as unknown as Array<Record<string, unknown>>;
-  const truncated = rows.length > SUM_ROW_CEILING;
-  const counted = truncated ? rows.slice(0, SUM_ROW_CEILING) : rows;
+  // Commit 16d: supabase/config.toml sets `max_rows = 1000` -- PostgREST
+  // itself silently caps ANY single response at this many rows, regardless
+  // of the `.limit(SUM_ROW_CEILING + 1)` requested above it. That means a
+  // response landing exactly at SUPABASE_EFFECTIVE_ROW_CAP rows is
+  // ambiguous: it could be the true, complete count, or there could be
+  // thousands more rows PostgREST silently never returned at all. Flagging
+  // truncated:true whenever that cap is reached -- not only when the
+  // nominal SUM_ROW_CEILING is -- means this can never silently under-report
+  // a total it has no way to verify is complete.
+  const hitSupabaseEffectiveCap = rows.length >= SUPABASE_EFFECTIVE_ROW_CAP;
+  const hitOwnCeiling = rows.length > SUM_ROW_CEILING;
+  const truncated = hitOwnCeiling || hitSupabaseEffectiveCap;
+  const counted = hitOwnCeiling ? rows.slice(0, SUM_ROW_CEILING) : rows;
   const sum = counted.reduce((acc, row) => acc + (Number(row[entity.sumField as string]) || 0), 0);
 
   return { entity: args.entity, sum, rowsSummed: counted.length, truncated };
