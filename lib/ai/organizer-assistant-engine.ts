@@ -766,8 +766,23 @@ export async function runOrganizerAssistantTurn(
   // the day/time always come from the parser, never from a model-invented tool argument.
   const lastOwnerMessage =
     [...history].reverse().find((m) => m.role === "user")?.content ?? null;
+  const lastAssistantMessage =
+    [...history].reverse().find((m) => m.role === "assistant")?.content ?? null;
 
-  if (caps.hasWebsite) {
+  const promptSegments = userPrompt
+    .trim()
+    .split(/(?<!\b[ap]\.m)(?<=[.!?])\s+(?=[A-Za-z])|[;\n]+/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const hasMultipleSegmentsWithHours =
+    promptSegments.length >= 2 &&
+    promptSegments.some(
+      (seg) =>
+        mightBeHoursEdit(seg, null) &&
+        !(isDirectHoursEditPhrase(seg) && isDeclarativeStatement(seg) && !hasExplicitTime(seg))
+    );
+
+  if (caps.hasWebsite && !hasMultipleSegmentsWithHours) {
     if (isHoursCancelMessage(userPrompt)) {
       logTurnTiming(0);
       return {
@@ -797,11 +812,12 @@ export async function runOrganizerAssistantTurn(
     const divertHoursMessageToNoteAsk =
       isDirectHoursEditPhrase(userPrompt) && isDeclarativeStatement(userPrompt) && !hasExplicitTime(userPrompt);
 
-    if (mightBeHoursEdit(userPrompt, lastOwnerMessage) && !divertHoursMessageToNoteAsk) {
+    if (mightBeHoursEdit(userPrompt, lastOwnerMessage, lastAssistantMessage) && !divertHoursMessageToNoteAsk) {
       const hoursCtx: TenantToolContext = {
         ...ctx,
         activeUserPrompt: userPrompt,
         lastOwnerMessage,
+        lastAssistantMessage,
       };
       const hoursToolStart = Date.now();
       try {
@@ -847,7 +863,7 @@ export async function runOrganizerAssistantTurn(
   // WHOLE userPrompt and is NOT changed) -- any failing segment, or more
   // than 5 surviving candidates, returns "none" and falls through to the
   // model below, never a partial list with something silently dropped.
-  {
+  if (!hasMultipleSegmentsWithHours) {
     const detection = detectAskFirstCandidates(userPrompt);
     if (detection.kind === "single") {
       logTurnTiming(0);

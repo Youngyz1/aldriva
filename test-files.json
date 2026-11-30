@@ -34,6 +34,7 @@
   "lib/ai/__tests__/provider-failover.test.cjs",
   "lib/ai/__tests__/provider-failover-5xx.test.cjs",
   "lib/ai/__tests__/prompt-size-budget.test.cjs",
+  "lib/ai/__tests__/commit-17a-hours-and-notes.test.cjs",
   "lib/ai/registry/__tests__/sum-records-supabase-cap.test.cjs",
   "lib/ai/__tests__/organizer-ai-chat-history-window.test.cjs",
   "lib/ai/__tests__/organizer-assistant-engine-max-tokens.test.cjs",

@@ -39,20 +39,20 @@ const PLAIN_PLEASE_NOTE_THAT_RE = new RegExp(
 );
 
 // English ---------------------------------------------------------------
-const EN_SAVE_NOTE = `(?:save|add|create)\\s+(?:(?:a|an|the)\\s+)?note\\b`;
+const EN_SAVE_NOTE = `(?:save|add|create)\\s+(?:(?:a|an|the)\\s+)?note(?:\\s+that\\b)?`;
 const EN_SAVE_RULE_POLICY =
-  `(?:save|add|create|make|record|store|write)\\s+(?:a|an|the|this|our)\\s+(?:note|rule|policy)\\b`;
-// "remember" takes "that", "this:", or a bare ":" directly -- "remember:" with
-// no space before the colon must match just as "remember :" does.
-const EN_REMEMBER = `remember(?:\\s+that\\b|\\s+this\\s*:|\\s*:)`;
+  `(?:save|add|create|make|record|store|write)\\s+(?:a|an|the|this|our)\\s+(?:note|rule|policy)(?:\\s+that\\b)?`;
+// "remember" takes "that", "this:", ":", or a direct clause (excluding "to ...",
+// e.g. "Remember to close at 6" which is an action reminder, not a note).
+const EN_REMEMBER = `remember(?:\\s+that\\b|\\s+this\\s*:|\\s*:|\\s+(?!to\\b))`;
 const EN_NOTE_RECORD_KEEP =
   `(?:note\\s+that\\b|record\\s+that\\b|keep\\s+in\\s+mind\\b(?:\\s+that\\b)?)`;
 
 // French (tu and vous forms; accents optional) ---------------------------
 const FR_SAVE_NOTE =
-  `(?:enregistre[rz]?|sauvegarde[rz]?|ajoute[rz]?|cr[eé]e[rz]?)\\s+(?:une|la|cette|notre)\\s+(?:note|r[eè]gle|politique)\\b`;
+  `(?:enregistre[rz]?|sauvegarde[rz]?|ajoute[rz]?|cr[eé]e[rz]?)\\s+(?:une|la|cette|notre)\\s+(?:note|r[eè]gle|politique)(?:\\s+(?:que\\b|qu${APOS}))?`;
 const FR_NOTE_RETIENS =
-  `(?:note\\s+que\\b|retiens\\s+que\\b|souviens-toi\\s+que\\b|souvenez-vous\\s+que\\b)`;
+  `(?:note\\s+(?:que\\b|qu${APOS})|retiens\\s+(?:que\\b|qu${APOS})|souviens-toi\\s+(?:que\\b|qu${APOS})|souvenez-vous\\s+(?:que\\b|qu${APOS}))`;
 
 const DIRECTIVE =
   `(?:${EN_SAVE_NOTE}|${EN_SAVE_RULE_POLICY}|${EN_REMEMBER}|${EN_NOTE_RECORD_KEEP}|${FR_SAVE_NOTE}|${FR_NOTE_RETIENS})`;

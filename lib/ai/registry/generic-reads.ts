@@ -41,7 +41,7 @@ import {
 } from "@/lib/ai/tools/tenant/tool-context";
 import { ENTITY_ROLES_ALL } from "@/lib/entity-auth";
 import type { EntityDefinition } from "./types";
-import { resolveScope } from "./scope-resolver";
+import { resolveScopeIn } from "./scope-resolver";
 import { isEntityAvailable } from "./capability-gate";
 import { MENU_ITEMS_SEARCH_ENTITY } from "./entities/menu-items";
 import { VEHICLES_READ_ENTITY } from "./entities/vehicles-read";
@@ -160,8 +160,18 @@ function validateDateRange(entity: EntityDefinition, dateRange: unknown): DateRa
  */
 async function resolveEntityScope(entity: EntityDefinition, tenantId: string) {
   const admin = createSupabaseAdmin();
-  const resolved = await resolveScope(entity.scope, tenantId);
+  const resolved = await resolveScopeIn(entity.scope, tenantId);
   return { admin, resolved };
+}
+
+function applyScopeFilter(
+  query: any,
+  resolved: { column: string; values: string[] }
+): any {
+  if (resolved.values.length === 1) {
+    return query.eq(resolved.column, resolved.values[0]);
+  }
+  return query.in(resolved.column, resolved.values);
 }
 
 /** `query`/return type is `any` deliberately — the real Postgrest query-builder
@@ -201,7 +211,7 @@ export async function listRecords(
   const limit = Math.min(Number.isFinite(requested) && requested > 0 ? requested : cap, cap);
 
   const { admin, resolved } = await resolveEntityScope(entity, tenantId);
-  let query = admin.from(entity.table).select(entity.safeColumns.join(", ")).eq(resolved.column, resolved.value);
+  let query = applyScopeFilter(admin.from(entity.table).select(entity.safeColumns.join(", ")), resolved);
   query = applyFiltersAndDateRange(query, entity, filters, dateRange);
   const { data, error } = await query.limit(limit);
   if (error) throw new Error(`Failed to list ${entity.toolName}: ${error.message}`);
@@ -222,10 +232,10 @@ export async function countRecords(
   const dateRange = validateDateRange(entity, args.dateRange);
 
   const { admin, resolved } = await resolveEntityScope(entity, tenantId);
-  let query = admin
-    .from(entity.table)
-    .select("id", { count: "exact", head: true })
-    .eq(resolved.column, resolved.value);
+  let query = applyScopeFilter(
+    admin.from(entity.table).select("id", { count: "exact", head: true }),
+    resolved
+  );
   query = applyFiltersAndDateRange(query, entity, filters, dateRange);
   const { count, error } = await query;
   if (error) throw new Error(`Failed to count ${entity.toolName}: ${error.message}`);
@@ -249,7 +259,7 @@ export async function sumRecords(
   const dateRange = validateDateRange(entity, args.dateRange);
 
   const { admin, resolved } = await resolveEntityScope(entity, tenantId);
-  let query = admin.from(entity.table).select(entity.sumField).eq(resolved.column, resolved.value);
+  let query = applyScopeFilter(admin.from(entity.table).select(entity.sumField), resolved);
   query = applyFiltersAndDateRange(query, entity, filters, dateRange);
   const { data, error } = await query.limit(SUM_ROW_CEILING + 1);
   if (error) throw new Error(`Failed to sum ${entity.toolName}: ${error.message}`);
@@ -290,10 +300,10 @@ export async function getRecord(
   }
 
   const { admin, resolved } = await resolveEntityScope(entity, tenantId);
-  const query = admin
-    .from(entity.table)
-    .select(entity.safeColumns.join(", "))
-    .eq(resolved.column, resolved.value);
+  const query = applyScopeFilter(
+    admin.from(entity.table).select(entity.safeColumns.join(", ")),
+    resolved
+  );
   const { data, error } = await query.eq("id", args.id).maybeSingle();
   if (error) throw new Error(`Failed to get ${entity.toolName}: ${error.message}`);
 

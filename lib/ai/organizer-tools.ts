@@ -1467,7 +1467,12 @@ export async function proposeStoreHours(
   // words (current message, plus the prior owner message for follow-ups like "yes, do it")
   // are. If the parser cannot derive a complete instruction from those words, no proposal is
   // created, regardless of what the model passed in args.
-  const intent = parseHoursIntent(ctx.activeUserPrompt || "", ctx.lastOwnerMessage, openDays);
+  const intent = parseHoursIntent(
+    ctx.activeUserPrompt || "",
+    ctx.lastOwnerMessage,
+    openDays,
+    ctx.lastAssistantMessage
+  );
 
   if (intent.kind === "cancel") {
     logToolInvocation(ctx, null, "proposeStoreHours", args, "denied", "error", 0, "Owner asked to cancel, not change, hours");

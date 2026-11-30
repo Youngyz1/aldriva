@@ -16,22 +16,29 @@ export type HoursDayKey = (typeof HOURS_DAY_KEYS)[number];
 const DAY_NAME_TO_KEY: Record<string, HoursDayKey> = {
   mon: "mon",
   monday: "mon",
+  lundi: "mon",
   tue: "tue",
   tues: "tue",
   tuesday: "tue",
+  mardi: "tue",
   wed: "wed",
   weds: "wed",
   wednesday: "wed",
+  mercredi: "wed",
   thu: "thu",
   thur: "thu",
   thurs: "thu",
   thursday: "thu",
+  jeudi: "thu",
   fri: "fri",
   friday: "fri",
+  vendredi: "fri",
   sat: "sat",
   saturday: "sat",
+  samedi: "sat",
   sun: "sun",
   sunday: "sun",
+  dimanche: "sun",
 };
 
 const DAY_ALTERNATION = Object.keys(DAY_NAME_TO_KEY).sort((a, b) => b.length - a.length).join("|");
@@ -62,8 +69,8 @@ export function parseTimeToken(raw: string): ParsedTime | null {
   const s = raw.trim().toLowerCase();
   if (!s) return null;
 
-  if (s === "noon") return { hour: 12, minute: 0, explicit: true };
-  if (s === "midnight") return { hour: 0, minute: 0, explicit: true };
+  if (s === "noon" || s === "midi") return { hour: 12, minute: 0, explicit: true };
+  if (s === "midnight" || s === "minuit") return { hour: 0, minute: 0, explicit: true };
 
   // "10 in the morning", "10 in the evening", "10 at night"
   let m = s.match(/^(\d{1,2})(?::([0-5]\d))?\s+in\s+the\s+morning$/);
@@ -76,6 +83,13 @@ export function parseTimeToken(raw: string): ParsedTime | null {
   // "9am", "9 am", "9:30pm", "9:30 p.m."
   m = s.match(/^(\d{1,2})(?::([0-5]\d))?\s*([ap])\.?m\.?$/);
   if (m) return normalizeMeridiem(Number(m[1]), Number(m[2] || 0), m[3] === "a" ? "am" : "pm");
+
+  // French "18h", "18h30", "9h", "9h00"
+  m = s.match(/^([01]?\d|2[0-3])\s*h\s*([0-5]\d)?$/);
+  if (m) {
+    const h = Number(m[1]);
+    return { hour: h, minute: Number(m[2] || 0), explicit: h > 12 || h === 0 || Boolean(m[2]) };
+  }
 
   // 24-hour "HH:MM" (unambiguous once hour > 12, or exactly on the hour at 00/12 is still clear
   // in 24h notation because it was written with a colon rather than as a bare number).
@@ -113,7 +127,7 @@ export function parseTimeRange(text: string): TimeRangeResult {
   if (!s) return null;
 
   const rangeMatch = s.match(
-    /^(.+?)\s*(?:to|-|–|through|until|till)\s*(.+)$/
+    /^(?:de\s+)?(.+?)\s*(?:to|-|–|through|until|till|à|au|jusqu['’]à|jusqu['’]au)\s*(.+)$/
   );
   if (rangeMatch) {
     const a = parseTimeToken(rangeMatch[1].trim());
@@ -165,7 +179,7 @@ function extractDays(text: string): HoursDayKey[] {
   // Day ranges first ("monday to friday", "mon-fri") so the plain single-day pass below
   // does not also add the endpoints as isolated single-day mentions.
   const rangeRe = new RegExp(
-    `\\b(${DAY_ALTERNATION})s?\\b\\s*(?:to|-|–|through|until)\\s*\\b(${DAY_ALTERNATION})s?\\b`,
+    `\\b(${DAY_ALTERNATION})s?\\b\\s*(?:to|-|–|through|until|à|au|jusqu['’]à|jusqu['’]au)\\s*\\b(${DAY_ALTERNATION})s?\\b`,
     "gi"
   );
   let rm: RegExpExecArray | null;
@@ -196,9 +210,9 @@ const CANCEL_RE = /^(?:cancel(?:\s+(?:the\s+)?(?:last\s+)?change)?|never\s*mind|
 const QUESTION_START_RE =
   /^(?:what|when|where|are|is|do|does|did|can\s+you\s+(?:tell|show|check)|could\s+you\s+(?:tell|show|check)|show\s+me|tell\s+me|list|check|any)\b/i;
 
-const CLOSE_VERB_RE = /\b(?:close|closed|closes)\b/i;
+const CLOSE_VERB_RE = /\b(?:close|closed|closes|ferme|fermez|fermons)\b/i;
 const EDIT_VERB_RE =
-  /\b(?:change|set|update|adjust|make|open|close|closed|closes|move|extend|shorten|store|save|put)\b/i;
+  /\b(?:change|change[rz]?|set|update|adjust|make|open|close|closed|closes|move|extend|shorten|store|save|put|ferme|fermez|fermons|ouvre|ouvrez|ouvrons|modifie[rz]?|mets|mettez|mettons)\b/i;
 
 // Commit 16c (Bug 1): EDIT_VERB_RE/CLOSE_VERB_RE alone was enough to divert
 // a message into the deterministic hours flow -- "change the price of
@@ -209,7 +223,7 @@ const EDIT_VERB_RE =
 // parseHoursIntent/parseCompleteInstruction themselves -- a message that
 // fails this check never even reaches the parser.
 const HOURS_VOCAB_RE = new RegExp(
-  `\\bhours?\\b|\\bopen(?:ing)?\\b|\\bclos(?:e|ed|es|ing)\\b|\\b(?:${DAY_ALTERNATION})s?\\b`,
+  `\\bhours?\\b|\\bhoraires?\\b|\\bheures?\\b|\\b(?:${DAY_ALTERNATION})s?\\b`,
   "i"
 );
 // Local, deliberately not imported from conversational-note.ts's own
@@ -217,7 +231,7 @@ const HOURS_VOCAB_RE = new RegExp(
 // FROM this one, so importing the other way would be circular. Same
 // pattern, duplicated on purpose.
 const EXPLICIT_TIME_LOCAL_RE =
-  /\b\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)\b|\b([01]?\d|2[0-3]):[0-5]\d\b|\bnoon\b|\bmidnight\b/i;
+  /\b\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)\b|\b([01]?\d|2[0-3]):[0-5]\d\b|\b(?:[01]?\d|2[0-3])\s*h(?:\s*[0-5]\d)?\b|\bnoon\b|\bmidnight\b|\bmidi\b|\bminuit\b/i;
 
 function hasHoursVocabulary(text: string): boolean {
   return HOURS_VOCAB_RE.test(text) || EXPLICIT_TIME_LOCAL_RE.test(text);
@@ -280,6 +294,7 @@ function parseCompleteInstruction(
   const isCloseInstruction =
     CLOSE_VERB_RE.test(t) &&
     !/\d/.test(t) &&
+    !/\b(?:midi|minuit|noon|midnight)\b/i.test(t) &&
     !/\bopen\b/i.test(t.replace(/\bopen(?:ing)?\s+hours?\b/i, ""));
 
   if (isCloseInstruction) {
@@ -296,8 +311,13 @@ function parseCompleteInstruction(
     new RegExp(`\\b(?:${DAY_ALTERNATION})s?\\b`, "gi"),
     ""
   );
+  const TIME_TOKEN_PART =
+    "(?:\\d{1,2}(?::[0-5]\\d)?\\s*(?:[ap]\\.?m\\.?)?(?:\\s+in\\s+the\\s+(?:morning|afternoon|evening))?(?:\\s+at\\s+night)?|(?:[01]?\\d|2[0-3])\\s*h(?:\\s*[0-5]\\d)?|midi|minuit|noon|midnight)";
   const rangeMatch = rangeText.match(
-    /(\d{1,2}(?::[0-5]\d)?\s*(?:[ap]\.?m\.?)?(?:\s+in\s+the\s+(?:morning|afternoon|evening))?(?:\s+at\s+night)?)\s*(?:to|-|–|through|until|till)\s*(\d{1,2}(?::[0-5]\d)?\s*(?:[ap]\.?m\.?)?(?:\s+in\s+the\s+(?:morning|afternoon|evening))?(?:\s+at\s+night)?)/i
+    new RegExp(
+      `(${TIME_TOKEN_PART})\\s*(?:to|-|–|through|until|till|à|au|jusqu['’]à|jusqu['’]au)\\s*(${TIME_TOKEN_PART})`,
+      "i"
+    )
   );
 
   if (!rangeMatch) {
@@ -366,6 +386,73 @@ export function isDirectHoursEditPhrase(text: string): boolean {
   return (EDIT_VERB_RE.test(current) || CLOSE_VERB_RE.test(current)) && hasHoursVocabulary(current);
 }
 
+const PENDING_HOURS_ASK_RE = /^What time should .+ be open\?/i;
+const BARE_CONFIRM_OR_DENY_RE =
+  /^(?:yes|yeah|yep|no|nope|nah|ok|okay|oui|non|d['’]accord)\b[.!]?$/i;
+
+function isFrenchBareReply(text: string): boolean {
+  return /^(?:oui|non|d['’]accord)\b/i.test(text.trim());
+}
+
+function isPendingHoursClarification(
+  lastOwnerMessage: string | null | undefined,
+  lastAssistantMessage: string | null | undefined
+): boolean {
+  const assistant = (lastAssistantMessage || "").trim();
+  if (!assistant || !PENDING_HOURS_ASK_RE.test(assistant)) return false;
+  const prior = (lastOwnerMessage || "").trim();
+  if (!prior || isNoteCommand(prior)) return false;
+  const priorResult = parseCompleteInstruction(prior, []);
+  return priorResult?.kind === "ask";
+}
+
+function extractSingleTimeFromPrior(prior: string): ParsedTime | null {
+  const stripped = prior.replace(new RegExp(`\\b(?:${DAY_ALTERNATION})s?\\b`, "gi"), " ");
+  const m = stripped.match(
+    /(\d{1,2}(?::[0-5]\d)?\s*(?:[ap]\.?m\.?)?(?:\s+in\s+the\s+(?:morning|afternoon|evening))?(?:\s+at\s+night)?|(?:[01]?\d|2[0-3])\s*h(?:\s*[0-5]\d)?|\bmidi\b|\bminuit\b|\bnoon\b|\bmidnight\b)/i
+  );
+  if (!m) return null;
+  return parseTimeToken(m[1]);
+}
+
+function resolvePendingHoursTimeFollowUp(
+  current: string,
+  prior: string,
+  openDays: readonly HoursDayKey[]
+): HoursIntentResult | null {
+  const priorDays = extractDays(prior);
+  const targetDays = priorDays.length > 0 ? priorDays : openDays;
+  if (targetDays.length === 0) return null;
+
+  const range = parseTimeRange(current);
+  if (range?.kind === "range") {
+    const changedHours = {} as Record<HoursDayKey, DaySlot>;
+    for (const d of targetDays) changedHours[d] = { open: range.open, close: range.close };
+    return { kind: "proposal", changedHours };
+  }
+
+  const currentSingle = parseTimeToken(current);
+  if (!currentSingle) return null;
+
+  const priorSingle = extractSingleTimeFromPrior(prior);
+  if (!priorSingle) {
+    return {
+      kind: "ask",
+      question: 'Please share both opening and closing times (for example, "9am to 5pm").',
+    };
+  }
+
+  const isPriorClose = CLOSE_VERB_RE.test(prior);
+  const openToken = isPriorClose ? currentSingle : priorSingle;
+  const closeToken = isPriorClose ? priorSingle : currentSingle;
+
+  const changedHours = {} as Record<HoursDayKey, DaySlot>;
+  for (const d of targetDays) {
+    changedHours[d] = { open: toHHMM(openToken), close: toHHMM(closeToken) };
+  }
+  return { kind: "proposal", changedHours };
+}
+
 /**
  * Cheap, DB-free pre-check for the engine: worth even trying the deterministic hours flow?
  * True for a direct edit/close instruction, or for a bare affirmation ("yes", "assist me")
@@ -375,7 +462,8 @@ export function isDirectHoursEditPhrase(text: string): boolean {
  */
 export function mightBeHoursEdit(
   currentMessage: string,
-  lastOwnerMessage: string | null | undefined
+  lastOwnerMessage: string | null | undefined,
+  lastAssistantMessage?: string | null
 ): boolean {
   const current = (currentMessage || "").trim();
   if (!current || isQuestion(current) || CANCEL_RE.test(current)) return false;
@@ -397,6 +485,12 @@ export function mightBeHoursEdit(
   // the menu items page" no longer do.
   if (namesNonHoursTopicWithoutHoursSignal(current)) return false;
   if ((EDIT_VERB_RE.test(current) || CLOSE_VERB_RE.test(current)) && hasHoursVocabulary(current)) return true;
+
+  if (isPendingHoursClarification(lastOwnerMessage, lastAssistantMessage)) {
+    if (BARE_CONFIRM_OR_DENY_RE.test(current)) return true;
+    if (parseTimeRange(current) !== null) return true;
+  }
+
   if (!looksLikeBareFollowUp(current)) return false;
   // Deliberately NOT the loose EDIT_VERB_RE/CLOSE_VERB_RE test here: "make", "set", "put",
   // "store", "save" etc. are common English words ("how much revenue did we MAKE this
@@ -419,7 +513,8 @@ export function mightBeHoursEdit(
 export function parseHoursIntent(
   currentMessage: string,
   lastOwnerMessage: string | null | undefined,
-  openDays: readonly HoursDayKey[]
+  openDays: readonly HoursDayKey[],
+  lastAssistantMessage?: string | null
 ): HoursIntentResult {
   const current = (currentMessage || "").trim();
   if (!current) return { kind: "none" };
@@ -432,6 +527,21 @@ export function parseHoursIntent(
 
   const direct = parseCompleteInstruction(current, openDays);
   if (direct) return direct;
+
+  if (isPendingHoursClarification(lastOwnerMessage, lastAssistantMessage)) {
+    const prior = (lastOwnerMessage || "").trim();
+    if (BARE_CONFIRM_OR_DENY_RE.test(current)) {
+      const fr = isFrenchBareReply(current);
+      return {
+        kind: "ask",
+        question: fr
+          ? 'Veuillez indiquer les heures d\'ouverture et de fermeture (par exemple, "9h à 17h") pour que je puisse mettre à jour ces horaires.'
+          : 'Please share the opening and closing times (for example, "9am to 5pm") so I can update those hours.',
+      };
+    }
+    const completed = resolvePendingHoursTimeFollowUp(current, prior, openDays);
+    if (completed) return completed;
+  }
 
   if (looksLikeBareFollowUp(current)) {
     // Only continue the hours flow when the OWNER's own prior message was itself attempting
