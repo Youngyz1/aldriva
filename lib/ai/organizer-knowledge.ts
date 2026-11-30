@@ -191,7 +191,7 @@ const FR_STOP_WORDS = new Set([
   "vous", "est", "sont", "nest", "cest", "comme", "plus", "tout", "tous", "cette",
 ]);
 
-export const NOTES_PROMPT_BUDGET_CHARS = 8000;
+export const NOTES_PROMPT_BUDGET_CHARS = 3000;
 
 /** Lowercases AND strips accents (NFD + combining-mark removal, the same
  * idiom already used by lib/slug.ts, lib/storefront-browse.ts, and
