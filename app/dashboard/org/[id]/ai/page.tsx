@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { getLocale } from "next-intl/server";
 import { getCurrentUser } from "@/lib/auth";
 import { requireTenantContext } from "@/lib/tenant-context";
 import { getEntityRole, ENTITY_ROLES_ALL } from "@/lib/entity-auth";
@@ -38,6 +39,7 @@ export default async function OrganizerAiPage({ params }: OrganizerAiPageProps) 
   }
 
   const canEdit = ["owner", "admin", "manager"].includes(role);
+  const locale = await getLocale();
 
   // 3. Load active pending proposals, tenant capabilities, business profile, knowledge notes, and live settings
   const [pendingRows, capabilities, profile, notes, liveSettings] = await Promise.all([
@@ -80,6 +82,7 @@ export default async function OrganizerAiPage({ params }: OrganizerAiPageProps) 
         initialNotes={notes}
         initialLiveSettings={liveSettings}
         canEdit={canEdit}
+        locale={locale}
       />
     </div>
   );
