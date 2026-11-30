@@ -61,7 +61,7 @@
   - Access is mediated exclusively by server-verified entitlement checks generating short-lived signed URLs (~120s TTL).
 
 ### DEC-0008: POS Integration Strategy (Integrate & Normalize, Don't Replace)
-- **Status**: Established Principle (for Phase 11)
+- **Status**: Superseded by DEC-0069 for native POS direction; retained as historical context for future external POS connectors.
 - **Key Tenets**:
   - Physical businesses frequently possess existing POS hardware (Square, Clover, Toast).
   - Aldriva provides integration adapters to ingest and normalize sales, inventory, and menu items across channels rather than forcing merchants to abandon existing hardware.
@@ -668,3 +668,44 @@ What was NOT changed (per owner decision):
 - `tsconfig.json` not touched.
 
 Verification: changed-file ESLint clean; `tsc --noEmit` clean for changed files; full `npm test`: 2945 passed, 5 failed (all pre-existing, unrelated to this change).
+
+## DEC-0067 - Supabase mirror timestamps follow migration-number order, not commit time
+
+- **Decision Date**: 2026-11-27
+- **Status**: Active (applied to migrations 231-269)
+- **Context**: `db/` is canonical and `supabase/migrations/` mirrors a subset, each mirror named `TIMESTAMP_migration_NNN_suffix.sql`. The CLI applies mirrors in filename order, so a mirror whose timestamp is out of number order runs the wrong migration first. The directory already shipped five such inversions from staging (133 to 127, 191 to 189, 222 to 221, 234 to 224, 233 to 231), and two of the branch's own migrations could not be ordered without intervention: migration 232's real add-commit (`20261113212519`) falls between the 233 and 231 mirrors, and 263/264 were authored after the existing 265 mirror (`20261124100000`).
+- **Decision**:
+  - Every forward migration gets a mirror whose timestamp sorts in migration-number order relative to the existing mirrors, even when that deviates from the real commit time. Three branch mirrors were adjusted: 232 to `20261114120000`, 263 to `20261124090000`, 264 to `20261124095000`; every other mirror keeps its real add-commit timestamp.
+  - Existing staging mirrors are never renamed or rewritten to "fix" a pre-existing inversion. The shipped inversions stay exactly as staging released them, and no new file is ever placed inside an already-inverted region.
+  - Rollback twins and `_verification` / `_verify` companion scripts are never mirrored — `db/` only. This matches the 30 pre-existing `db/*_verification.sql` files, none of which has a mirror.
+  - Mirror contents are byte-identical copies of the `db/` source, verified with a per-pair sha256 comparison before staging, and mirrors are committed by explicit path in one commit separate from code and test changes.
+- **Amendment 2026-11-27 (merging `feat/showcase-design` into staging)**: migration 260's mirror was authored as `20261118000000_migration_260_promotions_highlight_destinations.sql`, which sorted it after 235 (`20261117002509`) and before 242 (`20261118075345`) — about six migrations early. Because that file reached this merge only on the unmerged showcase branch and **had never been on staging**, renaming it did not rewrite a shipped mirror, so the "never rename existing mirrors" rule did not apply. It was renamed to `20261124040000` (after 259's `20261124002127`, before 262's `20261124074315`) in a commit straight after the merge; 261 had no mirror and was mirrored as `20261124050000`. Both are byte-identical to `db/` per sha256. The register in `docs/HANDOFF.md` section 6 records the original name.
+- **Consequences**: A fresh CLI-linked build applies 231-269 in numeric order. Commit time is no longer a reliable proxy for a mirror's timestamp, so the mirrors for 232/263/264 intentionally differ from their source commit times — the register in `docs/HANDOFF.md` section 6 records the real authoring time for those three. Anyone adding a mirror must inspect the existing timestamps in `supabase/migrations/` before choosing one and must not assume "now" is a safe value.
+
+## DEC-0068 — The showcase-preview redirect in proxy.ts is intentional (public template preview)
+
+- **Decision Date**: 2026-11-27
+- **Status**: Active
+- **Context**: The merged showcase workstream adds `SHOWCASE_PREVIEW_SLUG = "showcase-preview"` to `proxy.ts`. For that slug, `/site/showcase-preview/*` redirects unconditionally (before `checkWebsiteAccess`) to `/templates/showcase/preview[/page]`. That route has no `tenant_websites` row, so the redirect avoids a guaranteed miss and lets every header/footer/tab-bar/block link builder stay generic. The internal harness `/dev/showcase-preview` is gated by `ENABLE_SHOWCASE_PREVIEW=1` in production; the public preview route is not.
+- **Decision**: The redirect is **intended behaviour, not a defect**. Visitors preview the Showcase template without an account, then create their own site. Do not gate `/templates/showcase/preview` in production.
+- **Consequences**:
+  - (1) The redirect clears `target.search` (drops `?lang=fr` / `utm_*`). Acceptable unless a preview or campaign link needs those params; revisit if such links are introduced.
+  - (2) A real organizer could claim the slug `showcase-preview` and be shadowed by the redirect. Cheapest fix is to reserve that slug in the slug validator at site creation. Suggested, not built now.
+
+## DEC-0069 — Native POS replaces the integrate-and-normalize strategy as the primary POS direction
+
+- **Decision Date**: 2026-11-28
+- **Status**: Active (owner-approved baseline; implementation not started)
+- **Context**: DEC-0008 assumed Aldriva would primarily integrate with existing external POS hardware. The owner decided Aldriva needs a first-party native POS built on the existing inventory, staff, order, and tenant systems, with external connectors deferred until after the native POS is usable.
+- **Decision**:
+  - Aldriva Native POS is the primary POS direction. External POS connectors (Square, Clover, Toast, Shopify POS, etc.) are deferred to a later connectors phase after native POS Phase 7.
+  - **Sale record model:** Option A - dedicated `pos_*` tables. The existing `orders` table is unchanged; no second stock system. All stock movements go through `inventory_*` in the same transaction as the sale; `products.stock_quantity` is never written by POS.
+  - **Inventory authority:** `inventory_*` is the only stock authority. POS/supply writes go through the approved core/wrapper model defined in `docs/handoff/pos-design.md`.
+  - **Money:** integer minor units + ISO 4217 currency code on every money row; per-business currency worldwide; no hard-coded currency/symbol/decimals; no currency conversion in v1.
+  - **Offline:** offline sales are accepted and flagged for review/sync (Decision A for insufficient stock at sync: record sale, do not apply stock movement, `stock_applied=false`, anomaly + review). No negative stock.
+  - **Build order:** staged build starting with migration 281 as the shared prerequisite, then POS phases 0-8 as defined in `docs/handoff/pos-design.md` and `docs/phases/phase-11-pos.md`.
+- **Consequences**:
+  - (1) `docs/phases/phase-11-pos.md` is rewritten as Native POS; the old external-POS plan moves to a separate POS connectors phase doc.
+  - (2) Migration 281 is a high-risk shared prerequisite (domain CHECK + inventory movement core/wrapper) and must be owner-approved at DDL/RLS before drafting/applying.
+  - (3) External POS normalization work is not discarded; it becomes a later connector layer over Aldriva's native POS/order/inventory contracts.
+

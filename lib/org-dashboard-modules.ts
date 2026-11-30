@@ -48,6 +48,9 @@ export interface OrgNavModule {
   /** False for reserved items whose routes do not exist yet — never rendered. */
   routeExists: boolean;
   roles?: readonly string[];
+  /** When set, this module is nested as a child under the module with this
+   *  key, instead of rendered as its own top-level nav item. */
+  parent?: string;
 }
 
 /**
@@ -66,6 +69,7 @@ export const ORG_NAV_MODULES: readonly OrgNavModule[] = MODULE_REGISTRY
     visibility: m.nav.visibility,
     routeExists: m.routeExists ?? true,
     roles: m.nav.roles,
+    parent: m.nav.parent,
   }));
 
 export interface OrgNavSignalCounts {

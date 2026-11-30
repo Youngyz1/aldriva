@@ -10,10 +10,9 @@ import {
   PROMO_CODE_MAX_LENGTH,
   PROMO_PERCENT_MIN,
   PROMO_PERCENT_MAX,
-  PROMO_READ_ROLES,
-  PROMO_MANAGE_ROLES,
   type PromoCodeRow,
 } from "@/lib/promo-codes";
+import { PROMO_READ_ROLES, PROMO_MANAGE_ROLES } from "@/lib/promo-codes-roles";
 
 export interface CreateStorePromoInput {
   code: string;
