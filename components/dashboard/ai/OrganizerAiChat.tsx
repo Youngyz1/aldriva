@@ -1,25 +1,37 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
+import Link from "next/link";
 import {
   IconSend,
   IconSparkles,
-  IconChartBar,
-  IconBuildingStore,
-  IconTag,
-  IconEdit,
   IconUser,
   IconLoader2,
-  IconCar,
-  IconCalendar,
+  IconArrowLeft,
+  IconSettings,
+  IconPlayerStop,
+  IconInfoCircle,
 } from "@tabler/icons-react";
 import ActionProposalCard, { ActionProposalData } from "./ActionProposalCard";
+import VoiceInputButton from "./VoiceInputButton";
 import { sendOrganizerMessageAction } from "@/lib/actions/organizer-ai";
 import {
   shouldShowAskFirstButtons,
   getAskFirstButtonLabels,
   type AskFirstKind,
 } from "@/lib/ai/ask-first-buttons";
+import {
+  getSuggestionChips,
+  resolveChipLocale,
+  type SuggestionChip,
+  type SuggestionChipCapabilities,
+} from "@/lib/ai/suggestion-chips";
+import {
+  CHAT_UI,
+  formatGreeting,
+  resolveChatResultOnStop,
+} from "@/lib/ai/chat-ui-helpers";
+import { useSpeechInput } from "@/lib/ai/use-speech-input";
 
 interface ChatMessage {
   id: string;
@@ -39,135 +51,41 @@ interface ChatMessage {
   createdAt: Date;
 }
 
-export interface OrganizerAiChatCapabilities {
-  hasRentals?: boolean;
-  hasMenu?: boolean;
-  hasProducts?: boolean;
-  hasServices?: boolean;
-}
+export type OrganizerAiChatCapabilities = SuggestionChipCapabilities;
 
 interface OrganizerAiChatProps {
   orgId: string;
   initialProposals?: ActionProposalData[];
   capabilities?: OrganizerAiChatCapabilities | null;
+  locale?: string;
+  firstName?: string | null;
+  businessName?: string | null;
 }
 
 export default function OrganizerAiChat({
   orgId,
   initialProposals = [],
   capabilities = null,
+  locale = "en",
+  firstName = null,
+  businessName = null,
 }: OrganizerAiChatProps) {
-  const quickActions = (() => {
-    // 1. Rental business: Fleet Summary, Upcoming Bookings, Draft Announcement
-    if (capabilities?.hasRentals) {
-      return [
-        {
-          label: "Fleet Summary",
-          prompt: "Give me an operational summary of our fleet: how many total vehicles do we have, how many are available, in use, and in maintenance?",
-          icon: IconCar,
-        },
-        {
-          label: "Upcoming Bookings",
-          prompt: "What are our upcoming confirmed and active vehicle rental bookings?",
-          icon: IconCalendar,
-        },
-        {
-          label: "Draft Announcement",
-          prompt: "Draft a friendly announcement to our customers about upcoming weekend vehicle availability.",
-          icon: IconEdit,
-        },
-      ];
-    }
+  const chatLocale = resolveChipLocale(locale);
+  const t = CHAT_UI[chatLocale];
+  const chips = getSuggestionChips(capabilities, chatLocale);
+  const greeting = formatGreeting(firstName, chatLocale);
 
-    // 2. Restaurant business: orders, menu, promo
-    if (capabilities?.hasMenu) {
-      return [
-        {
-          label: "Recent Orders",
-          prompt: "What are our latest recent orders and their current status?",
-          icon: IconBuildingStore,
-        },
-        {
-          label: "Search Menu",
-          prompt: "Search our menu items and tell me what is currently available or sold out.",
-          icon: IconBuildingStore,
-        },
-        {
-          label: "Propose 10% Promo",
-          prompt: "Create a 10% promo code with code SAVE10 for our store.",
-          icon: IconTag,
-        },
-      ];
-    }
-
-    // 3. Store business: orders, promo
-    if (capabilities?.hasProducts) {
-      return [
-        {
-          label: "Recent Orders",
-          prompt: "What are our latest recent orders and their current status?",
-          icon: IconBuildingStore,
-        },
-        {
-          label: "Propose 10% Promo",
-          prompt: "Create a 10% promo code with code SAVE10 for our store.",
-          icon: IconTag,
-        },
-      ];
-    }
-
-    // Default general fallback
-    return [
-      {
-        label: "Business Summary",
-        prompt: "Give me an overview summary of our business metrics, catalog, and orders.",
-        icon: IconChartBar,
-      },
-      {
-        label: "Recent Orders",
-        prompt: "What are our latest recent orders and their current status?",
-        icon: IconBuildingStore,
-      },
-      {
-        label: "Draft Announcement",
-        prompt: "Draft a friendly announcement to our customers about upcoming weekend specials.",
-        icon: IconEdit,
-      },
-    ];
-  })();
-
-  const welcomeText = (() => {
-    if (capabilities?.hasRentals) {
-      return "Hello! I am your Aldriva Business Assistant. I can help you check fleet availability, view upcoming rental bookings, and compose announcements. How can I help you today?";
-    }
-    if (capabilities?.hasMenu) {
-      return "Hello! I am your Aldriva Business Assistant. I can help you check orders, review menu items, toggle sold-out availability, draft promo codes, and compose announcements. How can I help you today?";
-    }
-    if (capabilities?.hasProducts) {
-      return "Hello! I am your Aldriva Business Assistant. I can help you check orders, draft promo codes, and compose announcements. How can I help you today?";
-    }
-    return "Hello! I am your Aldriva Business Assistant. I can help you check orders, review catalog items, draft announcements, and answer business questions. How can I help you today?";
-  })();
-
-  const placeholderText = capabilities?.hasRentals
-    ? "Ask about fleet status, upcoming rental bookings, or draft announcements..."
-    : capabilities?.hasMenu
-    ? "Ask about orders, menus, sold-out items, promo codes, or draft copy..."
-    : capabilities?.hasProducts
-    ? "Ask about orders, promo codes, or draft copy..."
-    : "Ask about orders, catalog availability, or draft copy...";
-
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: "welcome-1",
-      role: "assistant",
-      content: welcomeText,
-      createdAt: new Date(),
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [stoppedNotice, setStoppedNotice] = useState(false);
   const [conversationId, setConversationId] = useState<string | undefined>(undefined);
+
+  // Request sequence + synchronous in-flight guard so Stop ignores stale text
+  // replies (while still surfacing late proposals) and double-send is impossible.
+  const requestSeqRef = useRef(0);
+  const inFlightRef = useRef(false);
+
   // Commit 15d-2: message ids whose ask-first buttons have already been
   // clicked once. The ref is the actual click guard (read/written
   // synchronously, immune to React's async state batching -- a second,
@@ -176,19 +94,47 @@ export default function OrganizerAiChat({
   // buttons. Never mutates a message object directly.
   const resolvedAskFirstIdsRef = useRef<Set<string>>(new Set());
   const [resolvedAskFirstIds, setResolvedAskFirstIds] = useState<Set<string>>(new Set());
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
+  const {
+    supported: speechSupported,
+    isListening,
+    errorMessage: speechError,
+    showPrivacyNote,
+    toggleListening,
+    stopListening,
+  } = useSpeechInput({
+    locale: chatLocale,
+    currentInput: input,
+    onTranscriptChange: setInput,
+  });
 
   useEffect(() => {
-    scrollToBottom();
+    if (messages.length === 0 && !loading) return;
+    const el = scrollContainerRef.current;
+    if (el) {
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    }
   }, [messages, loading]);
 
+  const handleStop = () => {
+    stopListening();
+    if (!inFlightRef.current && !loading) return;
+    requestSeqRef.current += 1;
+    inFlightRef.current = false;
+    setLoading(false);
+    setStoppedNotice(true);
+  };
+
   const handleSubmit = async (textToSend?: string) => {
+    stopListening();
     const messageText = (textToSend || input).trim();
-    if (!messageText || loading) return;
+    if (!messageText || loading || inFlightRef.current) return;
+
+    inFlightRef.current = true;
+    const reqId = ++requestSeqRef.current;
+    setStoppedNotice(false);
 
     const userMsgId = `user-${Date.now()}`;
     const newMessages: ChatMessage[] = [
@@ -207,18 +153,51 @@ export default function OrganizerAiChat({
 
     try {
       const res = await sendOrganizerMessageAction(orgId, messageText, conversationId);
+      const isStaleRequest = reqId !== requestSeqRef.current;
+      const decision = resolveChatResultOnStop<ActionProposalData>({
+        isStaleRequest,
+        res: {
+          ok: res.ok,
+          text: res.text,
+          error: res.error,
+          conversationId: res.conversationId,
+          proposal: (res.proposal as ActionProposalData) || null,
+          additionalProposals: (res.additionalProposals as ActionProposalData[]) || null,
+        },
+      });
+
+      if (decision.conversationIdToKeep) {
+        setConversationId((prev) => prev || decision.conversationIdToKeep);
+      }
+
+      if (decision.ignoreReply) {
+        return;
+      }
+
+      if (decision.lateProposalOnly) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `assistant-late-${Date.now()}`,
+            role: "assistant",
+            content: t.lateProposalTitle,
+            proposal: decision.proposal,
+            additionalProposals: decision.additionalProposals,
+            createdAt: new Date(),
+          },
+        ]);
+        return;
+      }
+
       if (res.ok && res.text) {
-        if (res.conversationId && !conversationId) {
-          setConversationId(res.conversationId);
-        }
         setMessages([
           ...newMessages,
           {
             id: `assistant-${Date.now()}`,
             role: "assistant",
             content: res.text,
-            proposal: (res.proposal as ActionProposalData) || null,
-            additionalProposals: (res.additionalProposals as ActionProposalData[]) || null,
+            proposal: decision.proposal,
+            additionalProposals: decision.additionalProposals,
             askFirstKind: res.askFirstKind || null,
             askFirstLocale: res.askFirstLocale || null,
             createdAt: new Date(),
@@ -230,23 +209,37 @@ export default function OrganizerAiChat({
           {
             id: `error-${Date.now()}`,
             role: "assistant",
-            content: `⚠️ ${res.error || "Something went wrong while processing your request. Please try again."}`,
+            content: `⚠️ ${res.error || t.genericError}`,
             createdAt: new Date(),
           },
         ]);
       }
     } catch (err: unknown) {
+      if (reqId !== requestSeqRef.current) return;
       setMessages([
         ...newMessages,
         {
           id: `error-${Date.now()}`,
           role: "assistant",
-          content: `⚠️ Error: ${err instanceof Error ? err.message : "Network error"}`,
+          content: `⚠️ ${t.networkErrorPrefix} ${err instanceof Error ? err.message : "Network error"}`,
           createdAt: new Date(),
         },
       ]);
     } finally {
-      setLoading(false);
+      if (reqId === requestSeqRef.current) {
+        inFlightRef.current = false;
+        setLoading(false);
+      }
+    }
+  };
+
+  const handleChipClick = (chip: SuggestionChip) => {
+    if (loading || inFlightRef.current) return;
+    if (chip.mode === "send") {
+      handleSubmit(chip.prompt);
+    } else {
+      setInput(chip.prompt);
+      inputRef.current?.focus();
     }
   };
 
@@ -265,192 +258,268 @@ export default function OrganizerAiChat({
   };
 
   return (
-    <div className="flex h-[calc(100vh-14rem)] flex-col rounded-xl border border-zinc-200 bg-white">
-      {/* Header bar */}
-      <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-50 text-orange-600">
+    <div data-ai-fullscreen="" className="flex min-h-0 flex-1 flex-col bg-background text-foreground">
+      {/* Slim header bar */}
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Link
+            href={`/dashboard/org/${orgId}`}
+            aria-label={t.backLabel}
+            className="hidden lg:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+          >
+            <IconArrowLeft className="h-4 w-4" />
+          </Link>
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
             <IconSparkles className="h-4 w-4" />
           </div>
-          <div>
-            <h3 className="text-sm font-medium text-zinc-900">Organizer AI Assistant</h3>
-            <p className="text-xs text-zinc-500">Business insights, catalog assistance & action proposals</p>
+          <div className="flex min-w-0 items-baseline gap-2">
+            <h1 className="text-sm font-semibold text-foreground shrink-0">
+              {t.assistantTitle}
+            </h1>
+            {businessName && (
+              <span className="hidden lg:inline truncate text-xs text-muted-foreground">
+                · {businessName}
+              </span>
+            )}
           </div>
         </div>
-        <div className="text-xs text-zinc-400">Beta</div>
+
+        <Link
+          href={`/dashboard/org/${orgId}/ai/settings`}
+          aria-label={t.settingsLabel}
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+        >
+          <IconSettings className="h-4 w-4" />
+        </Link>
       </div>
 
       {/* Pending proposals notification banner (if any) */}
       {initialProposals.length > 0 && (
-        <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
-          <span className="font-semibold">{initialProposals.length} pending proposal(s)</span> await your
-          review in this organization.
+        <div className="shrink-0 border-b border-border bg-muted/50 px-4 py-2 text-xs text-muted-foreground">
+          <div className="mx-auto max-w-3xl">
+            <span className="font-semibold text-foreground">{initialProposals.length}</span>{" "}
+            {t.pendingProposalsBanner}
+          </div>
         </div>
       )}
 
-      {/* Message history */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {messages.map((m, idx) => (
-          <div
-            key={m.id}
-            className={`flex items-start gap-3 ${
-              m.role === "user" ? "flex-row-reverse" : "flex-row"
-            }`}
-          >
-            <div
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                m.role === "user"
-                  ? "bg-zinc-800 text-white"
-                  : "bg-orange-100 text-orange-700"
-              }`}
-            >
-              {m.role === "user" ? <IconUser className="h-4 w-4" /> : <IconSparkles className="h-4 w-4" />}
+      {/* Single full-width scroll container (scrollbar at right edge; centered max-w-3xl column inside) */}
+      <div
+        ref={scrollContainerRef}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
+        <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 py-4 sm:px-6">
+          {messages.length === 0 ? (
+            <div className="my-auto flex flex-col items-center justify-center py-6 text-center">
+              <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <IconSparkles className="h-5 w-5" />
+              </div>
+              <h2 className="max-w-md text-lg font-semibold tracking-tight text-foreground">
+                {greeting}
+              </h2>
+              <div className="mt-5 flex max-w-xl flex-wrap items-center justify-center gap-2">
+                {chips.map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleChipClick(chip)}
+                    className="rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground hover:border-primary hover:text-primary disabled:opacity-50 transition-colors"
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
             </div>
+          ) : (
+            <div className="space-y-5">
+              {messages.map((m, idx) => (
+                <div
+                  key={m.id}
+                  className={`flex items-start gap-3 ${
+                    m.role === "user" ? "flex-row-reverse" : "flex-row"
+                  }`}
+                >
+                  <div
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                      m.role === "user"
+                        ? "bg-foreground text-background"
+                        : "bg-primary/10 text-primary"
+                    }`}
+                  >
+                    {m.role === "user" ? (
+                      <IconUser className="h-4 w-4" />
+                    ) : (
+                      <IconSparkles className="h-4 w-4" />
+                    )}
+                  </div>
 
-            <div
-              className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
-                m.role === "user"
-                  ? "bg-zinc-900 text-white"
-                  : "border border-zinc-200 bg-zinc-50 text-zinc-800"
-              }`}
-            >
-              <div className="whitespace-pre-wrap">{m.content}</div>
+                  <div
+                    className={`max-w-[85%] text-sm leading-relaxed ${
+                      m.role === "user"
+                        ? "rounded-2xl bg-foreground px-4 py-3 text-background"
+                        : "py-1 text-foreground"
+                    }`}
+                  >
+                    <div className="whitespace-pre-wrap">{m.content}</div>
 
-              {m.proposal && (
-                <ActionProposalCard
-                  proposal={m.proposal}
-                  orgId={orgId}
-                  onResolved={(status) => {
-                    if (status === "confirmed") {
-                      // Update proposal status in state
-                      m.proposal = { ...m.proposal!, status: "confirmed" };
-                    }
-                  }}
-                />
-              )}
+                    {m.proposal && (
+                      <ActionProposalCard
+                        proposal={m.proposal}
+                        orgId={orgId}
+                        onResolved={(status) => {
+                          if (status === "confirmed") {
+                            m.proposal = { ...m.proposal!, status: "confirmed" };
+                          }
+                        }}
+                      />
+                    )}
 
-              {/* Commit 15b: one owner message can produce several proposals
-                  (the ask-first LIST flow) -- each renders as its own
-                  independent card, keyed by its own proposalId. */}
-              {m.additionalProposals?.map((p, pIdx) => (
-                <ActionProposalCard
-                  key={p.proposalId}
-                  proposal={p}
-                  orgId={orgId}
-                  onResolved={(status) => {
-                    if (status === "confirmed" && m.additionalProposals) {
-                      m.additionalProposals = m.additionalProposals.map((ap, i) =>
-                        i === pIdx ? { ...ap, status: "confirmed" } : ap
-                      );
-                    }
-                  }}
-                />
+                    {/* Commit 15b: one owner message can produce several proposals
+                        (the ask-first LIST flow) -- each renders as its own
+                        independent card, keyed by its own proposalId. */}
+                    {m.additionalProposals?.map((p, pIdx) => (
+                      <ActionProposalCard
+                        key={p.proposalId}
+                        proposal={p}
+                        orgId={orgId}
+                        onResolved={(status) => {
+                          if (status === "confirmed" && m.additionalProposals) {
+                            m.additionalProposals = m.additionalProposals.map((ap, i) =>
+                              i === pIdx ? { ...ap, status: "confirmed" } : ap
+                            );
+                          }
+                        }}
+                      />
+                    ))}
+
+                    {shouldShowAskFirstButtons({
+                      askFirstKind: m.askFirstKind,
+                      isLastMessage: idx === messages.length - 1,
+                      isRequestInFlight: loading,
+                      isResolved: resolvedAskFirstIds.has(m.id),
+                    }) && (
+                      <div className="mt-2 flex items-center gap-2">
+                        {(() => {
+                          const labels = getAskFirstButtonLabels(m.askFirstLocale);
+                          return (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleAskFirstReply(m.id, "yes")}
+                                className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90"
+                              >
+                                {labels.save}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleAskFirstReply(m.id, "no")}
+                                className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
+                              >
+                                {labels.dontSave}
+                              </button>
+                            </>
+                          );
+                        })()}
+                      </div>
+                    )}
+
+                    <div
+                      className={`mt-1 text-[11px] ${
+                        m.role === "user"
+                          ? "text-background/70 text-right"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      {new Date(m.createdAt).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </div>
+                  </div>
+                </div>
               ))}
 
-              {shouldShowAskFirstButtons({
-                askFirstKind: m.askFirstKind,
-                isLastMessage: idx === messages.length - 1,
-                isRequestInFlight: loading,
-                isResolved: resolvedAskFirstIds.has(m.id),
-              }) && (
-                <div className="mt-2 flex items-center gap-2">
-                  {(() => {
-                    const labels = getAskFirstButtonLabels(m.askFirstLocale);
-                    return (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleAskFirstReply(m.id, "yes")}
-                          className="rounded-lg bg-orange-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-orange-700"
-                        >
-                          {labels.save}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleAskFirstReply(m.id, "no")}
-                          className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:border-zinc-400"
-                        >
-                          {labels.dontSave}
-                        </button>
-                      </>
-                    );
-                  })()}
+              {loading && (
+                <div className="flex items-center gap-3">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <IconSparkles className="h-4 w-4" />
+                  </div>
+                  <div className="inline-flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-2 text-xs text-muted-foreground">
+                    <span className="inline-flex items-center gap-2">
+                      <IconLoader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                      <span>{t.workingLabel}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleStop}
+                      className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] font-medium text-foreground hover:bg-muted transition-colors"
+                    >
+                      <IconPlayerStop className="h-3 w-3" />
+                      {t.stopLabel}
+                    </button>
+                  </div>
                 </div>
               )}
 
-              <div
-                className={`mt-1 text-[11px] ${
-                  m.role === "user" ? "text-zinc-400 text-right" : "text-zinc-500"
-                }`}
-              >
-                {new Date(m.createdAt).toLocaleTimeString([], {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </div>
+              {stoppedNotice && !loading && (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground px-1">
+                  <IconInfoCircle className="h-3.5 w-3.5 shrink-0" />
+                  <span>{t.stoppedNotice}</span>
+                </div>
+              )}
             </div>
-          </div>
-        ))}
-
-        {loading && (
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange-100 text-orange-700">
-              <IconSparkles className="h-4 w-4" />
-            </div>
-            <div className="inline-flex items-center gap-2 rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-xs text-zinc-600">
-              <IconLoader2 className="h-3.5 w-3.5 animate-spin text-orange-600" />
-              <span>Analyzing business context & tools...</span>
-            </div>
-          </div>
-        )}
-
-        <div ref={messagesEndRef} />
-      </div>
-
-      {/* Quick Prompts Bar */}
-      <div className="border-t border-zinc-100 bg-zinc-50/50 px-4 py-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
-          <span className="text-[11px] font-medium uppercase text-zinc-400 shrink-0">Quick:</span>
-          {quickActions.map((action, i) => (
-            <button
-              key={i}
-              type="button"
-              disabled={loading}
-              onClick={() => handleSubmit(action.prompt)}
-              className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-700 hover:border-orange-300 hover:text-orange-700 disabled:opacity-50 shrink-0"
-            >
-              <action.icon className="h-3 w-3 text-zinc-500" />
-              <span>{action.label}</span>
-            </button>
-          ))}
+          )}
         </div>
       </div>
 
-      {/* Input Composer */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleSubmit();
-        }}
-        className="flex items-center gap-2 border-t border-zinc-200 bg-white p-3"
-      >
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder={placeholderText}
-          disabled={loading}
-          className="flex-1 rounded-lg border border-zinc-300 px-3.5 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:border-orange-600 focus:outline-none focus:ring-1 focus:ring-orange-600 disabled:bg-zinc-50"
-        />
-        <button
-          type="submit"
-          disabled={loading || !input.trim()}
-          className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-orange-600 text-white hover:bg-orange-700 disabled:opacity-40"
-          aria-label="Send message"
-        >
-          <IconSend className="h-4 w-4" />
-        </button>
-      </form>
+      {/* Centered Floating Pill Composer */}
+      <div className="shrink-0 bg-background">
+        <div className="mx-auto w-full max-w-3xl px-4 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6 lg:pb-4">
+          {speechError && (
+            <p className="mb-1.5 px-3 text-xs text-destructive" role="status">
+              {speechError}
+            </p>
+          )}
+          {showPrivacyNote && (
+            <p className="mb-1.5 px-3 text-[11px] text-muted-foreground">
+              {t.speechPrivacyNote}
+            </p>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSubmit();
+            }}
+            className="flex items-center gap-2 rounded-3xl border border-border bg-card px-3 py-2 shadow-xs"
+          >
+            <input
+              ref={inputRef}
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={t.composerPlaceholder}
+              disabled={loading}
+              className="min-w-0 flex-1 bg-transparent px-2 py-1 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-60"
+            />
+            <VoiceInputButton
+              supported={speechSupported}
+              isListening={isListening}
+              disabled={loading}
+              locale={chatLocale}
+              onToggle={toggleListening}
+            />
+            <button
+              type="submit"
+              disabled={loading || !input.trim()}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40 transition-opacity"
+              aria-label={t.sendLabel}
+            >
+              <IconSend className="h-4 w-4" />
+            </button>
+          </form>
+        </div>
+      </div>
     </div>
   );
 }

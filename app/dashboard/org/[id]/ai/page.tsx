@@ -1,15 +1,13 @@
 import { notFound, redirect } from "next/navigation";
+import { getLocale } from "next-intl/server";
 import { getCurrentUser } from "@/lib/auth";
 import { requireTenantContext } from "@/lib/tenant-context";
 import { getEntityRole, ENTITY_ROLES_ALL } from "@/lib/entity-auth";
 import { getPendingProposalsAction } from "@/lib/actions/organizer-ai";
 import { loadOrganizerCapabilities } from "@/lib/ai/organizer-tools";
-import {
-  loadBusinessProfile,
-  loadKnowledgeNotes,
-  loadLiveBusinessSettings,
-} from "@/lib/ai/organizer-knowledge";
-import OrganizerAiTabs from "@/components/dashboard/ai/OrganizerAiTabs";
+import { loadLiveBusinessSettings } from "@/lib/ai/organizer-knowledge";
+import { extractFirstName } from "@/lib/ai/chat-ui-helpers";
+import OrganizerAiChat from "@/components/dashboard/ai/OrganizerAiChat";
 import { ActionProposalData } from "@/components/dashboard/ai/ActionProposalCard";
 
 interface OrganizerAiPageProps {
@@ -37,14 +35,18 @@ export default async function OrganizerAiPage({ params }: OrganizerAiPageProps) 
     notFound();
   }
 
-  const canEdit = ["owner", "admin", "manager"].includes(role);
+  const locale = await getLocale();
+  const rawName =
+    (user.user_metadata?.display_name as string | undefined) ||
+    (user.user_metadata?.full_name as string | undefined) ||
+    (user.user_metadata?.name as string | undefined) ||
+    null;
+  const firstName = extractFirstName(rawName);
 
-  // 3. Load active pending proposals, tenant capabilities, business profile, knowledge notes, and live settings
-  const [pendingRows, capabilities, profile, notes, liveSettings] = await Promise.all([
+  // 3. Load active pending proposals, tenant capabilities, and live settings
+  const [pendingRows, capabilities, liveSettings] = await Promise.all([
     getPendingProposalsAction(organizerId),
     loadOrganizerCapabilities(organizerId),
-    loadBusinessProfile(organizerId),
-    loadKnowledgeNotes(organizerId),
     loadLiveBusinessSettings(organizerId),
   ]);
 
@@ -60,27 +62,13 @@ export default async function OrganizerAiPage({ params }: OrganizerAiPageProps) 
   }));
 
   return (
-    <div className="space-y-4 p-6">
-      {/* Permanent page surface rule: heading and description directly on page background */}
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">
-          AI Business Assistant
-        </h1>
-        <p className="mt-1 text-sm text-zinc-500">
-          Discuss metrics, inspect orders, review fleet & catalog, manage business knowledge, and review proposed changes.
-        </p>
-      </div>
-
-      {/* Main Tabs Interface: Assistant Chat + Knowledge Base */}
-      <OrganizerAiTabs
-        orgId={organizerId}
-        initialProposals={pendingProposals}
-        capabilities={capabilities}
-        initialProfile={profile}
-        initialNotes={notes}
-        initialLiveSettings={liveSettings}
-        canEdit={canEdit}
-      />
-    </div>
+    <OrganizerAiChat
+      orgId={organizerId}
+      initialProposals={pendingProposals}
+      capabilities={capabilities}
+      locale={locale}
+      firstName={firstName}
+      businessName={liveSettings?.name ?? null}
+    />
   );
 }

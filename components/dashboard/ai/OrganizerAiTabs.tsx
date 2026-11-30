@@ -20,6 +20,7 @@ interface OrganizerAiTabsProps {
   initialNotes: KnowledgeNote[];
   initialLiveSettings?: LiveBusinessSettings | null;
   canEdit: boolean;
+  locale?: string;
 }
 
 export default function OrganizerAiTabs({
@@ -30,6 +31,7 @@ export default function OrganizerAiTabs({
   initialNotes,
   initialLiveSettings = null,
   canEdit,
+  locale = "en",
 }: OrganizerAiTabsProps) {
   const [activeTab, setActiveTab] = useState<string>("chat");
 
@@ -61,6 +63,8 @@ export default function OrganizerAiTabs({
           initialNotes={initialNotes}
           initialLiveSettings={initialLiveSettings}
           canEdit={canEdit}
+          locale={locale}
+          showSettingsLink
         />
       </TabsContent>
     </Tabs>
