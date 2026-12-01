@@ -9,14 +9,6 @@ export interface AIMessage {
   name?: string;
   tool_call_id?: string;
   tool_calls?: AIToolCall[];
-  /**
-   * Commit 15a: server-side-only provenance data carried on a history
-   * entry (e.g. { kind: "note_ask_first" } on the ask-first conversational-
-   * note reply), read back by the engine's own gates. NEVER forwarded to
-   * an AI provider -- organizer-assistant-engine.ts strips this field when
-   * building the message array it sends to provider.toolCall/generateText.
-   */
-  metadata?: Record<string, unknown>;
 }
 
 export interface AIToolCall {

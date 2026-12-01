@@ -245,12 +245,11 @@ export class OpenRouterProvider implements AIProvider {
       },
     }));
 
-    const payload: Record<string, unknown> = {
+    const payload = {
       model,
       messages,
       tools: formattedTools,
       temperature: options?.temperature ?? 0.2,
-      ...(options?.maxTokens ? { max_tokens: options.maxTokens } : {}),
     };
 
     const res = await this.fetchWithTimeout(

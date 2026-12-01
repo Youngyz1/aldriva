@@ -171,7 +171,6 @@
     "orders": "Orders",
     "kitchen": "Kitchen",
     "couriers": "Couriers",
-    "ai assistant": "AI Assistant",
     "tables & qr": "Tables & QR",
     "cookPerformance": {
       "title": "Cook performance",
@@ -238,7 +237,6 @@
     "bookings": "Bookings",
     "reviews": "Reviews",
     "analytics": "Analytics",
-    "ai": "AI Assistant",
     "settings": "Settings",
     "members": "Members",
     "createEvent": "Create event",

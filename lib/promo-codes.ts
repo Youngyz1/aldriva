@@ -10,11 +10,6 @@
  * re-checks every rule server-side from the live row.
  */
 
-import type { EntityRole } from "@/lib/entity-auth";
-
-export const PROMO_READ_ROLES: EntityRole[] = ["owner", "admin", "manager", "editor", "finance"];
-export const PROMO_MANAGE_ROLES: EntityRole[] = ["owner", "admin", "manager"];
-
 export interface PromoCodeRow {
   id: string;
   tenant_id: string;

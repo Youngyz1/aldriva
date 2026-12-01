@@ -27,7 +27,6 @@ export interface ModuleNavConfig {
   group: "primary" | "manage" | "more";
   label: string;
   visibility?: OrgNavVisibility;
-  roles?: readonly string[];
   /** When set, this module renders as a child in another module's
    *  collapsible nav submenu (matched by that module's `id`) instead of
    *  as its own top-level sidebar item. Adding a new child later is one
@@ -48,7 +47,6 @@ export interface ModuleDefinition {
   load: (ctx: ModuleContext) => Promise<ModuleResult<unknown>>;
   emptyWhen: (data: unknown) => boolean;
   routeExists?: boolean;
-  roles?: readonly string[];
 }
 
 const stubLoad = async (): Promise<ModuleResult<null>> => ({ status: "ok", data: null });
@@ -463,27 +461,6 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     },
     i18n: { title: "Organizer.analytics", empty: "Analytics.empty", error: "Analytics.error" },
     href: (ctx) => `/dashboard/org/${ctx.organizerId}/analytics`,
-    load: stubLoad,
-    emptyWhen: () => false,
-    routeExists: true,
-  },
-  {
-    id: "ai",
-    capabilities: [],
-    permission: "view",
-    surfaces: ["nav"],
-    period: "none",
-    nav: {
-      hrefSuffix: "ai",
-      icon: "Sparkles",
-      group: "more",
-      label: "AI Assistant",
-      visibility: { kind: "always" },
-      roles: ["owner", "admin", "manager", "editor", "finance"],
-    },
-    roles: ["owner", "admin", "manager", "editor", "finance"],
-    i18n: { title: "Organizer.ai", empty: "AI.empty", error: "AI.error" },
-    href: (ctx) => `/dashboard/org/${ctx.organizerId}/ai`,
     load: stubLoad,
     emptyWhen: () => false,
     routeExists: true,
