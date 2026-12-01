@@ -173,6 +173,7 @@
     "couriers": "Couriers",
     "ai assistant": "AI Assistant",
     "tables & qr": "Tables & QR",
+    "pos": "POS",
     "cookPerformance": {
       "title": "Cook performance",
       "description": "Kitchen performance by cook",
@@ -2212,6 +2213,10 @@
     "trTo": "To",
     "trAvailable": "Available",
     "filterTransfersOnly": "Transfers only"
+  },
+  "Pos": {
+    "title": "Point of sale",
+    "intro": "The point of sale is being set up for this business."
   },
   "Workforce": {
     "wfTitle": "Workforce",
