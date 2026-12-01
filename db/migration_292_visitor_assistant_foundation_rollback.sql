@@ -1,5 +1,9 @@
 -- migration_292_visitor_assistant_foundation_rollback.sql
 -- Removes ONLY what migration_292_visitor_assistant_foundation.sql added.
+--
+-- WARNING: Dropping public.visitor_guides deletes ALL visitor guides and their
+-- translations permanently. Do NOT run this rollback against an environment
+-- with real guide content without taking a backup first.
 
 BEGIN;
 

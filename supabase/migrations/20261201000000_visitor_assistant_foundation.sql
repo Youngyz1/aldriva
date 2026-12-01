@@ -134,7 +134,7 @@ BEGIN
   WHERE session_hash = p_session_hash;
 
   IF NOT FOUND THEN
-    v_expires_at := v_now + make_interval(secs => p_ttl_seconds);
+    v_expires_at := v_now + make_interval(secs => LEAST(p_ttl_seconds, 1800));
     INSERT INTO public.visitor_assistant_sessions (
       session_hash, message_count, max_messages, expires_at, created_at, updated_at
     ) VALUES (

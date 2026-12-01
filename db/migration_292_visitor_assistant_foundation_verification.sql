@@ -81,9 +81,9 @@ SELECT
   f.func_name || '.security_definer_fixed_search_path' AS check_name,
   'true' AS expected,
   CASE WHEN f.oid IS NULL THEN 'MISSING'
-       ELSE (f.prosecdef AND 'search_path=' = ANY(coalesce(f.proconfig, '{}')))::text
+       ELSE (f.prosecdef AND 'search_path=""' = ANY(coalesce(f.proconfig, '{}')))::text
   END AS actual,
-  (f.oid IS NOT NULL AND f.prosecdef AND 'search_path=' = ANY(coalesce(f.proconfig, '{}'))) AS ok
+  (f.oid IS NOT NULL AND f.prosecdef AND 'search_path=""' = ANY(coalesce(f.proconfig, '{}'))) AS ok
 FROM fn f
 
 UNION ALL
