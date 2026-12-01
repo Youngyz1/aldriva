@@ -393,5 +393,8 @@
   "app/api/dashboard/events/__tests__/event-moderation-gate.test.cjs",
   "lib/visitor-assistant/__tests__/registry.test.cjs",
   "lib/visitor-assistant/__tests__/guide-search.test.cjs",
-  "lib/visitor-assistant/__tests__/limits-and-session.test.cjs"
+  "lib/visitor-assistant/__tests__/limits-and-session.test.cjs",
+  "lib/visitor-assistant/__tests__/session-and-turnstile.test.cjs",
+  "lib/visitor-assistant/__tests__/engine-and-guards.test.cjs",
+  "app/api/visitor-assistant/__tests__/chat-route.test.cjs"
 ]
