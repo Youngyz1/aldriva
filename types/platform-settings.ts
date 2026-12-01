@@ -22,7 +22,8 @@ export type PlatformSettingKey =
   | "platform_primary_color"
   | "allow_guest_checkout"
   | "require_email_verification"
-  | "enable_admin_2fa";
+  | "enable_admin_2fa"
+  | "visitor_assistant_enabled";
 
 export type PlatformSettingGroupId =
   | "payments"
@@ -96,6 +97,7 @@ export const PLATFORM_SETTING_GROUPS: PlatformSettingGroup[] = [
       { key: "allow_guest_checkout", label: "Allow Guest Checkout", inputType: "boolean" },
       { key: "require_email_verification", label: "Require Email Verification", inputType: "boolean" },
       { key: "enable_admin_2fa", label: "Enable Admin 2FA", inputType: "boolean" },
+      { key: "visitor_assistant_enabled", label: "Enable Visitor Assistant", inputType: "boolean" },
     ],
   },
 ];
@@ -124,6 +126,7 @@ export const DEFAULT_PLATFORM_SETTINGS: Record<PlatformSettingKey, string> = {
   allow_guest_checkout: "true",
   require_email_verification: "false",
   enable_admin_2fa: "false",
+  visitor_assistant_enabled: "false",
 };
 
 export function mergePlatformSettings(

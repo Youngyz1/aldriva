@@ -154,14 +154,17 @@ export const VISITOR_CREATABLE_REGISTRY: readonly VisitorCreatableEntry[] = [
   {
     id: "tenant_website",
     inventoryRef: "#10 Tenant Website",
-    mode: "link",
+    mode: "unavailable",
     title: { en: "Organization Website", fr: "Site web d'organisation" },
     summary: {
-      en: "Start a draft website from a template for your organization.",
-      fr: "Créez un brouillon de site web à partir d'un modèle pour votre organisation.",
+      en: "Website creation can require creating an organization first, which is temporarily unavailable in the assistant.",
+      fr: "La création de site web peut nécessiter la création préalable d'une organisation, temporairement indisponible dans l'assistant.",
     },
     prerequisites: ["auth", "organizer"],
-    targetHref: "/dashboard/website/new",
+    unavailableReason: {
+      en: "Website creation can redirect to organization creation, which is pending live database verification.",
+      fr: "La création de site web peut rediriger vers la création d'organisation, en attente de vérification en base de données.",
+    },
   },
   {
     id: "website_page",
