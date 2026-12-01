@@ -78,6 +78,7 @@ function EventsClientInner() {
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [working, setWorking] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [drawerEvent, setDrawerEvent] = useState<DashboardEventDetail | null>(null);
@@ -148,6 +149,7 @@ function EventsClientInner() {
 
     setWorking("bulk");
     setError("");
+    setNotice("");
     const res = await fetch("/api/dashboard/events/bulk", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -156,6 +158,33 @@ function EventsClientInner() {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) setError(data.error ?? "Bulk action failed.");
     else {
+      const updated = Number(data.updated ?? data.count ?? 0);
+      const skipped = Number(data.skipped ?? 0);
+      if (action === "publish") {
+        if (data.status === "pending") {
+          if (updated > 0 && skipped > 0) {
+            setNotice(`${updated} event(s) submitted for review. ${skipped} skipped (only draft public events can be submitted).`);
+          } else if (updated > 0) {
+            setNotice(`${updated} event(s) submitted for review.`);
+          } else {
+            setNotice(`No events submitted for review (${skipped} skipped — only draft public events can be submitted).`);
+          }
+        } else {
+          setNotice(
+            skipped > 0
+              ? `${updated} event(s) published. ${skipped} skipped.`
+              : `${updated} event(s) published.`
+          );
+        }
+      } else if (action === "unpublish") {
+        setNotice(
+          skipped > 0
+            ? `${updated} event(s) moved to draft. ${skipped} skipped.`
+            : `${updated} event(s) moved to draft.`
+        );
+      } else if (action === "delete") {
+        setNotice(`${updated} event(s) deleted.`);
+      }
       setConfirmAction(null);
       await fetchData();
     }
@@ -355,6 +384,12 @@ function EventsClientInner() {
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-5 py-3 text-sm font-semibold text-red-700">
           {error}
+        </div>
+      )}
+
+      {notice && (
+        <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-5 py-3 text-sm font-semibold text-zinc-800">
+          {notice}
         </div>
       )}
 

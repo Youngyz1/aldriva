@@ -25,11 +25,11 @@ export async function POST(req: NextRequest) {
 
   const { data: candidates } = await supabaseAdmin
     .from('events')
-    .select('id, organizer_id, user_id')
+    .select('id, organizer_id, user_id, status, kind')
     .in('id', ids);
 
   const decisions = (candidates ?? []).map((event) => ({
-    id: event.id,
+    event,
     access: decideDashboardEventAccess(event, {
       userId: auth.ctx.userId,
       organizerIds: auth.ctx.organizerIds,
@@ -38,7 +38,8 @@ export async function POST(req: NextRequest) {
       allowPersonalOwner: action === 'delete',
     }),
   }));
-  const ownedIds = decisions.filter((d) => d.access === 'allowed').map((d) => d.id);
+  const ownedEvents = decisions.filter((d) => d.access === 'allowed').map((d) => d.event);
+  const ownedIds = ownedEvents.map((e) => e.id);
 
   if (ownedIds.length === 0) {
     if (decisions.some((d) => d.access === 'forbidden')) {
@@ -58,45 +59,79 @@ export async function POST(req: NextRequest) {
       if (result.blocked) {
         return NextResponse.json({ error: result.message }, { status: 409 });
       }
+      return NextResponse.json({
+        success: true,
+        count: ownedIds.length,
+        updated: ownedIds.length,
+        skipped: 0,
+      });
     } catch (error) {
       console.error("[dashboard/events/bulk]", error);
       return NextResponse.json({ error: 'Unable to delete events.' }, { status: 500 });
     }
   } else if (action === 'publish') {
-    // Non-admins submit for review ('pending'); only active platform admins
-    // can set 'approved'. Non-admins cannot change the status of rejected events.
-    // Invitation-kind drafts publish through the invitation builder, never here.
+    // Non-admins may only move 'draft' public events to 'pending' (review);
+    // approved, pending, rejected, and invitation events stay unchanged.
+    // Only active platform admins can set 'approved'.
     const nextStatus = platformAdmin ? 'approved' : 'pending';
-    let query = supabaseAdmin
-      .from('events')
-      .update({ status: nextStatus })
-      .in('id', ownedIds)
-      .neq('kind', 'invitation');
-    if (!platformAdmin) {
-      query = query.neq('status', 'rejected');
+    const eligibleIds = ownedEvents
+      .filter((e) => e.kind !== 'invitation' && (platformAdmin || e.status === 'draft'))
+      .map((e) => e.id);
+    const skipped = ownedIds.length - eligibleIds.length;
+
+    if (eligibleIds.length > 0) {
+      let query = supabaseAdmin
+        .from('events')
+        .update({ status: nextStatus })
+        .in('id', eligibleIds)
+        .neq('kind', 'invitation');
+      if (!platformAdmin) {
+        query = query.eq('status', 'draft');
+      }
+      const { error } = await query;
+      if (error) {
+        console.error("[dashboard/events/bulk]", error);
+        return NextResponse.json({ error: 'Unable to publish events.' }, { status: 500 });
+      }
     }
-    const { error } = await query;
-    if (error) {
-      console.error("[dashboard/events/bulk]", error);
-      return NextResponse.json({ error: 'Unable to publish events.' }, { status: 500 });
-    }
+
+    return NextResponse.json({
+      success: true,
+      count: eligibleIds.length,
+      updated: eligibleIds.length,
+      skipped,
+      status: nextStatus,
+    });
   } else if (action === 'unpublish') {
-    let query = supabaseAdmin
-      .from('events')
-      .update({ status: 'draft' })
-      .in('id', ownedIds)
-      .neq('kind', 'invitation');
-    if (!platformAdmin) {
-      query = query.neq('status', 'rejected');
+    const eligibleIds = ownedEvents
+      .filter((e) => e.kind !== 'invitation' && (platformAdmin || e.status !== 'rejected'))
+      .map((e) => e.id);
+    const skipped = ownedIds.length - eligibleIds.length;
+
+    if (eligibleIds.length > 0) {
+      let query = supabaseAdmin
+        .from('events')
+        .update({ status: 'draft' })
+        .in('id', eligibleIds)
+        .neq('kind', 'invitation');
+      if (!platformAdmin) {
+        query = query.neq('status', 'rejected');
+      }
+      const { error } = await query;
+      if (error) {
+        console.error("[dashboard/events/bulk]", error);
+        return NextResponse.json({ error: 'Unable to unpublish events.' }, { status: 500 });
+      }
     }
-    const { error } = await query;
-    if (error) {
-      console.error("[dashboard/events/bulk]", error);
-      return NextResponse.json({ error: 'Unable to unpublish events.' }, { status: 500 });
-    }
+
+    return NextResponse.json({
+      success: true,
+      count: eligibleIds.length,
+      updated: eligibleIds.length,
+      skipped,
+      status: 'draft',
+    });
   } else {
     return NextResponse.json({ error: 'Invalid action.' }, { status: 400 });
   }
-
-  return NextResponse.json({ success: true, count: ownedIds.length });
 }

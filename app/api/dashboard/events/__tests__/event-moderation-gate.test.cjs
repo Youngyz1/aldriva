@@ -210,19 +210,49 @@ test("PATCH /api/dashboard/events/[id] blocks non-admin status change on rejecte
   assert.deepEqual(adminCalls[0].patch, { status: "approved" });
 });
 
-test("POST /api/dashboard/events/bulk maps non-admin publish to pending and excludes rejected/invitation", async () => {
+test("POST /api/dashboard/events/bulk non-admin publish only moves draft to pending, skips approved/pending/rejected/invitation, and reports counts", async () => {
   const state = {
     isAdmin: false,
-    events: [{ id: "ev-1", organizer_id: "org-1", user_id: "user-1", status: "draft", kind: "public" }],
+    events: [
+      { id: "ev-draft", organizer_id: "org-1", user_id: "user-1", status: "draft", kind: "public" },
+      { id: "ev-approved", organizer_id: "org-1", user_id: "user-1", status: "approved", kind: "public" },
+      { id: "ev-pending", organizer_id: "org-1", user_id: "user-1", status: "pending", kind: "public" },
+      { id: "ev-rejected", organizer_id: "org-1", user_id: "user-1", status: "rejected", kind: "public" },
+      { id: "ev-inv", organizer_id: "org-1", user_id: "user-1", status: "draft", kind: "invitation" },
+    ],
   };
   const { mod, updateCalls } = loadRoute("app/api/dashboard/events/bulk/route.ts", state);
 
-  const res = await mod.POST(jsonReq({ ids: ["ev-1"], action: "publish" }));
+  const res = await mod.POST(
+    jsonReq({ ids: ["ev-draft", "ev-approved", "ev-pending", "ev-rejected", "ev-inv"], action: "publish" })
+  );
   assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), {
+    success: true,
+    count: 1,
+    updated: 1,
+    skipped: 4,
+    status: "pending",
+  });
   assert.equal(updateCalls.length, 1);
   assert.deepEqual(updateCalls[0].patch, { status: "pending" });
+  const inFilter = updateCalls[0].filters.find((f) => f.op === "in" && f.col === "id");
+  assert.deepEqual(inFilter?.val, ["ev-draft"]);
+  assert.ok(updateCalls[0].filters.some((f) => f.op === "eq" && f.col === "status" && f.val === "draft"));
   assert.ok(updateCalls[0].filters.some((f) => f.op === "neq" && f.col === "kind" && f.val === "invitation"));
-  assert.ok(updateCalls[0].filters.some((f) => f.op === "neq" && f.col === "status" && f.val === "rejected"));
+
+  const resNoDrafts = await mod.POST(
+    jsonReq({ ids: ["ev-approved", "ev-pending", "ev-rejected"], action: "publish" })
+  );
+  assert.equal(resNoDrafts.status, 200);
+  assert.deepEqual(await resNoDrafts.json(), {
+    success: true,
+    count: 0,
+    updated: 0,
+    skipped: 3,
+    status: "pending",
+  });
+  assert.equal(updateCalls.length, 1);
 });
 
 test("EventsClient uses translated status.pending (Pending review / En attente de validation)", () => {
