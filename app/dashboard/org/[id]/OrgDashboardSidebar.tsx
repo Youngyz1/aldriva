@@ -31,7 +31,6 @@ import {
   IconCalendarCheck as CalendarCheck,
   IconCalendarClock as CalendarClock,
   IconCar as Car,
-  IconSparkles as Sparkles,
   IconUserCog as UserCog,
   IconMapPin as MapPin,
   IconShieldLock as ShieldLock,
@@ -51,7 +50,7 @@ type Org = {
 };
 
 const ORG_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
-  LayoutDashboard, Globe, Calendar, Heart, Package, Briefcase, Users, BookOpen, Star, ImageIcon, BarChart2, Settings, Utensils, Store, ShoppingBag, Tag, ChefHat, Qrcode, CalendarCheck, CalendarClock, Car, Sparkles, UserCog, MapPin, ShieldLock,
+  LayoutDashboard, Globe, Calendar, Heart, Package, Briefcase, Users, BookOpen, Star, ImageIcon, BarChart2, Settings, Utensils, Store, ShoppingBag, Tag, ChefHat, Qrcode, CalendarCheck, CalendarClock, Car, UserCog, MapPin, ShieldLock,
 };
 
 const ORG_TYPE_LABELS: Record<string, string> = {

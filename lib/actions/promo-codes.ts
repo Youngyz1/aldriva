@@ -81,7 +81,7 @@ export async function listStorePromoCodes(organizerId: string): Promise<PromoAct
     .order("created_at", { ascending: false });
 
   if (error) {
-    return { success: false, error: "Failed to load promo codes" };
+    return { success: false, error: error.message };
   }
 
   return { success: true, data: (data as PromoCodeRow[]) ?? [] };
@@ -209,7 +209,7 @@ export async function createStorePromoCode(
         error: "A promo code with this name already exists for your store.",
       };
     }
-    return { success: false, error: "Failed to create promo code" };
+    return { success: false, error: error.message };
   }
 
   revalidatePath(`/dashboard/org/${organizerId}/products`);
@@ -331,7 +331,7 @@ export async function updateStorePromoCode(
     .single();
 
   if (error) {
-    return { success: false, error: "Failed to create promo code" };
+    return { success: false, error: error.message };
   }
 
   revalidatePath(`/dashboard/org/${organizerId}/products`);
@@ -361,7 +361,7 @@ export async function toggleStorePromoCodeActive(
     .single();
 
   if (error) {
-    return { success: false, error: "Failed to create promo code" };
+    return { success: false, error: error.message };
   }
 
   revalidatePath(`/dashboard/org/${organizerId}/products`);
@@ -388,7 +388,7 @@ export async function deleteStorePromoCode(
     .eq("tenant_id", organizerId);
 
   if (error) {
-    return { success: false, error: "Failed to create promo code" };
+    return { success: false, error: error.message };
   }
 
   revalidatePath(`/dashboard/org/${organizerId}/products`);

@@ -245,7 +245,7 @@ const nextConfig: NextConfig = {
             key: "Permissions-Policy",
             // Courier location is requested only on the same-origin courier dashboard.
             // Keep other browser capabilities restricted.
-            value: "camera=(self), microphone=(self), geolocation=(self)",
+            value: "camera=(self), microphone=(), geolocation=(self)",
           },
           {
             key: "Content-Security-Policy",

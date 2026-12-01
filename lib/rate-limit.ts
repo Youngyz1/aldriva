@@ -307,8 +307,6 @@ export const RATE_LIMITS = {
    * Slightly lower limit than availability — a quote also fetches billing boundary.
    */
   rentalQuoteIp: { limit: 60, windowSeconds: 60 },
-  /** Phase 13: Organizer AI Assistant chat rate limit (20 messages per minute per user/org). */
-  organizerAiChat: { limit: 20, windowSeconds: 60 },
 } as const;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;
