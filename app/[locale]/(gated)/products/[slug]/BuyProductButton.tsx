@@ -1,5 +1,7 @@
 "use client";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
+import { isPaymentsInTestMode } from "@/lib/demo-mode";
 
 type PaymentMethod = "card" | "crypto";
 
@@ -16,6 +18,8 @@ export default function BuyProductButton({
   stockQuantity: number | null;
   isDigital?: boolean;
 }) {
+  const tDemo = useTranslations("Demo");
+  const paymentsTestMode = isPaymentsInTestMode();
   const [showModal, setShowModal] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("card");
   const [quantity, setQuantity] = useState(1);
@@ -231,7 +235,9 @@ export default function BuyProductButton({
               </button>
 
               <p className="text-center text-[11px] text-slate-400">
-                Payments secured by Stripe &amp; NOWPayments. No hidden fees.
+                {paymentsTestMode
+                  ? tDemo("paymentsTestMode")
+                  : "Payments secured by Stripe & NOWPayments. No hidden fees."}
               </p>
             </div>
           </div>

@@ -24,6 +24,8 @@ import { COUNTED_DONATION_STATUSES } from "@/lib/fundraiser-dashboard";
 import { calculateFundraisingPercentage } from "@/lib/fundraising-progress";
 import DonorList from "@/components/DonorList";
 import RelatedFundraiserCarousel from "@/components/RelatedFundraiserCarousel";
+import { getTranslations } from "next-intl/server";
+import { isDemoMode } from "@/lib/demo-mode";
 import {
   getFundraiserBySlug,
   getOptionalFundraiserFields,
@@ -388,6 +390,8 @@ export default async function FundraiserPage({
   }
   const updates = (updatesResult.data ?? []) as UpdateRow[];
   const donationCount = donationsResult.count ?? recentDonors.length;
+  const demoMode = isDemoMode();
+  const tDemo = await getTranslations("Demo");
   const percentage = calculateFundraisingPercentage(raised, goal);
   // `story` is the real column; there is no `description`/`short_description`.
   const description = fundraiser.story || "";
@@ -505,19 +509,10 @@ export default async function FundraiserPage({
             FundraiserFloatingActions' scroll observer (see
             FundraiserActions.tsx). */}
         <section id="main-donation-card" className="min-w-0 space-y-5">
-          <div className="flex items-center gap-4">
-            <div className="shrink-0">
-              <ProgressRing percentage={percentage} size={72} strokeWidth={7} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-2xl font-black tracking-tight text-zinc-950 leading-tight">
-                {money(raised)} raised
-              </p>
-              <p className="text-lg font-medium text-zinc-500 leading-snug">
-                of {money(goal)} USD
-              </p>
-              <p className="text-xs font-semibold text-zinc-500 mt-1">
-                {donationCount.toLocaleString()} donation{donationCount === 1 ? "" : "s"}
+          {demoMode ? (
+            <div>
+              <p className="text-lg font-black text-zinc-700">
+                {tDemo("sampleCampaign")}
               </p>
               {fundraiser.review_count > 0 && (
                 <div className="mt-1.5 flex items-center gap-1.5 text-xs text-zinc-500">
@@ -531,7 +526,35 @@ export default async function FundraiserPage({
                 </div>
               )}
             </div>
-          </div>
+          ) : (
+            <div className="flex items-center gap-4">
+              <div className="shrink-0">
+                <ProgressRing percentage={percentage} size={72} strokeWidth={7} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-2xl font-black tracking-tight text-zinc-950 leading-tight">
+                  {money(raised)} raised
+                </p>
+                <p className="text-lg font-medium text-zinc-500 leading-snug">
+                  of {money(goal)} USD
+                </p>
+                <p className="text-xs font-semibold text-zinc-500 mt-1">
+                  {donationCount.toLocaleString()} donation{donationCount === 1 ? "" : "s"}
+                </p>
+                {fundraiser.review_count > 0 && (
+                  <div className="mt-1.5 flex items-center gap-1.5 text-xs text-zinc-500">
+                    <StarRating value={fundraiser.average_rating} size={14} />
+                    <span className="font-bold text-zinc-700">
+                      {Number(fundraiser.average_rating).toFixed(1)}
+                    </span>
+                    <span>
+                      ({fundraiser.review_count} {fundraiser.review_count === 1 ? "review" : "reviews"})
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="flex gap-2.5">
             <a

@@ -10,6 +10,8 @@ import { safeImageSrc } from "@/lib/image-url";
 import FundraisingProgressRing from "@/components/ui/FundraisingProgressRing";
 import { calculateFundraisingPercentage } from "@/lib/fundraising-progress";
 import LocalBrandedPlaceholder from "@/components/ui/LocalBrandedPlaceholder";
+import { useTranslations } from "next-intl";
+import { isDemoMode } from "@/lib/demo-mode";
 
 type FundraiserShareProps = {
   title: string;
@@ -32,6 +34,8 @@ export default function FundraiserShare({
   hideButtons = false,
   variant = "default",
 }: FundraiserShareProps) {
+  const tDemo = useTranslations("Demo");
+  const demoMode = isDemoMode();
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const [imgError, setImgError] = useState(false);
 
@@ -110,23 +114,25 @@ export default function FundraiserShare({
                   </Link>
                 )}
                 <div className="shrink-0 rounded-full bg-emerald-950/80 text-lime-200 px-2 py-0.5 text-[10px] font-semibold text-center truncate">
-                  {raisedLabel} raised
+                  {demoMode ? tDemo("sampleCampaign") : `${raisedLabel} raised`}
                 </div>
               </div>
 
               {/* Readable Progress Ring with percentage centered inside */}
-              <div className="shrink-0 rounded-full bg-black/20 p-0.5">
-                <FundraisingProgressRing
-                  percentage={percentage}
-                  size={44}
-                  strokeWidth={4.5}
-                  showDetails={true}
-                  animated={true}
-                  textColor="text-white"
-                  trackColor="#154D40"
-                  progressColor="#F97316"
-                />
-              </div>
+              {!demoMode && (
+                <div className="shrink-0 rounded-full bg-black/20 p-0.5">
+                  <FundraisingProgressRing
+                    percentage={percentage}
+                    size={44}
+                    strokeWidth={4.5}
+                    showDetails={true}
+                    animated={true}
+                    textColor="text-white"
+                    trackColor="#154D40"
+                    progressColor="#F97316"
+                  />
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -159,7 +165,7 @@ export default function FundraiserShare({
         <div className="absolute top-0 left-2 right-2 sm:left-4 sm:right-4 -translate-y-1/2 flex items-center justify-between gap-1 sm:gap-2 z-10 max-w-full">
           <div className="flex items-center gap-1 sm:gap-1.5 shrink min-w-0 overflow-hidden">
             <div className="bg-[#059669] text-white font-black shadow-md rotate-[-2deg] shrink-0 truncate px-2.5 sm:px-3 py-1.5 text-xs">
-              {raisedLabel} raised
+              {demoMode ? tDemo("sampleCampaign") : `${raisedLabel} raised`}
             </div>
             {donateSlug && (
               <Link
@@ -171,18 +177,20 @@ export default function FundraiserShare({
             )}
           </div>
           {/* Circle progress ring on seam with percentage centered inside */}
-          <div className="shrink-0 rounded-full bg-[#062A22] p-0.5 sm:p-1 shadow-lg">
-            <FundraisingProgressRing
-              percentage={percentage}
-              size={64}
-              strokeWidth={6}
-              showDetails={true}
-              animated={true}
-              textColor="text-white"
-              trackColor="#154D40"
-              progressColor="#F97316"
-            />
-          </div>
+          {!demoMode && (
+            <div className="shrink-0 rounded-full bg-[#062A22] p-0.5 sm:p-1 shadow-lg">
+              <FundraisingProgressRing
+                percentage={percentage}
+                size={64}
+                strokeWidth={6}
+                showDetails={true}
+                animated={true}
+                textColor="text-white"
+                trackColor="#154D40"
+                progressColor="#F97316"
+              />
+            </div>
+          )}
         </div>
 
         {/* Title & Organizer Info */}
@@ -193,9 +201,11 @@ export default function FundraiserShare({
           <p className="opacity-80 font-medium truncate text-sm">
             Organised by {organizerName}
           </p>
-          <p className="opacity-70 font-semibold text-xs pt-1">
-            Goal: {goalLabel}
-          </p>
+          {!demoMode && (
+            <p className="opacity-70 font-semibold text-xs pt-1">
+              Goal: {goalLabel}
+            </p>
+          )}
         </div>
       </div>
     </div>

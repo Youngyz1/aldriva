@@ -2,6 +2,8 @@ import Link from "next/link";
 import Image from "next/image";
 
 import TrustBand from "@/components/marketing/TrustBand";
+import { getTranslations } from "next-intl/server";
+import { isPaymentsInTestMode } from "@/lib/demo-mode";
 
 /**
  * Fundraisers trust band. Both inline links are real destinations:
@@ -13,7 +15,9 @@ import TrustBand from "@/components/marketing/TrustBand";
  * public/images/Donation.jpeg (capital D, case-sensitive). Replaces the
  * previous curated fundraiser photo (getCuratedFundraiserImages) per request.
  */
-export default function TrustSection() {
+export default async function TrustSection() {
+  const paymentsTestMode = isPaymentsInTestMode();
+  const tDemo = await getTranslations("Demo");
   const media = (
     <div className="relative aspect-[4/3] w-full overflow-hidden rounded-3xl shadow-xl ring-1 ring-white/10">
       <Image
@@ -32,9 +36,11 @@ export default function TrustSection() {
       headlineLines={["Every contribution is protected,", "start to finish."]}
       media={media}
     >
-      There&apos;s no platform fee to start a campaign, and every donation runs
-      through Stripe-secured, encrypted checkout — so supporters can give in
-      seconds and you can stay focused on your cause. See what organizers say in
+      There&apos;s no platform fee to start a campaign, and{" "}
+      {paymentsTestMode
+        ? `${tDemo("paymentsTestMode").toLowerCase()} — `
+        : "every donation runs through Stripe-secured, encrypted checkout — "}
+      so supporters can give in seconds and you can stay focused on your cause. See what organizers say in
       our <Link href="/reviews">real reviews</Link>, or find{" "}
       <Link href="#faq">answers to common questions</Link> before you begin.
     </TrustBand>

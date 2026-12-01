@@ -1,6 +1,7 @@
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { HOMEPAGE_SETTING_KEYS, getHomepageSettings } from "@/lib/homepage-hero";
 import { cacheLife } from "next/cache";
+import { isDemoMode } from "@/lib/demo-mode";
 
 // CMS hero copy + the three site-wide stats shown in the hero band
 // (verified organizer count, events hosted, community raised) — same for
@@ -51,6 +52,7 @@ function money(value: number) {
 }
 
 export default async function OrganizersHero() {
+  const demoMode = isDemoMode();
   const { cms, totalVerifiedOrganizers, totalEventsHosted, totalCommunityRaised } =
     await getOrganizersPageCmsAndStats();
 
@@ -80,13 +82,15 @@ export default async function OrganizersHero() {
         </p>
 
         {/* Dynamic statistics — cached alongside the CMS copy above. */}
-        <div className="mx-auto mt-8 flex max-w-md flex-wrap justify-center gap-x-6 gap-y-2 border-t border-white/10 pt-6 text-xs font-bold text-zinc-400 sm:text-sm">
-          <span>{totalVerifiedOrganizers.toLocaleString()} Organizations</span>
-          <span>•</span>
-          <span>{totalEventsHosted.toLocaleString()} Events Hosted</span>
-          <span>•</span>
-          <span>{money(totalCommunityRaised)} Community Raised</span>
-        </div>
+        {!demoMode && (
+          <div className="mx-auto mt-8 flex max-w-md flex-wrap justify-center gap-x-6 gap-y-2 border-t border-white/10 pt-6 text-xs font-bold text-zinc-400 sm:text-sm">
+            <span>{totalVerifiedOrganizers.toLocaleString()} Organizations</span>
+            <span>•</span>
+            <span>{totalEventsHosted.toLocaleString()} Events Hosted</span>
+            <span>•</span>
+            <span>{money(totalCommunityRaised)} Community Raised</span>
+          </div>
+        )}
       </div>
     </section>
   );

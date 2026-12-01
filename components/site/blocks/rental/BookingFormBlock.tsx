@@ -20,6 +20,8 @@ import {
   submitPublicRentalBooking,
   type RentalQuote,
 } from "@/lib/actions/rental-public";
+import { useTranslations } from "next-intl";
+import { isPaymentsInTestMode } from "@/lib/demo-mode";
 
 interface BookingFormBlockProps {
   rentalConfig?: StorefrontRentalConfig;
@@ -35,6 +37,7 @@ export function BookingFormBlock({
   subheading = "Enter driver information and review the rental quote to reserve your vehicle.",
 }: BookingFormBlockProps) {
   const searchParams = useSearchParams();
+  const tDemo = useTranslations("Demo");
 
   // Honeypot ID
   const hpId = useId();
@@ -575,7 +578,9 @@ export function BookingFormBlock({
               {isSubmitting ? (
                 "Processing Reservation..."
               ) : settings?.confirmationMode === "instant" ? (
-                "Continue to Secure Checkout"
+                isPaymentsInTestMode()
+                  ? tDemo("paymentsTestMode")
+                  : "Continue to Secure Checkout"
               ) : (
                 "Submit Booking Request"
               )}

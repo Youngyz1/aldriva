@@ -6,6 +6,8 @@ import { normalizeImageUrl } from "@/lib/image-url";
 import { money } from "@/lib/format";
 import LandingHero from "@/components/fundraisers/LandingHero";
 import { cacheLife } from "next/cache";
+import { getTranslations } from "next-intl/server";
+import { isDemoMode } from "@/lib/demo-mode";
 
 // Hero copy — admin-managed CMS strings for the landing hero.
 async function getCachedFundraisersCms() {
@@ -57,9 +59,11 @@ async function getCachedHeroImages() {
  * of the static shell rather than a per-request Suspense hole.
  */
 export default async function FundraisersHero() {
-  const [cms, totalRaisedAmount] = await Promise.all([
+  const demoMode = isDemoMode();
+  const [cms, totalRaisedAmount, tDemo] = await Promise.all([
     getCachedFundraisersCms(),
-    getCachedTotalRaised(),
+    demoMode ? Promise.resolve(0) : getCachedTotalRaised(),
+    getTranslations("Demo"),
   ]);
 
   // Hero imagery: admin-managed via /admin/homepage → Fundraisers Landing →
@@ -81,8 +85,12 @@ export default async function FundraisersHero() {
       primaryCta={{ label: "Start a Fundraiser", href: "/create-fundraiser" }}
       images={heroImages}
       benefitBadge="No platform fee to start"
-      impactStatValue={money(totalRaisedAmount)}
-      impactStatCaption="raised so far by people rallying behind the causes they care about."
+      impactStatValue={demoMode ? undefined : money(totalRaisedAmount)}
+      impactStatCaption={
+        demoMode
+          ? tDemo("fundraisersHeroHeadline")
+          : "raised so far by people rallying behind the causes they care about."
+      }
       impactDescription="Get started in just a few minutes - with helpful new tools, it’s easier than ever to pick the perfect title, write a compelling story, and share it with the world."
     />
   );
