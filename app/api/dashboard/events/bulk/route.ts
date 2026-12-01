@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isAdmin } from '@/lib/auth';
 import { getDashboardApiContext } from '@/lib/dashboard-api';
 import { supabaseAdmin } from '@/lib/dashboard-context';
 import { deleteEventsWithoutPaymentRecords } from '@/lib/dashboard-delete';
@@ -49,6 +50,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'No matching events.' }, { status: 404 });
   }
 
+  const platformAdmin = await isAdmin().catch(() => false);
+
   if (action === 'delete') {
     try {
       const result = await deleteEventsWithoutPaymentRecords(ownedIds);
@@ -60,22 +63,33 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unable to delete events.' }, { status: 500 });
     }
   } else if (action === 'publish') {
+    // Non-admins submit for review ('pending'); only active platform admins
+    // can set 'approved'. Non-admins cannot change the status of rejected events.
     // Invitation-kind drafts publish through the invitation builder, never here.
-    const { error } = await supabaseAdmin
+    const nextStatus = platformAdmin ? 'approved' : 'pending';
+    let query = supabaseAdmin
       .from('events')
-      .update({ status: 'approved' })
+      .update({ status: nextStatus })
       .in('id', ownedIds)
       .neq('kind', 'invitation');
+    if (!platformAdmin) {
+      query = query.neq('status', 'rejected');
+    }
+    const { error } = await query;
     if (error) {
       console.error("[dashboard/events/bulk]", error);
       return NextResponse.json({ error: 'Unable to publish events.' }, { status: 500 });
     }
   } else if (action === 'unpublish') {
-    const { error } = await supabaseAdmin
+    let query = supabaseAdmin
       .from('events')
-      .update({ status: 'pending' })
+      .update({ status: 'draft' })
       .in('id', ownedIds)
       .neq('kind', 'invitation');
+    if (!platformAdmin) {
+      query = query.neq('status', 'rejected');
+    }
+    const { error } = await query;
     if (error) {
       console.error("[dashboard/events/bulk]", error);
       return NextResponse.json({ error: 'Unable to unpublish events.' }, { status: 500 });

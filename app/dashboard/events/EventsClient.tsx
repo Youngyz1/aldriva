@@ -50,16 +50,20 @@ const kindBadge: Record<string, string> = {
   invitation: "bg-violet-100 text-violet-700",
 };
 
-function statusLabel(status: string) {
-  if (status === "approved") return "Published";
-  if (status === "pending" || status === "draft") return "Draft";
-  return status;
-}
-
 function EventsClientInner() {
   const t = useTranslations('Events');
   const tCommon = useTranslations('Common');
   const { page, perPage, search, updateParams, getParam, buildQueryString } = useDashboardParams();
+
+  const statusLabel = useCallback(
+    (value: string) => {
+      if (value === "approved") return t("status.published");
+      if (value === "pending") return t("status.pending");
+      if (value === "draft") return t("status.draft");
+      return value;
+    },
+    [t]
+  );
   const { exporting, exportCsv } = useDashboardExport();
 
   const status = getParam("status");

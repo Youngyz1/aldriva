@@ -388,5 +388,6 @@
   "lib/pos/__tests__/money.test.ts",
   "lib/__tests__/event-access.test.cjs",
   "app/api/seats/__tests__/seats-access.test.cjs",
-  "lib/__tests__/org-profile-event-filter.test.cjs"
+  "lib/__tests__/org-profile-event-filter.test.cjs",
+  "app/api/dashboard/events/__tests__/event-moderation-gate.test.cjs"
 ]
