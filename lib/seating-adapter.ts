@@ -177,10 +177,11 @@ export function adaptSeatStatus(
     status: string;
     reserved_until?: string | null;
     assigned_invitation_id?: string | null;
+    is_held_for_guest?: boolean;
   },
   opts?: AdaptOptions
 ): PickerSeatStatus {
-  const held = seat.assigned_invitation_id != null;
+  const held = seat.is_held_for_guest === true || seat.assigned_invitation_id != null;
   if (seat.status === "available" && !held) return "available";
   if (seat.status === "reserved" && !held && holdExpired(seat.reserved_until, opts?.now ?? Date.now())) {
     return "available";
@@ -198,8 +199,9 @@ export function adaptStatusLabel(seat: {
   status: string;
   reserved_until?: string | null;
   assigned_invitation_id?: string | null;
+  is_held_for_guest?: boolean;
 }): string | undefined {
-  if (seat.assigned_invitation_id != null) return "Held for a guest";
+  if (seat.is_held_for_guest === true || seat.assigned_invitation_id != null) return "Held for a guest";
   if (seat.status === "unavailable") return "Unavailable";
   if (seat.status === "reserved") return "On hold";
   return undefined;

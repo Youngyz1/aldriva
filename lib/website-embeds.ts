@@ -173,10 +173,15 @@ export async function resolveEventsEmbed(
     )
     .eq("organizer_id", tenantId);
 
-  // Status gate: public visitors only see published events (invitation-kind
-  // events are never publicly listed, even to other tenants' visitors)
+  // Status gate: public visitors only see approved, public-visibility,
+  // public-kind, non-deleted events (invitation-kind events are never publicly
+  // listed, even to other tenants' visitors).
   if (!isTeamMember) {
-    query = query.eq("status", "published").eq("kind", "public");
+    query = query
+      .eq("status", "approved")
+      .eq("visibility", "public")
+      .eq("kind", "public")
+      .is("deleted_at", null);
   }
 
   // Selected event IDs filter if specified
@@ -204,7 +209,7 @@ export async function resolveEventsEmbed(
       item.ticket_price_min != null ? Number(item.ticket_price_min) : null,
     currency: item.currency ?? "USD",
     status: item.status,
-    isDraft: item.status !== "published",
+    isDraft: item.status !== "approved",
   }));
 }
 

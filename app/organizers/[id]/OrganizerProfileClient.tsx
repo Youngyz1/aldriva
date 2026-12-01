@@ -154,6 +154,10 @@ export default function OrganizerProfileClient({
         .from("events")
         .select("id, title, slug, event_date, venue, city, banner, category, user_id")
         .eq("organizer_id", organizerId)
+        .eq("status", "approved")
+        .eq("visibility", "public")
+        .eq("kind", "public")
+        .is("deleted_at", null)
         .order("event_date", { ascending: true });
 
       setEvents(evts ?? []);

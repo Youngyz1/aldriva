@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isAdmin } from '@/lib/auth';
 import { getDashboardApiContext } from '@/lib/dashboard-api';
 import { getDashboardEventDetail } from '@/lib/dashboard-data';
 import { supabaseAdmin } from '@/lib/dashboard-context';
@@ -26,11 +27,11 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const body = (await req.json()) as { status?: string; visibility?: string };
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
 
   const { data: existing } = await supabaseAdmin
     .from('events')
-    .select('id, organizer_id')
+    .select('id, organizer_id, status, kind')
     .eq('id', id)
     .in('organizer_id', auth.ctx.organizerIds)
     .maybeSingle();
@@ -44,9 +45,46 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: 'You do not have permission to edit this event.' }, { status: 403 });
   }
 
+  const platformAdmin = await isAdmin().catch(() => false);
   const updates: Record<string, string> = {};
-  if (body.status) updates.status = body.status;
-  if (body.visibility) updates.visibility = body.visibility;
+
+  if (body.status !== undefined) {
+    if (typeof body.status !== 'string') {
+      return NextResponse.json({ error: 'Invalid status value.' }, { status: 400 });
+    }
+    const requestedStatus = body.status;
+
+    if (existing.kind === 'invitation') {
+      if (requestedStatus !== 'draft') {
+        return NextResponse.json({ error: 'Invitation events cannot change to this status here.' }, { status: 403 });
+      }
+    } else if (!platformAdmin) {
+      if (existing.status === 'rejected') {
+        return NextResponse.json({ error: 'Rejected events cannot change status.' }, { status: 403 });
+      }
+      if (requestedStatus !== 'draft' && requestedStatus !== 'pending') {
+        return NextResponse.json({ error: 'Only platform admins can approve or reject events.' }, { status: 403 });
+      }
+    } else if (!['draft', 'pending', 'approved', 'rejected'].includes(requestedStatus)) {
+      return NextResponse.json({ error: 'Invalid status value.' }, { status: 400 });
+    }
+
+    updates.status = requestedStatus;
+  }
+
+  if (body.visibility !== undefined) {
+    if (body.visibility !== 'public' && body.visibility !== 'private') {
+      return NextResponse.json({ error: 'Invalid visibility value.' }, { status: 400 });
+    }
+    if (existing.kind === 'invitation' && body.visibility !== 'private') {
+      return NextResponse.json({ error: 'Invitation events must remain private.' }, { status: 403 });
+    }
+    updates.visibility = body.visibility;
+  }
+
+  if (Object.keys(updates).length === 0) {
+    return NextResponse.json({ error: 'No valid fields to update.' }, { status: 400 });
+  }
 
   const { error } = await supabaseAdmin.from('events').update(updates).eq('id', id);
   if (error) {

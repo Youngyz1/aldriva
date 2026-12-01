@@ -184,6 +184,10 @@ export default function OrganizationProfileClient({
           .from("events")
           .select("id, title, slug, event_date, venue, city, banner, category")
           .eq("organizer_id", org.id)
+          .eq("status", "approved")
+          .eq("visibility", "public")
+          .eq("kind", "public")
+          .is("deleted_at", null)
           .order("event_date", { ascending: true }),
         supabase
           .from("fundraisers")
