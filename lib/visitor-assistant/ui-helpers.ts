@@ -1,0 +1,156 @@
+import { isApprovedInternalPath } from "./guards";
+import type { VisitorLocale } from "./types";
+
+export const VISITOR_CHAT_MAX_MESSAGE_LENGTH = 500;
+export const VISITOR_CHAT_MAX_HISTORY_TURNS = 10;
+export const VISITOR_CHAT_MAX_HISTORY_ITEM_LENGTH = 800;
+
+export interface VisitorUiMessage {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+}
+
+export type TextSegment =
+  | { type: "text"; value: string }
+  | { type: "link"; label: string; href: string };
+
+const EXCLUDED_ROUTE_PATTERNS: readonly RegExp[] = [
+  /^\/admin(?:\/|$)/,
+  /^\/dashboard(?:\/|$)/,
+  /^\/checkout(?:\/|$)/,
+  /^\/payment(?:s)?(?:\/|$)/,
+  /^\/my-tickets(?:\/|$)/,
+  /^\/find-tickets(?:\/|$)/,
+  /^\/ticket-confirmation(?:\/|$)/,
+  /^\/donation-confirmation(?:\/|$)/,
+  /^\/events\/my-tickets(?:\/|$)/,
+  /^\/events\/[^/]+\/staff-scanner(?:\/|$)/,
+  /^\/events\/team\/(?:accept|redeem)(?:\/|$)/,
+  /^\/products\/order-confirmation(?:\/|$)/,
+  /^\/site\/[^/]+\/order-confirmation(?:\/|$)/,
+  /^\/rentals\/(?:lookup|print)(?:\/|$)/,
+  /^\/kitchen(?:\/|$)/,
+  /^\/courier(?:\/|$)/,
+  /^\/staff(?:\/|$)/,
+  /^\/website-preview(?:\/|$)/,
+  /^\/invitation\/(?!templates(?:\/|$))/,
+];
+
+/**
+ * Allows the floating Visitor Assistant button only on public pages.
+ * Excludes /admin, /dashboard, checkout, payment, ticket, and worker/preview routes.
+ */
+export function isVisitorAssistantEligiblePath(pathname: string | null | undefined): boolean {
+  if (!pathname || typeof pathname !== "string") return false;
+  const withoutLocale = pathname.replace(/^\/(?:en|fr)(?=\/|$)/, "") || "/";
+  return !EXCLUDED_ROUTE_PATTERNS.some((re) => re.test(withoutLocale));
+}
+
+/**
+ * Splits plain text into safe text and approved internal link segments.
+ * Any unapproved path or external URL stays plain text (never rendered as <a>).
+ */
+export function parseVisitorMessageSegments(text: string): TextSegment[] {
+  if (!text) return [];
+  const tokenRe = /\[([^\]]+)\]\((\/[^\s)]+)\)|(?<![a-zA-Z0-9])(\/[a-z0-9/_-]+(?:\?[a-zA-Z0-9_=&%-]+)?)/g;
+  const segments: TextSegment[] = [];
+  let lastIndex = 0;
+
+  for (const match of text.matchAll(tokenRe)) {
+    const idx = match.index ?? 0;
+    if (idx > lastIndex) {
+      segments.push({ type: "text", value: text.slice(lastIndex, idx) });
+    }
+    const label = match[1] ?? match[3];
+    const href = match[2] ?? match[3];
+    if (href && isApprovedInternalPath(href)) {
+      segments.push({ type: "link", label, href });
+    } else {
+      segments.push({ type: "text", value: match[0] });
+    }
+    lastIndex = idx + match[0].length;
+  }
+
+  if (lastIndex < text.length) {
+    segments.push({ type: "text", value: text.slice(lastIndex) });
+  }
+  return segments;
+}
+
+export function buildVisitorChatPayload(params: {
+  message: string;
+  locale: VisitorLocale;
+  history: readonly VisitorUiMessage[];
+  hasActiveSession: boolean;
+  turnstileToken: string | null;
+}) {
+  const userTurns = params.history
+    .filter((m) => m.role === "user")
+    .slice(-VISITOR_CHAT_MAX_HISTORY_TURNS)
+    .map((m) => ({
+      role: "user" as const,
+      content: m.text.trim().slice(0, VISITOR_CHAT_MAX_HISTORY_ITEM_LENGTH),
+    }))
+    .filter((m) => m.content.length > 0);
+
+  const payload: {
+    message: string;
+    locale: VisitorLocale;
+    history?: Array<{ role: "user"; content: string }>;
+    turnstileToken?: string;
+  } = {
+    message: params.message.trim().slice(0, VISITOR_CHAT_MAX_MESSAGE_LENGTH),
+    locale: params.locale,
+  };
+
+  if (userTurns.length > 0) {
+    payload.history = userTurns;
+  }
+  if (!params.hasActiveSession && params.turnstileToken) {
+    payload.turnstileToken = params.turnstileToken;
+  }
+  return payload;
+}
+
+export function mapVisitorAssistantError(
+  kind: number | "network" | "timeout",
+  locale: VisitorLocale
+): string {
+  const fr = locale === "fr";
+  switch (kind) {
+    case 400:
+      return fr
+        ? "Votre message est vide ou trop long (500 caractères maximum)."
+        : "Your message is empty or too long (500 characters max).";
+    case 403:
+      return fr
+        ? "La vérification de sécurité a expiré. Veuillez la compléter de nouveau et réessayer."
+        : "Security verification expired or failed. Please complete verification again and retry.";
+    case 413:
+      return fr
+        ? "La requête est trop volumineuse. Raccourcissez votre message et réessayez."
+        : "The request is too large. Please shorten your message and try again.";
+    case 415:
+      return fr
+        ? "Format de requête non pris en charge."
+        : "Unsupported request format.";
+    case 429:
+      return fr
+        ? "Trop de messages envoyés pour le moment. Veuillez patienter avant de réessayer."
+        : "Too many messages right now. Please wait a moment before trying again.";
+    case 503:
+      return fr
+        ? "L'assistant public est temporairement indisponible. Veuillez réessayer plus tard."
+        : "The public assistant is temporarily unavailable. Please try again later.";
+    case "timeout":
+      return fr
+        ? "La réponse a pris trop de temps. Veuillez réessayer."
+        : "The request timed out. Please try again.";
+    case "network":
+    default:
+      return fr
+        ? "Erreur réseau. Vérifiez votre connexion et réessayez."
+        : "Network error. Please check your connection and try again.";
+  }
+}

@@ -32,6 +32,7 @@ const APPROVED_INTERNAL_PATHS: readonly string[] = [
   "/",
   "/about",
   "/platform",
+  "/privacy",
   "/signup",
   "/login",
   "/invitations/templates",
