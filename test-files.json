@@ -396,5 +396,6 @@
   "lib/visitor-assistant/__tests__/limits-and-session.test.cjs",
   "lib/visitor-assistant/__tests__/session-and-turnstile.test.cjs",
   "lib/visitor-assistant/__tests__/engine-and-guards.test.cjs",
-  "app/api/visitor-assistant/__tests__/chat-route.test.cjs"
+  "app/api/visitor-assistant/__tests__/chat-route.test.cjs",
+  "app/api/admin/visitor-guides/__tests__/visitor-guides-admin.test.cjs"
 ]

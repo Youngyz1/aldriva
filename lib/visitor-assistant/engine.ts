@@ -211,9 +211,13 @@ export async function runVisitorAssistantTurn(
 
   const sanitizedHistory: AIMessage[] = [];
   for (const turn of history.slice(-10)) {
+    // Never forward client-supplied "assistant" turns as model-authored turns;
+    // only accept "user" turns and screen them as untrusted input.
+    if (turn.role !== "user") continue;
     if (!screenVisitorInput(turn.content).safe) continue;
+    if (isFeeOrPriceQuestion(turn.content)) continue;
     sanitizedHistory.push({
-      role: turn.role,
+      role: "user",
       content: turn.content,
     });
   }

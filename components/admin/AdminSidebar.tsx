@@ -126,6 +126,7 @@ export const adminNavGroups: NavGroup[] = [
     items: [
       { label: "Growth Studio", href: "/admin/ai", icon: Sparkles },
       { label: "Guard Rejections", href: "/admin/ai/rejections", icon: ShieldAlert },
+      { label: "Visitor Guides", href: "/admin/visitor-guides", icon: BookOpen },
     ],
   },
   {
