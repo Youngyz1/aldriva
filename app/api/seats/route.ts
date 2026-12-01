@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
+import { checkEventReadAccess } from "@/lib/event-access";
 import {
   resolveEffectiveSeatPrice,
   normalizeSeatAvailability,
@@ -10,12 +11,84 @@ import { reserveSeatsAtomic } from "@/lib/seating-server";
 
 const supabaseAdmin = createSupabaseAdmin();
 
+const NOT_FOUND_HEADERS = {
+  "Cache-Control": "no-store",
+} as const;
+
+function sanitizeSections(raw: unknown): SectionDefinition[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((s): s is Record<string, unknown> => s != null && typeof s === "object")
+    .map((s) => ({
+      name: typeof s.name === "string" ? s.name : "",
+      ...(typeof s.color === "string" ? { color: s.color } : {}),
+      ...(s.ticket_type_id === null || typeof s.ticket_type_id === "string"
+        ? { ticket_type_id: s.ticket_type_id }
+        : {}),
+      ...(s.default_price === null || typeof s.default_price === "number"
+        ? { default_price: s.default_price }
+        : {}),
+      ...(typeof s.rows === "number" ? { rows: s.rows } : {}),
+      ...(typeof s.seatsPerRow === "number" ? { seatsPerRow: s.seatsPerRow } : {}),
+      ...(typeof s.x === "number" ? { x: s.x } : {}),
+      ...(typeof s.y === "number" ? { y: s.y } : {}),
+    }));
+}
+
+function sanitizeVenueObjects(raw: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((o): o is Record<string, unknown> => o != null && typeof o === "object")
+    .map((o) => ({
+      id: typeof o.id === "string" ? o.id : "",
+      type: typeof o.type === "string" ? o.type : "",
+      name: typeof o.name === "string" ? o.name : "",
+      x: typeof o.x === "number" ? o.x : 0,
+      y: typeof o.y === "number" ? o.y : 0,
+      width: typeof o.width === "number" ? o.width : 0,
+      height: typeof o.height === "number" ? o.height : 0,
+      ...(typeof o.rotation === "number" ? { rotation: o.rotation } : {}),
+      ...(typeof o.label === "string" ? { label: o.label } : {}),
+      ...(typeof o.color === "string" ? { color: o.color } : {}),
+      ...(o.capacity === null || typeof o.capacity === "number" ? { capacity: o.capacity } : {}),
+      ...(o.table_number === null || typeof o.table_number === "string"
+        ? { table_number: o.table_number }
+        : {}),
+      ...(o.table_name === null || typeof o.table_name === "string"
+        ? { table_name: o.table_name }
+        : {}),
+      ...(o.table_capacity === null || typeof o.table_capacity === "number"
+        ? { table_capacity: o.table_capacity }
+        : {}),
+      ...(o.table_shape === "round" || o.table_shape === "rect"
+        ? { table_shape: o.table_shape }
+        : {}),
+      ...(o.ticket_type_id === null || typeof o.ticket_type_id === "string"
+        ? { ticket_type_id: o.ticket_type_id }
+        : {}),
+      ...(o.price === null || typeof o.price === "number" ? { price: o.price } : {}),
+    }));
+}
+
 // GET /api/seats?event_id=XXX — get published layout, venue objects, and spatial seat availability
 export async function GET(req: NextRequest) {
   const eventId = req.nextUrl.searchParams.get("event_id");
 
   if (!eventId) {
-    return NextResponse.json({ error: "event_id required" }, { status: 400 });
+    return NextResponse.json({ error: "event_id required" }, { status: 400, headers: NOT_FOUND_HEADERS });
+  }
+
+  // 0. Verify event exists and caller is authorized to read its seat map.
+  // Denied and nonexistent events return the exact same 404 response.
+  const { data: event } = await supabaseAdmin
+    .from("events")
+    .select("id, status, visibility, kind, deleted_at, user_id")
+    .eq("id", eventId)
+    .maybeSingle();
+
+  const access = await checkEventReadAccess(event);
+  if (!access.allowed) {
+    return NextResponse.json({ error: "Not found" }, { status: 404, headers: NOT_FOUND_HEADERS });
   }
 
   // 1. Fetch layout
@@ -49,8 +122,25 @@ export async function GET(req: NextRequest) {
     .order("row_label")
     .order("seat_number");
 
-  const sectionsList = (layout.sections as unknown as SectionDefinition[]) || [];
-  const ticketTypesList = (ticketTypes as unknown as TicketTypeSummary[]) || [];
+  const sectionsList = sanitizeSections(layout.sections);
+  const safeLayout = {
+    id: layout.id,
+    name: layout.name,
+    sections: sectionsList,
+    venue_objects: sanitizeVenueObjects(layout.venue_objects),
+    canvas_width: layout.canvas_width,
+    canvas_height: layout.canvas_height,
+    is_published: layout.is_published,
+    version: layout.version,
+  };
+
+  const ticketTypesList: TicketTypeSummary[] = (ticketTypes || []).map((t) => ({
+    id: t.id,
+    event_id: t.event_id,
+    name: t.name,
+    price: t.price,
+    quantity: t.quantity,
+  }));
 
   // Compute effective price for each seat, and normalize expired holds to
   // "available" (raw status preserved in status_raw; reserved_until kept).
@@ -65,17 +155,46 @@ export async function GET(req: NextRequest) {
       ticketTypesList[0]?.price ?? 0
     );
 
+    const normalized = normalizeSeatAvailability(s, now);
+
     return {
-      ...normalizeSeatAvailability(s, now),
+      id: normalized.id,
+      section: normalized.section,
+      row_label: normalized.row_label,
+      seat_number: normalized.seat_number,
+      table_number: normalized.table_number,
+      table_name: normalized.table_name,
+      table_capacity: normalized.table_capacity,
+      is_vip: normalized.is_vip,
+      is_accessible: normalized.is_accessible,
+      status: normalized.status,
+      status_raw: normalized.status_raw,
+      reserved_until: normalized.reserved_until,
+      price_override: normalized.price_override,
+      ticket_type_id: normalized.ticket_type_id,
+      x: normalized.x,
+      y: normalized.y,
+      width: normalized.width,
+      height: normalized.height,
+      rotation: normalized.rotation,
+      object_type: normalized.object_type,
+      is_held_for_guest: s.assigned_invitation_id != null,
       effective_price: effectivePrice,
     };
   });
 
-  return NextResponse.json({
-    layout,
-    seats: enrichedSeats,
-    ticket_types: ticketTypesList,
-  });
+  return NextResponse.json(
+    {
+      layout: safeLayout,
+      seats: enrichedSeats,
+      ticket_types: ticketTypesList,
+    },
+    {
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    }
+  );
 }
 
 // POST /api/seats — atomic temporary seat reservation for ticket checkout
