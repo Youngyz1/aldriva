@@ -17,6 +17,7 @@ import {
 } from "@/lib/organizer-dashboard-classifier";
 import { resolveActiveBusiness, getActiveBusinessCookieName } from "@/lib/active-business";
 import { BusinessSwitcher } from "@/components/dashboard/BusinessSwitcher";
+import { getPosAccess } from "@/lib/staff/pos-access-server";
 import { getFullOrgNavItems } from "./org-nav-items";
 import OrgDashboardSidebar from "./OrgDashboardSidebar";
 import OrgMobileHeader from "./OrgMobileHeader";
@@ -143,6 +144,16 @@ export default async function OrgDashboardLayout({
       )
     )
   );
+  let canViewPos = false;
+  if (activeBusiness) {
+    try {
+      const posAccess = await getPosAccess(activeBusiness.id);
+      canViewPos = posAccess.canView;
+    } catch {
+      canViewPos = false;
+    }
+  }
+
   const navOpts = {
     organizerTypes,
     hasProducts,
@@ -154,6 +165,7 @@ export default async function OrgDashboardLayout({
     capabilities,
     offerings,
     pendingRentalsCount: pendingRentalsCount ?? 0,
+    canViewPos,
   };
 
   // Derive approval state from linked business statuses (gate for publish/orders).
@@ -211,7 +223,7 @@ export default async function OrgDashboardLayout({
 
   return (
     <div className="flex min-h-screen bg-zinc-100 has-[[data-ai-fullscreen]]:min-h-0 has-[[data-ai-fullscreen]]:flex-1 has-[[data-ai-fullscreen]]:overflow-hidden has-[[data-ai-fullscreen]]:bg-background">
-      <OrgDashboardSidebar org={org} organizerTypes={organizerTypes} hasProducts={hasProducts} hasMenuRows={hasMenuRows} hasServiceRows={hasServiceRows} hasActiveServiceRows={hasActiveServiceRows} hasReservationRows={hasReservationRows} hasFleetRows={hasFleetRows} capabilities={capabilities} offerings={offerings} pendingRentalsCount={pendingRentalsCount ?? 0} />
+      <OrgDashboardSidebar org={org} organizerTypes={organizerTypes} hasProducts={hasProducts} hasMenuRows={hasMenuRows} hasServiceRows={hasServiceRows} hasActiveServiceRows={hasActiveServiceRows} hasReservationRows={hasReservationRows} hasFleetRows={hasFleetRows} capabilities={capabilities} offerings={offerings} pendingRentalsCount={pendingRentalsCount ?? 0} canViewPos={canViewPos} />
 
       {/* Main content area */}
       <main className="min-w-0 flex-1 has-[[data-ai-fullscreen]]:flex has-[[data-ai-fullscreen]]:min-h-0 has-[[data-ai-fullscreen]]:flex-col has-[[data-ai-fullscreen]]:overflow-hidden">

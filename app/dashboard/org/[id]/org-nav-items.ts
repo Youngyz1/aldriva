@@ -20,6 +20,7 @@ import {
 export interface OrgNavOpts extends OrgNavSignalCounts {
   capabilities: Capability[];
   pendingRentalsCount?: number;
+  canViewPos?: boolean;
 }
 
 export function getOrgNavItems(base: string, opts: OrgNavOpts): NavItem[] {
@@ -59,17 +60,19 @@ export function getOrgNavItems(base: string, opts: OrgNavOpts): NavItem[] {
 }
 
 /**
- * getOrgNavItems() plus the one extra item OrgDashboardSidebar.tsx adds by
- * hand ("Tables & QR", same hasMenuRows/MENU gate as Kitchen above) — the
- * full item list the desktop sidebar actually renders. Exported so every
- * nav surface (desktop sidebar, mobile DashboardMoreSheet) calls this one
- * function instead of each re-deriving its own capability checks, which is
- * how the two surfaces drifted out of sync before.
+ * getOrgNavItems() plus the hand-added items the desktop sidebar renders
+ * (e.g. "Tables & QR", same hasMenuRows/MENU gate as Kitchen; "POS", gated
+ * only by the precomputed opts.canViewPos boolean). Exported so every nav
+ * surface (desktop sidebar, mobile DashboardMoreSheet) calls this one function
+ * instead of each re-deriving its own checks, which is how surfaces drift.
  */
 export function getFullOrgNavItems(base: string, opts: OrgNavOpts): NavItem[] {
   const items = getOrgNavItems(base, opts);
   if (opts.hasMenuRows || opts.capabilities.includes("MENU")) {
     items.push({ label: "Tables & QR", href: `${base}/tables`, icon: "Qrcode" });
+  }
+  if (opts.canViewPos) {
+    items.push({ label: "POS", href: `${base}/pos`, icon: "Store" });
   }
   return items;
 }

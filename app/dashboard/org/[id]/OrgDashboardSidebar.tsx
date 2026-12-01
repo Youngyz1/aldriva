@@ -61,11 +61,11 @@ const ORG_TYPE_LABELS: Record<string, string> = {
   sports_club: "Sports Club", other: "Organization",
 };
 
-export default function OrgDashboardSidebar({ org, organizerTypes, hasProducts, hasMenuRows, hasServiceRows, hasActiveServiceRows, hasReservationRows, hasFleetRows, capabilities, offerings, pendingRentalsCount }: { org: Org; organizerTypes: OrganizerDashboardTypeFlags; hasProducts?: boolean; hasMenuRows?: boolean; hasServiceRows?: boolean; hasActiveServiceRows?: boolean; hasReservationRows?: boolean; hasFleetRows?: boolean; capabilities: Capability[]; offerings?: readonly string[] | null; pendingRentalsCount?: number }) {
+export default function OrgDashboardSidebar({ org, organizerTypes, hasProducts, hasMenuRows, hasServiceRows, hasActiveServiceRows, hasReservationRows, hasFleetRows, capabilities, offerings, pendingRentalsCount, canViewPos }: { org: Org; organizerTypes: OrganizerDashboardTypeFlags; hasProducts?: boolean; hasMenuRows?: boolean; hasServiceRows?: boolean; hasActiveServiceRows?: boolean; hasReservationRows?: boolean; hasFleetRows?: boolean; capabilities: Capability[]; offerings?: readonly string[] | null; pendingRentalsCount?: number; canViewPos?: boolean }) {
   const pathname = usePathname();
   const t = useTranslations('Organizer');
   const base = `/dashboard/org/${org.id}`;
-  const rawNavItems = getFullOrgNavItems(base, { organizerTypes, hasProducts, hasMenuRows, hasServiceRows, hasActiveServiceRows, hasReservationRows, hasFleetRows, capabilities, offerings, pendingRentalsCount });
+  const rawNavItems = getFullOrgNavItems(base, { organizerTypes, hasProducts, hasMenuRows, hasServiceRows, hasActiveServiceRows, hasReservationRows, hasFleetRows, capabilities, offerings, pendingRentalsCount, canViewPos });
   function translateLabel(label: string): string {
     const key = label.toLowerCase() as any;
     try { return t(key); } catch { return label; }

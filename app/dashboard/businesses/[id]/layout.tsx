@@ -13,6 +13,7 @@ import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { ManagementShell } from "@/components/management/ManagementShell";
 import { getModulesForBusiness } from "@/lib/business-dashboard-modules";
 import { getRolesAccess } from "@/lib/staff/roles-access-server";
+import { getPosAccess } from "@/lib/staff/pos-access-server";
 
 export default async function BusinessLayout({ children, params }: { children: React.ReactNode; params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -35,6 +36,17 @@ export default async function BusinessLayout({ children, params }: { children: R
     }
   } catch {
     rolesItems = [];
+  }
+  // POS nav item: same pattern as Roles -- shown only when getPosAccess says
+  // the caller may open the placeholder. Any error fails closed (no item).
+  let posItems: { label: string; href: string; icon: string }[] = [];
+  try {
+    const posAccess = await getPosAccess(id);
+    if (posAccess.canView) {
+      posItems = [{ label: "POS", href: `/dashboard/businesses/${id}/pos`, icon: "Store" }];
+    }
+  } catch {
+    posItems = [];
   }
   const admin = createSupabaseAdmin();
   const { data: b } = await admin
@@ -84,8 +96,9 @@ export default async function BusinessLayout({ children, params }: { children: R
         maybeItem("analytics", "Analytics", "BarChart2"),
       ].filter(Boolean) as { label: string; href: string; icon: string }[]);
 
-  // Staff-scope users (not organizer-level) see only the Staff nav item --
-  // do not let them into the rest of the business shell.
+  // Staff-scope users (not organizer-level) get a limited shell: Staff,
+  // My assignments, Roles when permitted, and POS only when permission-gated
+  // by getPosAccess. They must not be let into the rest of the business shell.
   const navGroups = [
     {
       items: isStaffOnly
@@ -93,11 +106,13 @@ export default async function BusinessLayout({ children, params }: { children: R
             { label: "Staff", href: `${base}/staff`, icon: "UserCog" },
             { label: "My assignments", href: `${base}/my-assignments`, icon: "UserCog" },
             ...rolesItems,
+            ...posItems,
           ]
         : [
             { label: "Overview", href: `${base}/overview`, icon: "LayoutDashboard" },
             ...dynamicItems,
             ...rolesItems,
+            ...posItems,
             { label: "Settings", href: `${base}/edit`, icon: "Settings" },
           ],
     },

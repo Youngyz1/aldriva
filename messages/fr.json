@@ -173,6 +173,7 @@
     "couriers": "Livreurs",
     "ai assistant": "Assistant IA",
     "tables & qr": "Tables et QR",
+    "pos": "POS",
     "cookPerformance": {
       "title": "Performance des cuisiniers",
       "description": "Performance de la cuisine par cuisinier",
@@ -2212,6 +2213,10 @@
     "trTo": "Vers",
     "trAvailable": "Disponible",
     "filterTransfersOnly": "Transferts uniquement"
+  },
+  "Pos": {
+    "title": "Point de vente",
+    "intro": "Le point de vente est en cours de préparation pour cette entreprise."
   },
   "Workforce": {
     "wfTitle": "Effectifs",
