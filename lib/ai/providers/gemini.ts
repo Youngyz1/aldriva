@@ -457,6 +457,13 @@ export class GeminiProvider implements AIProvider {
       tools: formattedTools,
       generationConfig: {
         temperature: options?.temperature ?? 0.2,
+        // Same headroom formula as generateText/streamText above: thinking
+        // models count reasoning tokens against maxOutputTokens too, so the
+        // caller's budget gets extra room rather than truncating the actual
+        // response text.
+        maxOutputTokens: options?.maxTokens
+          ? Math.max(options.maxTokens + 2048, 4096)
+          : 4096,
       },
     };
 
