@@ -384,5 +384,6 @@
   "lib/ai/__tests__/organizer-ai-chat-18b.test.cjs",
   "lib/ai/__tests__/organizer-ai-chat-18d.test.cjs",
   "lib/ai/__tests__/organizer-ai-chat-18e.test.cjs",
-  "lib/security/__tests__/permissions-policy-microphone.test.cjs"
+  "lib/security/__tests__/permissions-policy-microphone.test.cjs",
+  "lib/pos/__tests__/money.test.ts"
 ]
