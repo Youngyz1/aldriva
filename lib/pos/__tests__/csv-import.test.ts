@@ -297,22 +297,30 @@ test("row size boundary just under and just over 131072 jsonb::text bytes", () =
   assert.equal(over.rows[0].status, "error");
 });
 
-test("parser never emits pending; clean/warning/draft/error statuses are valid", () => {
+test("parser never emits pending; covers valid, draft_incomplete, and error statuses", () => {
   const csv = [
     "kind,name,sku,barcode,description,price",
     "product,Valid Product,S1,,This description is definitely long enough,1.00",
-    `product,Warn Product,S2,,${"D".repeat(1001)},1.00`,
     "product,Draft Product,S3,,short,1.00",
     "badkind,Bad Product,S4,,This description is definitely long enough,1.00",
   ].join("\n") + "\n";
   const res = parse(csv);
   assert.equal(res.refused, false);
-  assert.equal(res.rows.length, 4);
+  assert.equal(res.rows.length, 3);
   assert.ok(res.rows.every((r) => (r.status as string) !== "pending"));
   assert.equal(res.rows[0].status, "valid");
-  assert.equal(res.rows[1].status, "warning");
-  assert.equal(res.rows[2].status, "draft_incomplete");
-  assert.equal(res.rows[3].status, "error");
+  assert.equal(res.rows[1].status, "draft_incomplete");
+  assert.equal(res.rows[2].status, "error");
+});
+
+test("1001-char non-inventory description stays valid with no parser warning (290 owns truncation warning)", () => {
+  const csv = `kind,name,sku,barcode,description,price\nproduct,Long Desc,S1,,${"D".repeat(1001)},1.00\n`;
+  const res = parse(csv);
+  assert.equal(res.refused, false);
+  assert.equal(res.rows.length, 1);
+  assert.equal(res.rows[0].status, "valid");
+  assert.ok(!res.errors.some((e) => e.code === "inventory_description_truncated_due_to_limit"));
+  assert.ok(!res.errors.some((e) => e.severity === "warning"));
 });
 
 test("price_type validation matches 290 allowed values (one_time, subscription), blank allowed", () => {

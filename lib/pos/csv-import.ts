@@ -8,10 +8,11 @@
  *
  * row_number is the CSV record number: header = 1; a newline inside quotes does not advance it; empty lines count.
  *
- * Status contract: parser emits only "valid" (no errors/warnings), "warning" (warning-severity only), "draft_incomplete",
- * or "error". It never emits "pending". 290 processes valid/warning/draft_incomplete and commits them (draft_incomplete
- * stays draft_incomplete; rows with warnings may become committed by 290). Server staging must send each parser row as
- * returned and must refuse to proceed if any row has status "pending".
+ * Status contract: parser emits only "valid", "draft_incomplete", or "error". It never emits "pending". "warning"
+ * remains in the status type (289/290 accept it), but the parser currently never emits it; 290 owns the
+ * non-inventory_item description>1000 truncation warning at commit time (290:665-671,875-876). 290 processes
+ * valid/warning/draft_incomplete and commits them (draft_incomplete stays draft_incomplete). Server staging must send
+ * each parser row as returned and must refuse to proceed if any row has status "pending".
  *
  * Money/quantity validation:
  * - selling_price: validated via money.ts parseDecimalToMinor(text,currency) (D3/currency exponent),
@@ -557,10 +558,8 @@ export function parseCsv(textOrBytes: string | Uint8Array, options: ParseCsvOpti
       if (normalized.row_kind === "inventory_item") {
         // 290:661-664
         addRowError(errors, rowNumber, "description", "pos_import_bad_description", "Description too long for inventory item");
-      } else if (ALLOWED_ROW_KINDS_SET.has(normalized.row_kind)) {
-        // 290:665-671
-        addRowError(errors, rowNumber, "description", "inventory_description_truncated_due_to_limit", "Inventory description will be blank on new item when description exceeds 1000 characters", "warning");
       }
+      // 290:665-671,875-876 own the non-inventory_item >1000 truncation warning at commit time; parser must not duplicate it.
     }
     normalized.category = normalized.category.trim();
     normalized.unit = normalized.unit.trim();
