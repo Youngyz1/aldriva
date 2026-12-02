@@ -1,9 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
+  ALLOWED_ITEM_TYPES,
+  ALLOWED_ROW_KINDS,
+  BOOKING_MODES,
   POS_IMPORT_NORMALIZED_KEYS,
+  PRICE_TYPES,
+  PUBLISH_VALUES,
+  assertPosImport290ListsMatch,
   chunkRowsForStaging,
   csvSafeCell,
+  extractPosImport290Lists,
   parseCsv,
   suggestMapping,
 } from "../csv-import.ts";
@@ -34,7 +44,7 @@ test("quoted commas and newlines, escaped quotes", () => {
   assert.equal(res.rows[0].normalized.name, "Widget, Large");
 });
 
-test("BOM, CRLF, empty lines keep original line numbers", () => {
+test("BOM, CRLF, empty lines keep original record numbers", () => {
   const csv = '\uFEFFkind,name,sku,barcode,description,price\r\n\r\nproduct,Widget,SKU1,,Long enough description,10.00\r\n\r\nproduct,Widget2,SKU2,,Another long description,5.00\r\n';
   const res = parse(csv);
   assert.equal(res.refused, false);
@@ -122,7 +132,7 @@ test("USD vs XOF vs KWD price validation via money.ts (D3)", () => {
   const kwd = parse("kind,name,sku,barcode,description,price\nproduct,Widget,S1,,Long enough description,10.123\n", baseMap(), "KWD");
   assert.equal(kwd.refused, false);
   assert.equal(kwd.rows[0].normalized.selling_price, "10.123");
-  assert.equal(kwd.rows[0].status, "pending");
+  assert.equal(kwd.rows[0].status, "valid");
 });
 
 test("negative price rejected", () => {
@@ -132,12 +142,12 @@ test("negative price rejected", () => {
 });
 
 test("chunking boundaries 500/501 rows and 2000/2001 errors", () => {
-  const rows500 = Array.from({ length: 500 }, (_, i) => ({ row_number: i + 2, raw: {}, normalized: Object.fromEntries(POS_IMPORT_NORMALIZED_KEYS.map(k => [k, ""])) as any, status: "pending" as const, match_kind: null }));
+  const rows500 = Array.from({ length: 500 }, (_, i) => ({ row_number: i + 2, raw: {}, normalized: Object.fromEntries(POS_IMPORT_NORMALIZED_KEYS.map(k => [k, ""])) as any, status: "valid" as const, match_kind: null }));
   const chunks500 = chunkRowsForStaging(rows500, []);
   assert.equal(chunks500.length, 1);
   assert.equal(chunks500[0].rows.length, 500);
 
-  const rows501 = Array.from({ length: 501 }, (_, i) => ({ row_number: i + 2, raw: {}, normalized: Object.fromEntries(POS_IMPORT_NORMALIZED_KEYS.map(k => [k, ""])) as any, status: "pending" as const, match_kind: null }));
+  const rows501 = Array.from({ length: 501 }, (_, i) => ({ row_number: i + 2, raw: {}, normalized: Object.fromEntries(POS_IMPORT_NORMALIZED_KEYS.map(k => [k, ""])) as any, status: "valid" as const, match_kind: null }));
   const chunks501 = chunkRowsForStaging(rows501, []);
   assert.equal(chunks501.length, 2);
   assert.equal(chunks501[0].rows.length, 500);
@@ -285,4 +295,93 @@ test("row size boundary just under and just over 131072 jsonb::text bytes", () =
   const over = make(underN + 1);
   assert.ok(over.errors.some((e) => e.code === "row_too_large" && /raw/.test(e.message)));
   assert.equal(over.rows[0].status, "error");
+});
+
+test("parser never emits pending; clean/warning/draft/error statuses are valid", () => {
+  const csv = [
+    "kind,name,sku,barcode,description,price",
+    "product,Valid Product,S1,,This description is definitely long enough,1.00",
+    `product,Warn Product,S2,,${"D".repeat(1001)},1.00`,
+    "product,Draft Product,S3,,short,1.00",
+    "badkind,Bad Product,S4,,This description is definitely long enough,1.00",
+  ].join("\n") + "\n";
+  const res = parse(csv);
+  assert.equal(res.refused, false);
+  assert.equal(res.rows.length, 4);
+  assert.ok(res.rows.every((r) => (r.status as string) !== "pending"));
+  assert.equal(res.rows[0].status, "valid");
+  assert.equal(res.rows[1].status, "warning");
+  assert.equal(res.rows[2].status, "draft_incomplete");
+  assert.equal(res.rows[3].status, "error");
+});
+
+test("price_type validation matches 290 allowed values (one_time, subscription), blank allowed", () => {
+  const bad = parse("kind,name,sku,barcode,description,price,price_type\nproduct,Widget,S1,,Long enough description,1.00,monthly\n", { ...baseMap(), price_type: "price_type" });
+  assert.ok(bad.errors.some((e) => e.code === "pos_import_bad_price_type"));
+  assert.equal(bad.rows[0].status, "error");
+
+  const ok = parse("kind,name,sku,barcode,description,price,price_type\nproduct,Widget,S1,,Long enough description,1.00,subscription\n", { ...baseMap(), price_type: "price_type" });
+  assert.ok(!ok.errors.some((e) => e.code === "pos_import_bad_price_type"));
+  assert.equal(ok.rows[0].normalized.price_type, "subscription");
+
+  const blank = parse("kind,name,sku,barcode,description,price,price_type\ninventory_item,Widget,S1,,Long enough description,1.00,\n", { ...baseMap(), price_type: "price_type" });
+  assert.ok(!blank.errors.some((e) => e.code === "pos_import_bad_price_type"));
+});
+
+test("booking_mode validation matches 290/222 allowed values (timed, date_only), blank allowed", () => {
+  const bad = parse("kind,name,sku,barcode,description,price,booking_mode\nservice,Widget,S1,,Long enough description,1.00,weekly\n", { ...baseMap(), booking_mode: "booking_mode" });
+  assert.ok(bad.errors.some((e) => e.code === "pos_import_bad_booking_mode"));
+  assert.equal(bad.rows[0].status, "error");
+
+  const ok = parse("kind,name,sku,barcode,description,price,booking_mode\nservice,Widget,S1,,Long enough description,1.00,date_only\n", { ...baseMap(), booking_mode: "booking_mode" });
+  assert.ok(!ok.errors.some((e) => e.code === "pos_import_bad_booking_mode"));
+  assert.equal(ok.rows[0].normalized.booking_mode, "date_only");
+
+  const blank = parse("kind,name,sku,barcode,description,price,booking_mode\nproduct,Widget,S1,,Long enough description,1.00,\n", { ...baseMap(), booking_mode: "booking_mode" });
+  assert.ok(!blank.errors.some((e) => e.code === "pos_import_bad_booking_mode"));
+});
+
+test("publish applies only to menu_item/service; ignored for product/inventory_item", () => {
+  const mk = (kind: string) => parse(`kind,name,sku,barcode,description,price,publish\n${kind},Widget,S1,,Long enough description,1.00,maybe\n`, { ...baseMap(), publish: "publish" });
+  const menu = mk("menu_item");
+  const service = mk("service");
+  const product = mk("product");
+  const inv = mk("inventory_item");
+
+  assert.ok(menu.errors.some((e) => e.code === "pos_import_bad_publish"));
+  assert.ok(service.errors.some((e) => e.code === "pos_import_bad_publish"));
+  assert.ok(!product.errors.some((e) => e.code === "pos_import_bad_publish"));
+  assert.ok(!inv.errors.some((e) => e.code === "pos_import_bad_publish"));
+  assert.equal(product.rows[0].normalized.publish, "");
+  assert.equal(inv.rows[0].normalized.publish, "");
+});
+
+test("drift: parser lists match migration 290 normalized keys and validation lists", () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const sqlPath = path.resolve(here, "../../../db/migration_290_pos_import_commit.sql");
+  const sql = fs.readFileSync(sqlPath, "utf8");
+  assertPosImport290ListsMatch(sql);
+});
+
+test("drift extraction fails on deliberately altered SQL (item_type mutated)", () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const sqlPath = path.resolve(here, "../../../db/migration_290_pos_import_commit.sql");
+  const sql = fs.readFileSync(sqlPath, "utf8");
+  const altered = sql.replace("'spare_part'", "'space_part'");
+  assert.notEqual(altered, sql, "test setup: altered SQL should differ");
+  const lists = extractPosImport290Lists(altered);
+  // Extraction itself should reflect the mutation.
+  assert.ok(lists.itemTypes.includes("space_part"));
+  assert.ok(!lists.itemTypes.includes("spare_part"));
+  // Comparison against exported constant must fail.
+  assert.throws(
+    () => assertPosImport290ListsMatch(altered),
+    /drift: ALLOWED_ITEM_TYPES mismatch vs db\/migration_290_pos_import_commit\.sql:568/
+  );
+  // Sanity: real SQL still matches exported constants.
+  assert.deepEqual(extractPosImport290Lists(sql).itemTypes, [...ALLOWED_ITEM_TYPES]);
+  assert.deepEqual([...ALLOWED_ROW_KINDS].sort(), ["inventory_item","menu_item","product","service"].sort());
+  assert.deepEqual([...PRICE_TYPES], ["one_time","subscription"]);
+  assert.deepEqual([...BOOKING_MODES], ["timed","date_only"]);
+  assert.deepEqual([...PUBLISH_VALUES], ["true","1","yes","false","0","no"]);
 });

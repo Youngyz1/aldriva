@@ -6,6 +6,13 @@
  * - db/migration_289_pos_import_staging.sql (stage_rows shape/limits)
  * - db/migration_290_pos_import_commit.sql:5-13 (normalized keys)
  *
+ * row_number is the CSV record number: header = 1; a newline inside quotes does not advance it; empty lines count.
+ *
+ * Status contract: parser emits only "valid" (no errors/warnings), "warning" (warning-severity only), "draft_incomplete",
+ * or "error". It never emits "pending". 290 processes valid/warning/draft_incomplete and commits them (draft_incomplete
+ * stays draft_incomplete; rows with warnings may become committed by 290). Server staging must send each parser row as
+ * returned and must refuse to proceed if any row has status "pending".
+ *
  * Money/quantity validation:
  * - selling_price: validated via money.ts parseDecimalToMinor(text,currency) (D3/currency exponent),
  *   normalized as decimal text via minorToDecimalString.
@@ -45,7 +52,7 @@ export const POS_IMPORT_NORMALIZED_KEYS = [
 
 export type PosImportNormalizedKey = (typeof POS_IMPORT_NORMALIZED_KEYS)[number];
 
-export type PosImportRowStatus = "pending" | "error" | "draft_incomplete";
+export type PosImportRowStatus = "valid" | "warning" | "draft_incomplete" | "error";
 export type PosImportMatchKind = null;
 
 export interface PosImportNormalizedRow {
@@ -94,8 +101,8 @@ const MAX_ERRORS_PER_CALL = 2000;
 const MAX_ROWS_PER_CALL = 500;
 const MAX_MESSAGE_CHARS = 500;
 
-const ALLOWED_ROW_KINDS = new Set(["product", "menu_item", "service", "inventory_item"]);
-const ALLOWED_ITEM_TYPES = new Set([
+export const ALLOWED_ROW_KINDS = ["product", "menu_item", "service", "inventory_item"] as const;
+export const ALLOWED_ITEM_TYPES = [
   "product",
   "raw_material",
   "supply",
@@ -103,7 +110,19 @@ const ALLOWED_ITEM_TYPES = new Set([
   "asset",
   "spare_part",
   "internal",
-]);
+] as const;
+export const PRICE_TYPES = ["one_time", "subscription"] as const;
+export const BOOKING_MODES = ["timed", "date_only"] as const;
+export const PUBLISH_TRUE_VALUES = ["true", "1", "yes"] as const;
+export const PUBLISH_FALSE_VALUES = ["false", "0", "no"] as const;
+export const PUBLISH_VALUES = [...PUBLISH_TRUE_VALUES, ...PUBLISH_FALSE_VALUES] as const;
+
+const ALLOWED_ROW_KINDS_SET = new Set<string>(ALLOWED_ROW_KINDS);
+const ALLOWED_ITEM_TYPES_SET = new Set<string>(ALLOWED_ITEM_TYPES);
+const PRICE_TYPES_SET = new Set<string>(PRICE_TYPES);
+const BOOKING_MODES_SET = new Set<string>(BOOKING_MODES);
+const PUBLISH_TRUE_SET = new Set<string>(PUBLISH_TRUE_VALUES);
+const PUBLISH_FALSE_SET = new Set<string>(PUBLISH_FALSE_VALUES);
 
 const HEADER_ALIASES: Record<PosImportNormalizedKey, string[]> = {
   row_kind: ["row kind", "kind", "type", "row_type", "record type"],
@@ -380,13 +399,12 @@ function isMissing(value: string): boolean {
 }
 
 function isPublishTrue(value: string): boolean {
-  const v = value.trim().toLowerCase();
-  return v === "true" || v === "1" || v === "yes";
+  return PUBLISH_TRUE_SET.has(value.trim().toLowerCase());
 }
 
 function isPublishFalseOrBlank(value: string): boolean {
   const v = value.trim().toLowerCase();
-  return v === "" || v === "false" || v === "0" || v === "no";
+  return v === "" || PUBLISH_FALSE_SET.has(v);
 }
 
 export function csvSafeCell(value: unknown): string {
@@ -516,7 +534,7 @@ export function parseCsv(textOrBytes: string | Uint8Array, options: ParseCsvOpti
       normalized[key] = idx === undefined ? "" : getCell(record.cells, idx);
     }
     const rowKind = normalized.row_kind.trim().toLowerCase();
-    if (isMissing(normalized.row_kind) || !ALLOWED_ROW_KINDS.has(rowKind)) {
+    if (isMissing(normalized.row_kind) || !ALLOWED_ROW_KINDS_SET.has(rowKind)) {
       addRowError(errors, rowNumber, "row_kind", "pos_import_bad_kind", "row_kind is required and must be one of: product, menu_item, service, inventory_item");
     } else {
       normalized.row_kind = rowKind;
@@ -535,6 +553,15 @@ export function parseCsv(textOrBytes: string | Uint8Array, options: ParseCsvOpti
     }
 
     normalized.description = normalized.description.trim();
+    if (!isMissing(normalized.description) && charLength(normalized.description) > 1000) {
+      if (normalized.row_kind === "inventory_item") {
+        // 290:661-664
+        addRowError(errors, rowNumber, "description", "pos_import_bad_description", "Description too long for inventory item");
+      } else if (ALLOWED_ROW_KINDS_SET.has(normalized.row_kind)) {
+        // 290:665-671
+        addRowError(errors, rowNumber, "description", "inventory_description_truncated_due_to_limit", "Inventory description will be blank on new item when description exceeds 1000 characters", "warning");
+      }
+    }
     normalized.category = normalized.category.trim();
     normalized.unit = normalized.unit.trim();
     normalized.section = normalized.section.trim();
@@ -545,7 +572,7 @@ export function parseCsv(textOrBytes: string | Uint8Array, options: ParseCsvOpti
 
     const itemType = normalized.item_type.trim().toLowerCase();
     if (!isMissing(itemType)) {
-      if (!ALLOWED_ITEM_TYPES.has(itemType)) {
+      if (!ALLOWED_ITEM_TYPES_SET.has(itemType)) {
         addRowError(errors, rowNumber, "item_type", "pos_import_bad_item_type", "item_type is invalid");
       } else {
         normalized.item_type = itemType;
@@ -615,19 +642,34 @@ export function parseCsv(textOrBytes: string | Uint8Array, options: ParseCsvOpti
       }
     }
 
-    if (!isMissing(normalized.publish) && !isPublishTrue(normalized.publish) && !isPublishFalseOrBlank(normalized.publish)) {
-      addRowError(errors, rowNumber, "publish", "pos_import_bad_publish", "publish must be true/false/1/0/yes/no");
-    } else if (isPublishTrue(normalized.publish)) {
-      normalized.publish = "true";
-    } else if (isPublishFalseOrBlank(normalized.publish)) {
-      normalized.publish = normalized.publish === "" ? "" : "false";
+    // Q3: publish applies only to menu_item and service rows; ignored for product and inventory_item.
+    if (normalized.row_kind === "menu_item" || normalized.row_kind === "service") {
+      if (!isMissing(normalized.publish) && !isPublishTrue(normalized.publish) && !isPublishFalseOrBlank(normalized.publish)) {
+        addRowError(errors, rowNumber, "publish", "pos_import_bad_publish", "publish must be true/false/1/0/yes/no");
+      } else if (isPublishTrue(normalized.publish)) {
+        normalized.publish = "true";
+      } else if (isPublishFalseOrBlank(normalized.publish)) {
+        normalized.publish = normalized.publish === "" ? "" : "false";
+      }
+    } else {
+      normalized.publish = "";
+    }
+
+    // 290:538-540 - applies to all rows
+    if (!isMissing(normalized.price_type) && !PRICE_TYPES_SET.has(normalized.price_type)) {
+      addRowError(errors, rowNumber, "price_type", "pos_import_bad_price_type", `price_type must be one of: ${PRICE_TYPES.join(", ")}`);
+    }
+
+    // 290:535-537, 222:4-24 - applies to all rows
+    if (!isMissing(normalized.booking_mode) && !BOOKING_MODES_SET.has(normalized.booking_mode)) {
+      addRowError(errors, rowNumber, "booking_mode", "pos_import_bad_booking_mode", `booking_mode must be one of: ${BOOKING_MODES.join(", ")}`);
     }
 
     // draft_incomplete per appendix Q1/Q3/Q4/Q8 and migration 290 pure-checkable logic.
     // DB-dependent checks (organizer/section existence, existing links, batch defaults) are not guessed here.
     const hasFundamentals = !isMissing(normalized.name) && !(isMissing(normalized.sku) && isMissing(normalized.barcode));
-    const hasRowKind = ALLOWED_ROW_KINDS.has(normalized.row_kind);
-    let status: PosImportRowStatus = "pending";
+    const hasRowKind = ALLOWED_ROW_KINDS_SET.has(normalized.row_kind);
+    let status: PosImportRowStatus = "valid";
     const rowHasError = errors.slice(rowErrorsBefore).some((e) => e.severity === "error");
     if (rowHasError || !hasFundamentals || !hasRowKind) {
       status = "error";
@@ -706,6 +748,11 @@ export function parseCsv(textOrBytes: string | Uint8Array, options: ParseCsvOpti
       status = "error";
     }
 
+    if (status !== "error" && status !== "draft_incomplete") {
+      const hasWarning = errors.slice(rowErrorsBefore).some((e) => e.severity === "warning");
+      status = hasWarning ? "warning" : "valid";
+    }
+
     rows.push({ row_number: rowNumber, raw, normalized, status, match_kind: null });
 
     if (errors.length > MAX_ERRORS_PER_FILE) {
@@ -770,4 +817,73 @@ export function chunkRowsForStaging(rows: PosImportNormalizedRow[], errors: PosI
   // File-level refusals (row_number 0) are never staged; callers must handle ParseCsvResult.refused/refusal.
   flush();
   return chunks;
+}
+
+
+export interface PosImport290Lists {
+  normalizedKeys: string[];
+  rowKinds: string[];
+  itemTypes: string[];
+  priceTypes: string[];
+  bookingModes: string[];
+}
+
+function extractSqlInList(sql: string, pattern: RegExp, label: string): string[] {
+  const m = sql.match(pattern);
+  if (!m) throw new Error(`drift: ${label} not found in migration 290 SQL`);
+  return [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+}
+
+export function extractPosImport290Lists(sql: string): PosImport290Lists {
+  const headerBlock = sql.match(/Phase 1 CSV mapper must emit exactly these keys[\s\S]*?290 MUST NOT read any other normalized key\/alias\./);
+  if (!headerBlock) throw new Error("drift: normalized key header (290:5-13) not found in migration 290 SQL");
+  const allowed = new Set<string>(POS_IMPORT_NORMALIZED_KEYS as readonly string[]);
+  const normalizedKeys: string[] = [];
+  for (const line of headerBlock[0].split(/\r?\n/)) {
+    for (const tok of line.matchAll(/\b[a-z_]+\b/g)) {
+      const k = tok[0];
+      if (allowed.has(k) && !normalizedKeys.includes(k)) normalizedKeys.push(k);
+    }
+  }
+
+  const rowKinds = extractSqlInList(
+    sql,
+    /v_kind NOT IN \(([^)]+)\)\s*THEN/,
+    "row kind validation (290:515)"
+  );
+  const itemTypes = extractSqlInList(
+    sql,
+    /v_item_type NOT IN \(([^)]+)\)/,
+    "item_type validation (290:568)"
+  );
+  const priceTypes = extractSqlInList(
+    sql,
+    /v_price_type IS NOT NULL AND v_price_type NOT IN \(([^)]+)\)/,
+    "price_type validation (290:538-540)"
+  );
+  const bookingModes = extractSqlInList(
+    sql,
+    /v_booking_mode IS NOT NULL AND v_booking_mode NOT IN \(([^)]+)\)/,
+    "booking_mode validation (290:535-537)"
+  );
+
+  return { normalizedKeys, rowKinds, itemTypes, priceTypes, bookingModes };
+}
+
+export function assertPosImport290ListsMatch(sql: string): void {
+  const lists = extractPosImport290Lists(sql);
+  const eq = (actual: readonly string[], expected: readonly string[], name: string, sqlRef: string) => {
+    const a = [...actual];
+    const e = [...expected];
+    if (a.length !== e.length || a.some((v, i) => v !== e[i])) {
+      throw new Error(
+        `drift: ${name} mismatch vs ${sqlRef}. parser=${JSON.stringify(e)} sql=${JSON.stringify(a)}`
+      );
+    }
+  };
+  eq(lists.normalizedKeys, POS_IMPORT_NORMALIZED_KEYS, "POS_IMPORT_NORMALIZED_KEYS", "db/migration_290_pos_import_commit.sql:5-13");
+  eq(lists.rowKinds, ALLOWED_ROW_KINDS, "ALLOWED_ROW_KINDS", "db/migration_290_pos_import_commit.sql:515");
+  eq(lists.itemTypes, ALLOWED_ITEM_TYPES, "ALLOWED_ITEM_TYPES", "db/migration_290_pos_import_commit.sql:568");
+  eq(lists.priceTypes, PRICE_TYPES, "PRICE_TYPES", "db/migration_290_pos_import_commit.sql:538-540");
+  eq(lists.bookingModes, BOOKING_MODES, "BOOKING_MODES", "db/migration_290_pos_import_commit.sql:535-537");
 }
