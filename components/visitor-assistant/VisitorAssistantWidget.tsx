@@ -15,9 +15,12 @@ import {
   mapVisitorAssistantError,
   parseVisitorMessageSegments,
   VISITOR_CHAT_MAX_MESSAGE_LENGTH,
+  type VisitorDraftSummary,
   type VisitorUiMessage,
 } from "@/lib/visitor-assistant/ui-helpers";
 import { getVisitorAssistantCapabilityCopy } from "@/lib/visitor-assistant/capabilities";
+import { normalizeVisitorDraftSummary } from "@/lib/visitor-assistant/draft-handoff-ui";
+import { VisitorDraftConfirmationCard } from "./VisitorDraftConfirmationCard";
 
 const TURNSTILE_SCRIPT_SRC =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
@@ -49,6 +52,7 @@ declare global {
 
 interface VisitorAssistantWidgetProps {
   siteKey: string;
+  draftHandoffEnabled?: boolean;
 }
 
 const COPY = {
@@ -152,11 +156,17 @@ function loadTurnstileScript(): Promise<void> {
   return turnstileLoadPromise;
 }
 
-export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps) {
+export function VisitorAssistantWidget({
+  siteKey,
+  draftHandoffEnabled = false,
+}: VisitorAssistantWidgetProps) {
   const rawLocale = useLocale();
   const locale: "en" | "fr" = rawLocale.startsWith("fr") ? "fr" : "en";
   const t = COPY[locale];
-  const capabilities = getVisitorAssistantCapabilityCopy(locale);
+  const capabilities = getVisitorAssistantCapabilityCopy(
+    locale,
+    draftHandoffEnabled
+  );
 
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<VisitorUiMessage[]>([]);
@@ -173,6 +183,8 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
   );
   const [cookieBannerVisible, setCookieBannerVisible] = useState(false);
   const [widgetRenderNonce, setWidgetRenderNonce] = useState(0);
+  const [pendingDraftSummary, setPendingDraftSummary] =
+    useState<VisitorDraftSummary | null>(null);
 
   const openButtonRef = useRef<HTMLButtonElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -181,6 +193,7 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
   const turnstileWidgetIdRef = useRef<string | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const wasOpenRef = useRef(false);
+  const isSubmittingRef = useRef(false);
 
   const dialogTitleId = useId();
   const inputId = useId();
@@ -336,7 +349,7 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
 
   const handleSubmit = async (event?: React.FormEvent) => {
     event?.preventDefault();
-    if (isPending) return;
+    if (isSubmittingRef.current || isPending) return;
 
     const trimmed = input.trim();
     if (!trimmed || trimmed.length > VISITOR_CHAT_MAX_MESSAGE_LENGTH) {
@@ -347,6 +360,8 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
       setErrorText(t.verificationPending);
       return;
     }
+
+    isSubmittingRef.current = true;
 
     const usedToken = turnstileToken;
     const userMessage: VisitorUiMessage = {
@@ -407,7 +422,11 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
           setErrorText(t.sessionExpiredNotice);
           setWidgetRenderNonce((n) => n + 1);
         } else {
-          setErrorText(mapVisitorAssistantError(response.status, locale));
+          setErrorText(
+            serverCode === "model_quota"
+              ? mapVisitorAssistantError("model_quota", locale)
+              : mapVisitorAssistantError(response.status, locale)
+          );
           if (!hasActiveSession) {
             resetTurnstile();
           }
@@ -415,13 +434,21 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
         return;
       }
 
-      const data = (await response.json()) as { reply?: string; proof?: string };
+      const data = (await response.json()) as {
+        reply?: string;
+        proof?: string;
+        draftSummary?: unknown;
+      };
       const replyText =
         typeof data.reply === "string" && data.reply.trim().length > 0
           ? data.reply.trim()
           : mapVisitorAssistantError(503, locale);
 
       setHasActiveSession(true);
+      if (draftHandoffEnabled && data.draftSummary) {
+        const draftSummary = normalizeVisitorDraftSummary(data.draftSummary);
+        if (draftSummary) setPendingDraftSummary(draftSummary);
+      }
       setMessages((prev) => [
         ...prev,
         {
@@ -442,6 +469,7 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
       }
     } finally {
       window.clearTimeout(timer);
+      isSubmittingRef.current = false;
       setIsPending(false);
     }
   };
@@ -592,6 +620,18 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
               >
                 {errorText}
               </div>
+            )}
+
+            {draftHandoffEnabled && pendingDraftSummary && (
+              <VisitorDraftConfirmationCard
+                summary={pendingDraftSummary}
+                locale={locale}
+                onUpdate={setPendingDraftSummary}
+                onCancel={() => {
+                  setPendingDraftSummary(null);
+                  window.requestAnimationFrame(() => inputRef.current?.focus());
+                }}
+              />
             )}
 
             <div ref={listEndRef} />

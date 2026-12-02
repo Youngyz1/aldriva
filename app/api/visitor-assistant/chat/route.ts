@@ -25,11 +25,12 @@ function jsonError(
   error: string,
   status: number,
   reason: string,
-  extraHeaders?: Record<string, string>
+  extraHeaders?: Record<string, string>,
+  code?: string
 ) {
   console.warn(`[visitor-assistant] route=chat status=${status} reason=${reason}`);
   return NextResponse.json(
-    { error },
+    code ? { error, code } : { error },
     {
       status,
       headers: {
@@ -333,7 +334,13 @@ export async function POST(req: NextRequest) {
         : result.code === "invalid_input"
           ? "invalid_body"
           : "model_error");
-    return jsonError(result.error, status, reason);
+    return jsonError(
+      result.error,
+      status,
+      reason,
+      undefined,
+      reason === "model_quota" ? "model_quota" : undefined
+    );
   }
 
   const replyProof =
@@ -350,6 +357,7 @@ export async function POST(req: NextRequest) {
       ok: true,
       reply: result.reply,
       ...(replyProof ? { proof: replyProof } : {}),
+      ...(result.draftSummary ? { draftSummary: result.draftSummary } : {}),
       locale: result.locale,
       remainingMessages,
     },

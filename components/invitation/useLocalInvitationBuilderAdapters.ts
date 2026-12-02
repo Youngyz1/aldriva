@@ -30,6 +30,7 @@ import {
   isWithinImageBudget,
   validateLocalImageFile,
   onInvitationLocalDraftChangedElsewhere,
+  emptyBuilderDraft,
   type InvitationLocalDraftPayload,
 } from "@/lib/invitation-local-draft";
 import { getUploadErrorMessage } from "@/lib/uploadImage";
@@ -52,58 +53,6 @@ export interface LocalBuilderInitialData {
   };
   hasUnpublishedChanges: boolean;
   publishedAt: string | null;
-}
-
-function emptyBuilderDraft(templateId: string): Record<string, unknown> {
-  return {
-    id: "",
-    event_id: "",
-    template_id: templateId,
-    locale: "en",
-    page_status: "draft",
-    published_at: null,
-    published_snapshot: null,
-    blocks_layout: null,
-    display_title: null,
-    eyebrow: null,
-    host_names: null,
-    story_headline: null,
-    story_text: null,
-    story_image_url: null,
-    hero_image_url: null,
-    hero_image_alt: null,
-    hero_image_focus_x: 50,
-    hero_image_focus_y: 50,
-    scroll_prompt: null,
-    venue_name: null,
-    address: null,
-    parking_notes: null,
-    timezone: "",
-    dress_code: null,
-    dress_code_notes: null,
-    additional_notes: null,
-    hashtag: null,
-    music_audio_url: null,
-    music_title: null,
-    music_links: [],
-    partner1_name: null,
-    partner2_name: null,
-    family_note: null,
-    wedding_subtype: null,
-    registry_note: null,
-    celebrant_name: null,
-    age_milestone: null,
-    theme: null,
-    gift_note: null,
-    schedule: null,
-    gallery: null,
-    venues: null,
-    accommodations: null,
-    colors_of_the_day: null,
-    wedding_story: null,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  };
 }
 
 function toEvent(payload: Pick<InvitationLocalDraftPayload, "title" | "eventDate" | "venue" | "address" | "city">, draftId: string): LocalBuilderInitialData["event"] {

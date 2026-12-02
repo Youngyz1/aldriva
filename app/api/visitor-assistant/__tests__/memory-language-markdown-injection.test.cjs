@@ -11,6 +11,7 @@ const SERVER_ONLY_STUB = path.join(ROOT, "scripts", "server-only.stub.cjs");
 function createTsLoader(mocks = {}) {
   const cache = new Map();
   const aliasMap = {
+    "@/lib/invitation-template-registry": path.join(ROOT, "lib", "invitation-template-registry.ts"),
     "@/lib/visitor-assistant/session": path.join(ROOT, "lib", "visitor-assistant", "session.ts"),
     "./session": path.join(ROOT, "lib", "visitor-assistant", "session.ts"),
     "@/lib/visitor-assistant/guards": path.join(ROOT, "lib", "visitor-assistant", "guards.ts"),
@@ -45,6 +46,9 @@ function createTsLoader(mocks = {}) {
     Module._load = function (request, parent, isMain) {
       if (request === "server-only") {
         return origLoad.call(this, SERVER_ONLY_STUB, parent, isMain);
+      }
+      if (request === "@/lib/invitation-local-draft") {
+        return { emptyBuilderDraft: () => ({}) };
       }
       if (Object.prototype.hasOwnProperty.call(mocks, request)) {
         return mocks[request];

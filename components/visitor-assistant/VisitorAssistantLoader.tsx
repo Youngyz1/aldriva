@@ -10,10 +10,12 @@ export function VisitorAssistantLoader() {
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? "";
   const eligible = isVisitorAssistantEligiblePath(pathname) && siteKey.length > 0;
   const [enabled, setEnabled] = useState(false);
+  const [draftHandoffEnabled, setDraftHandoffEnabled] = useState(false);
 
   useEffect(() => {
     if (!eligible) {
       setEnabled(false);
+      setDraftHandoffEnabled(false);
       return;
     }
 
@@ -26,17 +28,23 @@ export function VisitorAssistantLoader() {
       signal: controller.signal,
     })
       .then(async (res) => {
-        if (!res.ok) return { enabled: false };
-        return (await res.json()) as { enabled?: boolean };
+        if (!res.ok) return { enabled: false, draftHandoffEnabled: false };
+        return (await res.json()) as {
+          enabled?: boolean;
+          draftHandoffEnabled?: boolean;
+        };
       })
       .then((data) => {
         if (!cancelled) {
-          setEnabled(data?.enabled === true);
+          const nextEnabled = data?.enabled === true;
+          setEnabled(nextEnabled);
+          setDraftHandoffEnabled(nextEnabled && data?.draftHandoffEnabled === true);
         }
       })
       .catch(() => {
         if (!cancelled) {
           setEnabled(false);
+          setDraftHandoffEnabled(false);
         }
       });
 
@@ -50,5 +58,10 @@ export function VisitorAssistantLoader() {
     return null;
   }
 
-  return <VisitorAssistantWidget siteKey={siteKey} />;
+  return (
+    <VisitorAssistantWidget
+      siteKey={siteKey}
+      draftHandoffEnabled={draftHandoffEnabled}
+    />
+  );
 }
