@@ -9,6 +9,7 @@ import {
   IconWorldOff,
 } from "@tabler/icons-react";
 import { detectGuideFeeWarnings } from "@/lib/visitor-assistant/guide-admin";
+import { VisitorAssistantHealthPanel } from "@/components/admin/visitor-guides/VisitorAssistantHealthPanel";
 
 export interface VisitorGuideRow {
   id: string;
@@ -221,6 +222,8 @@ export default function VisitorGuidesClient({
           New Guide
         </button>
       </header>
+
+      <VisitorAssistantHealthPanel />
 
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
