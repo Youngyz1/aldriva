@@ -393,5 +393,16 @@
   "app/api/dashboard/events/__tests__/event-moderation-gate.test.cjs",
   "lib/__tests__/pos-dashboard-entry.test.cjs",
   "lib/__tests__/pos-gate-three-surfaces.test.cjs",
-  "lib/pos/__tests__/csv-import.test.ts"
+  "lib/visitor-assistant/__tests__/registry.test.cjs",
+  "lib/visitor-assistant/__tests__/guide-search.test.cjs",
+  "lib/visitor-assistant/__tests__/limits-and-session.test.cjs",
+  "lib/visitor-assistant/__tests__/session-and-turnstile.test.cjs",
+  "lib/visitor-assistant/__tests__/engine-and-guards.test.cjs",
+  "lib/visitor-assistant/__tests__/ui-helpers.test.cjs",
+  "lib/visitor-assistant/__tests__/allowlist-and-turnstile-errors.test.cjs",
+  "app/api/visitor-assistant/__tests__/chat-route.test.cjs",
+  "app/api/visitor-assistant/__tests__/status-route.test.cjs",
+  "app/api/visitor-assistant/__tests__/diagnostics-and-status.test.cjs",
+  "app/api/admin/visitor-guides/__tests__/visitor-guides-admin.test.cjs",
+  "app/api/admin/visitor-assistant/__tests__/health-route.test.cjs"
 ]

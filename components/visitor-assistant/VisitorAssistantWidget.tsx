@@ -11,6 +11,7 @@ import {
 } from "@tabler/icons-react";
 import {
   buildVisitorChatPayload,
+  mapTurnstileErrorCode,
   mapVisitorAssistantError,
   parseVisitorMessageSegments,
   VISITOR_CHAT_MAX_MESSAGE_LENGTH,
@@ -21,6 +22,7 @@ const TURNSTILE_SCRIPT_SRC =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 const TURNSTILE_ACTION = "visitor_assistant_chat";
 const REQUEST_TIMEOUT_MS = 18_000;
+const COOKIE_CONSENT_KEY = "Aldriva-cookie-consent";
 
 interface TurnstileApi {
   render: (
@@ -30,7 +32,7 @@ interface TurnstileApi {
       action: string;
       callback: (token: string) => void;
       "expired-callback"?: () => void;
-      "error-callback"?: () => void;
+      "error-callback"?: (errorCode?: string | number) => void;
       theme?: "auto" | "light" | "dark";
     }
   ) => string;
@@ -61,6 +63,7 @@ const COPY = {
       "Cloudflare Turnstile and one essential cookie are used for abuse protection.",
     privacyLink: "Privacy Policy",
     verificationLabel: "Security check",
+    verifying: "Verifying…",
     verificationPending: "Complete the security check below before sending.",
     verificationExpired: "Security check expired. Please verify again.",
     verificationError: "Security check could not load. Retry below.",
@@ -84,6 +87,7 @@ const COPY = {
       "Cloudflare Turnstile et un cookie essentiel sont utilisés pour la protection contre les abus.",
     privacyLink: "Politique de confidentialité",
     verificationLabel: "Vérification de sécurité",
+    verifying: "Vérification…",
     verificationPending:
       "Veuillez compléter la vérification ci-dessous avant d'envoyer.",
     verificationExpired:
@@ -164,6 +168,10 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
   const [turnstileStatus, setTurnstileStatus] = useState<
     "idle" | "loading" | "ready" | "expired" | "error"
   >("idle");
+  const [turnstileErrorCode, setTurnstileErrorCode] = useState<string | number | undefined>(
+    undefined
+  );
+  const [cookieBannerVisible, setCookieBannerVisible] = useState(false);
   const [widgetRenderNonce, setWidgetRenderNonce] = useState(0);
 
   const openButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -179,6 +187,31 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
 
   const closeDialog = useCallback(() => {
     setIsOpen(false);
+  }, []);
+
+  // Offset the floating launcher while the cookie consent bar is unanswered
+  useEffect(() => {
+    const syncConsent = () => {
+      try {
+        setCookieBannerVisible(!window.localStorage.getItem(COOKIE_CONSENT_KEY));
+      } catch {
+        setCookieBannerVisible(false);
+      }
+    };
+    syncConsent();
+
+    const onClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("#cookie-accept, #cookie-decline")) {
+        setCookieBannerVisible(false);
+      }
+    };
+    window.addEventListener("storage", syncConsent);
+    document.addEventListener("click", onClick);
+    return () => {
+      window.removeEventListener("storage", syncConsent);
+      document.removeEventListener("click", onClick);
+    };
   }, []);
 
   // Focus management: focus input or close button on open, return to launcher on close
@@ -248,17 +281,20 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
             if (cancelled) return;
             setTurnstileToken(token);
             setTurnstileStatus("ready");
+            setTurnstileErrorCode(undefined);
             setErrorText(null);
           },
           "expired-callback": () => {
             if (cancelled) return;
             setTurnstileToken(null);
             setTurnstileStatus("expired");
+            setTurnstileErrorCode(undefined);
           },
-          "error-callback": () => {
+          "error-callback": (errorCode?: string | number) => {
             if (cancelled) return;
             setTurnstileToken(null);
             setTurnstileStatus("error");
+            setTurnstileErrorCode(errorCode);
           },
         });
 
@@ -416,8 +452,15 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
     input.length <= VISITOR_CHAT_MAX_MESSAGE_LENGTH &&
     (hasActiveSession || Boolean(turnstileToken));
 
+  const wrapperBottomClass =
+    !isOpen && cookieBannerVisible
+      ? "bottom-36 sm:bottom-24"
+      : "bottom-4 sm:bottom-6";
+
   return (
-    <div className="fixed right-4 bottom-4 z-50 max-w-[calc(100vw-2rem)] sm:right-6 sm:bottom-6">
+    <div
+      className={`fixed right-4 z-50 max-w-[calc(100vw-2rem)] sm:right-6 ${wrapperBottomClass}`}
+    >
       {!isOpen ? (
         <button
           ref={openButtonRef}
@@ -540,11 +583,20 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                   {t.verificationLabel}
+                  {!turnstileToken &&
+                    (turnstileStatus === "loading" || turnstileStatus === "ready") && (
+                      <span className="ml-2 font-normal text-zinc-500 dark:text-zinc-400">
+                        {t.verifying}
+                      </span>
+                    )}
                 </span>
                 {(turnstileStatus === "expired" || turnstileStatus === "error") && (
                   <button
                     type="button"
-                    onClick={() => setWidgetRenderNonce((n) => n + 1)}
+                    onClick={() => {
+                      setTurnstileErrorCode(undefined);
+                      setWidgetRenderNonce((n) => n + 1);
+                    }}
                     className="inline-flex items-center gap-1 text-xs font-medium text-orange-700 hover:underline dark:text-orange-400"
                   >
                     <IconRefresh className="h-3.5 w-3.5" aria-hidden="true" />
@@ -560,7 +612,7 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
               )}
               {turnstileStatus === "error" && (
                 <p className="mt-1 text-xs text-red-700 dark:text-red-300">
-                  {t.verificationError}
+                  {mapTurnstileErrorCode(turnstileErrorCode, locale)}
                 </p>
               )}
             </div>

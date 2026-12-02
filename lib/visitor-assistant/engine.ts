@@ -40,6 +40,12 @@ export type VisitorAssistantTurnResult =
       ok: false;
       code: "quota_exhausted" | "provider_unavailable" | "invalid_input";
       error: string;
+      diagnosticReason?:
+        | "provider_not_configured"
+        | "daily_cap_reached"
+        | "model_rpc_failed"
+        | "model_timeout"
+        | "model_error";
     };
 
 /**
@@ -203,6 +209,7 @@ export async function runVisitorAssistantTurn(
       ok: false,
       code: "provider_unavailable",
       error: genericUnavailableError(locale),
+      diagnosticReason: "provider_not_configured",
     };
   }
 
@@ -231,27 +238,60 @@ export async function runVisitorAssistantTurn(
 
   async function callWithQuotaAndRetry<T>(
     fn: () => Promise<T>
-  ): Promise<{ ok: true; value: T } | { ok: false; code: "quota_exhausted" | "provider_unavailable" }> {
+  ): Promise<
+    | { ok: true; value: T }
+    | {
+        ok: false;
+        code: "quota_exhausted" | "provider_unavailable";
+        diagnosticReason:
+          | "daily_cap_reached"
+          | "model_rpc_failed"
+          | "model_timeout"
+          | "model_error";
+      }
+  > {
     const attemptLimit = Math.min(2, MAX_VISITOR_MODEL_CALLS_PER_MESSAGE - modelCallsUsed);
+    let lastModelFailure: "model_timeout" | "model_error" = "model_error";
     for (let attempt = 0; attempt < attemptLimit; attempt++) {
       if (modelCallsUsed >= MAX_VISITOR_MODEL_CALLS_PER_MESSAGE) {
-        return { ok: false, code: "quota_exhausted" };
+        return {
+          ok: false,
+          code: "quota_exhausted",
+          diagnosticReason: "daily_cap_reached",
+        };
       }
 
       const reservation = await reserveVisitorModelCall();
       if (!reservation.allowed) {
-        return { ok: false, code: "quota_exhausted" };
+        return {
+          ok: false,
+          code: "quota_exhausted",
+          diagnosticReason:
+            reservation.reason === "unavailable"
+              ? "model_rpc_failed"
+              : "daily_cap_reached",
+        };
       }
       modelCallsUsed += 1;
 
       try {
         const value = await fn();
         return { ok: true, value };
-      } catch {
+      } catch (err) {
+        const isTimeout =
+          err instanceof Error &&
+          (err.name === "AbortError" ||
+            err.name === "TimeoutError" ||
+            /timeout/i.test(err.message));
+        lastModelFailure = isTimeout ? "model_timeout" : "model_error";
         // Retry once only if another call slot remains in MAX_VISITOR_MODEL_CALLS_PER_MESSAGE
       }
     }
-    return { ok: false, code: "provider_unavailable" };
+    return {
+      ok: false,
+      code: "provider_unavailable",
+      diagnosticReason: lastModelFailure,
+    };
   }
 
   // Up to 2 tool-calling steps, bounded by MAX_VISITOR_MODEL_CALLS_PER_MESSAGE (3)
@@ -277,6 +317,7 @@ export async function runVisitorAssistantTurn(
           toolRes.code === "quota_exhausted"
             ? quotaExhaustedError(locale)
             : genericUnavailableError(locale),
+        diagnosticReason: toolRes.diagnosticReason,
       };
     }
 
@@ -334,6 +375,7 @@ export async function runVisitorAssistantTurn(
           finalRes.code === "quota_exhausted"
             ? quotaExhaustedError(locale)
             : genericUnavailableError(locale),
+        diagnosticReason: finalRes.diagnosticReason,
       };
     }
 
