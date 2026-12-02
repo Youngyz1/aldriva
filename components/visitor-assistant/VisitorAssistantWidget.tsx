@@ -49,6 +49,7 @@ declare global {
 
 interface VisitorAssistantWidgetProps {
   siteKey: string;
+  draftHandoffEnabled?: boolean;
 }
 
 const COPY = {
@@ -152,11 +153,17 @@ function loadTurnstileScript(): Promise<void> {
   return turnstileLoadPromise;
 }
 
-export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps) {
+export function VisitorAssistantWidget({
+  siteKey,
+  draftHandoffEnabled = false,
+}: VisitorAssistantWidgetProps) {
   const rawLocale = useLocale();
   const locale: "en" | "fr" = rawLocale.startsWith("fr") ? "fr" : "en";
   const t = COPY[locale];
-  const capabilities = getVisitorAssistantCapabilityCopy(locale);
+  const capabilities = getVisitorAssistantCapabilityCopy(
+    locale,
+    draftHandoffEnabled
+  );
 
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<VisitorUiMessage[]>([]);

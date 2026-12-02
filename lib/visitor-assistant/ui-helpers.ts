@@ -1,5 +1,63 @@
+import {
+  emptyBuilderDraft,
+  type InvitationLocalDraftPayload,
+} from "@/lib/invitation-local-draft";
 import { isApprovedInternalPath } from "./guards";
 import type { VisitorLocale } from "./types";
+
+export interface VisitorDraftSummary {
+  title: string;
+  templateId: string;
+  templateName: string;
+  eventDate: string | null;
+  venue: string | null;
+  city: string | null;
+}
+
+/**
+ * Builds the exact InvitationLocalDraftPayload shape used by the manual
+ * template flow — zero owner/organizer/status/visibility fields.
+ */
+export function buildVisitorLocalDraftPayload(
+  summary: VisitorDraftSummary,
+  locale: VisitorLocale
+): InvitationLocalDraftPayload {
+  const baseDraft = emptyBuilderDraft(summary.templateId, locale);
+  return {
+    templateId: summary.templateId,
+    title: summary.title.trim(),
+    eventDate: summary.eventDate ?? null,
+    venue: summary.venue ?? null,
+    address: null,
+    city: summary.city ?? null,
+    builderDraft: {
+      ...baseDraft,
+      template_id: summary.templateId,
+      locale,
+      page_status: "draft",
+      display_title: summary.title.trim(),
+      venue_name: summary.venue ?? null,
+    },
+    images: {},
+  };
+}
+
+/** Fixed internal promote path built by widget code — never model-supplied. */
+export function buildVisitorDraftPromotePath(
+  draftId: string,
+  templateId: string
+): string {
+  return `/invitations/promote?draftId=${encodeURIComponent(draftId)}&template=${encodeURIComponent(templateId)}`;
+}
+
+/** Fixed internal signup redirect path for signed-out visitors. */
+export function buildVisitorDraftSignupPath(
+  draftId: string,
+  templateId: string
+): string {
+  const promotePath = buildVisitorDraftPromotePath(draftId, templateId);
+  return `/signup?redirect=${encodeURIComponent(promotePath)}`;
+}
 
 export const VISITOR_CHAT_MAX_MESSAGE_LENGTH = 500;
 export const VISITOR_CHAT_MAX_HISTORY_TURNS = 10;

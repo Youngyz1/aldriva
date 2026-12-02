@@ -55,6 +55,7 @@ export const VISITOR_CREATABLE_REGISTRY: readonly VisitorCreatableEntry[] = [
       fr: "Créez un brouillon d'événement sur invitation privée avec choix de modèle, RSVP et placement facultatif après inscription.",
     },
     prerequisites: ["auth"],
+    targetHref: "/invitations/templates",
     questions: INVITATION_GUIDED_QUESTIONS,
     validate: validateInvitationDraftInput,
   },

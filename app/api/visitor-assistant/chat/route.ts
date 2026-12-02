@@ -357,6 +357,7 @@ export async function POST(req: NextRequest) {
       ok: true,
       reply: result.reply,
       ...(replyProof ? { proof: replyProof } : {}),
+      ...(result.draftSummary ? { draftSummary: result.draftSummary } : {}),
       locale: result.locale,
       remainingMessages,
     },

@@ -126,6 +126,62 @@ export function isWithinImageBudget(
   return incomingBytes <= remaining;
 }
 
+export function emptyBuilderDraft(
+  templateId: string,
+  locale: "en" | "fr" = "en"
+): Record<string, unknown> {
+  const nowIso = new Date().toISOString();
+  return {
+    id: "",
+    event_id: "",
+    template_id: templateId,
+    locale,
+    page_status: "draft",
+    published_at: null,
+    published_snapshot: null,
+    blocks_layout: null,
+    display_title: null,
+    eyebrow: null,
+    host_names: null,
+    story_headline: null,
+    story_text: null,
+    story_image_url: null,
+    hero_image_url: null,
+    hero_image_alt: null,
+    hero_image_focus_x: 50,
+    hero_image_focus_y: 50,
+    scroll_prompt: null,
+    venue_name: null,
+    address: null,
+    parking_notes: null,
+    timezone: "",
+    dress_code: null,
+    dress_code_notes: null,
+    additional_notes: null,
+    hashtag: null,
+    music_audio_url: null,
+    music_title: null,
+    music_links: [],
+    partner1_name: null,
+    partner2_name: null,
+    family_note: null,
+    wedding_subtype: null,
+    registry_note: null,
+    celebrant_name: null,
+    age_milestone: null,
+    theme: null,
+    gift_note: null,
+    schedule: null,
+    gallery: null,
+    venues: null,
+    accommodations: null,
+    colors_of_the_day: null,
+    wedding_story: null,
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+}
+
 export function isForbiddenImagePayload(value: unknown): boolean {
   return hasForbiddenPayloadKeys(value).length > 0;
 }
