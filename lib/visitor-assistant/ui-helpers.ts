@@ -9,6 +9,7 @@ export interface VisitorUiMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
+  proof?: string;
 }
 
 export type TextSegment =
@@ -95,27 +96,33 @@ export function buildVisitorChatPayload(params: {
   hasActiveSession: boolean;
   turnstileToken: string | null;
 }) {
-  const userTurns = params.history
-    .filter((m) => m.role === "user")
+  const signedTurns = params.history
+    .filter((m) => m.role === "user" || (m.role === "assistant" && typeof m.proof === "string" && m.proof.length > 0))
     .slice(-VISITOR_CHAT_MAX_HISTORY_TURNS)
-    .map((m) => ({
-      role: "user" as const,
-      content: m.text.trim().slice(0, VISITOR_CHAT_MAX_HISTORY_ITEM_LENGTH),
-    }))
+    .map((m) => {
+      const content = m.text.trim().slice(0, VISITOR_CHAT_MAX_HISTORY_ITEM_LENGTH);
+      if (m.role === "assistant" && m.proof) {
+        return { role: "assistant" as const, content, proof: m.proof };
+      }
+      return { role: "user" as const, content };
+    })
     .filter((m) => m.content.length > 0);
 
   const payload: {
     message: string;
     locale: VisitorLocale;
-    history?: Array<{ role: "user"; content: string }>;
+    history?: Array<
+      | { role: "user"; content: string }
+      | { role: "assistant"; content: string; proof: string }
+    >;
     turnstileToken?: string;
   } = {
     message: params.message.trim().slice(0, VISITOR_CHAT_MAX_MESSAGE_LENGTH),
     locale: params.locale,
   };
 
-  if (userTurns.length > 0) {
-    payload.history = userTurns;
+  if (signedTurns.length > 0) {
+    payload.history = signedTurns;
   }
   if (!params.hasActiveSession && params.turnstileToken) {
     payload.turnstileToken = params.turnstileToken;

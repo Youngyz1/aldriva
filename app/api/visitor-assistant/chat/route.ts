@@ -7,7 +7,9 @@ import { checkVisitorIpRateLimits, consumeVisitorSessionTurn } from "@/lib/visit
 import {
   getValidatedVisitorSessionSecret,
   mintVisitorSessionCookie,
+  signAssistantTurnProof,
   VISITOR_SESSION_COOKIE_NAME,
+  verifyAssistantTurnProof,
   verifyVisitorSessionCookie,
 } from "@/lib/visitor-assistant/session";
 import { verifyTurnstileToken } from "@/lib/visitor-assistant/turnstile";
@@ -83,12 +85,18 @@ function isAllowedRequestOrigin(req: NextRequest): boolean {
   return false;
 }
 
+type RawHistoryTurn = {
+  role: "user" | "assistant";
+  content: string;
+  proof?: string;
+};
+
 function parseBody(raw: unknown):
   | {
       ok: true;
       message: string;
       locale: VisitorLocale;
-      history: VisitorHistoryTurn[];
+      history: RawHistoryTurn[];
       turnstileToken?: string;
     }
   | { ok: false } {
@@ -115,7 +123,7 @@ function parseBody(raw: unknown):
     return { ok: false };
   }
 
-  const history: VisitorHistoryTurn[] = [];
+  const history: RawHistoryTurn[] = [];
   if (obj.history !== undefined) {
     if (!Array.isArray(obj.history) || obj.history.length > MAX_HISTORY_ITEMS) {
       return { ok: false };
@@ -125,17 +133,29 @@ function parseBody(raw: unknown):
         return { ok: false };
       }
       const turn = item as Record<string, unknown>;
+      for (const turnKey of Object.keys(turn)) {
+        if (turnKey !== "role" && turnKey !== "content" && turnKey !== "proof") {
+          return { ok: false };
+        }
+      }
       if (
         (turn.role !== "user" && turn.role !== "assistant") ||
         typeof turn.content !== "string"
       ) {
         return { ok: false };
       }
+      if (turn.proof !== undefined && (typeof turn.proof !== "string" || turn.proof.length > 128)) {
+        return { ok: false };
+      }
       const trimmedContent = turn.content.trim();
       if (!trimmedContent || trimmedContent.length > MAX_HISTORY_ITEM_LENGTH) {
         return { ok: false };
       }
-      history.push({ role: turn.role, content: trimmedContent });
+      history.push({
+        role: turn.role,
+        content: trimmedContent,
+        ...(typeof turn.proof === "string" ? { proof: turn.proof } : {}),
+      });
     }
   }
 
@@ -266,11 +286,42 @@ export async function POST(req: NextRequest) {
     remainingMessages = turn.remaining;
   }
 
+  const activeSessionId = sessionCheck.valid
+    ? (sessionCheck.sessionId ?? "")
+    : (mintedCookie?.sessionId ?? "");
+
+  // Verify signed assistant turns against this sessionId; drop any unverified,
+  // edited, out-of-order, or cross-session assistant turns.
+  const verifiedHistory: VisitorHistoryTurn[] = [];
+  let nextTurnIndex = 0;
+  for (const turn of body.history) {
+    if (turn.role === "user") {
+      verifiedHistory.push({ role: "user", content: turn.content });
+      continue;
+    }
+    if (
+      activeSessionId &&
+      typeof verifyAssistantTurnProof === "function" &&
+      turn.proof
+    ) {
+      const check = verifyAssistantTurnProof({
+        sessionId: activeSessionId,
+        content: turn.content,
+        proof: turn.proof,
+        minTurnIndex: nextTurnIndex,
+      });
+      if (check.valid) {
+        verifiedHistory.push({ role: "assistant", content: turn.content, verified: true });
+        nextTurnIndex = check.turnIndex + 1;
+      }
+    }
+  }
+
   // 7. Execute turn with isolated Gemini provider & strict tool/output guards
   const result = await runVisitorAssistantTurn({
     message: body.message,
     locale: body.locale,
-    history: body.history,
+    history: verifiedHistory,
   });
 
   if (!result.ok) {
@@ -285,10 +336,20 @@ export async function POST(req: NextRequest) {
     return jsonError(result.error, status, reason);
   }
 
+  const replyProof =
+    activeSessionId && typeof signAssistantTurnProof === "function"
+      ? signAssistantTurnProof({
+          sessionId: activeSessionId,
+          turnIndex: nextTurnIndex,
+          text: result.reply,
+        })
+      : null;
+
   const res = NextResponse.json(
     {
       ok: true,
       reply: result.reply,
+      ...(replyProof ? { proof: replyProof } : {}),
       locale: result.locale,
       remainingMessages,
     },

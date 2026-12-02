@@ -404,6 +404,7 @@
   "app/api/visitor-assistant/__tests__/chat-route.test.cjs",
   "app/api/visitor-assistant/__tests__/status-route.test.cjs",
   "app/api/visitor-assistant/__tests__/diagnostics-and-status.test.cjs",
+  "app/api/visitor-assistant/__tests__/memory-language-markdown-injection.test.cjs",
   "app/api/admin/visitor-guides/__tests__/visitor-guides-admin.test.cjs",
   "app/api/admin/visitor-assistant/__tests__/health-route.test.cjs"
 ]

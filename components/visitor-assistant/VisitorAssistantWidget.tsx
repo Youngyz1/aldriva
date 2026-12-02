@@ -415,7 +415,7 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
         return;
       }
 
-      const data = (await response.json()) as { reply?: string };
+      const data = (await response.json()) as { reply?: string; proof?: string };
       const replyText =
         typeof data.reply === "string" && data.reply.trim().length > 0
           ? data.reply.trim()
@@ -428,6 +428,7 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
           id: `a-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           role: "assistant",
           text: replyText,
+          ...(typeof data.proof === "string" ? { proof: data.proof } : {}),
         },
       ]);
     } catch (err) {
