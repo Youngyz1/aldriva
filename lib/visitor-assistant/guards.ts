@@ -146,25 +146,12 @@ export function screenVisitorOutput(
     };
   }
 
-  if (UNSAFE_SCHEME_RE.test(text) || EXTERNAL_URL_RE.test(text)) {
-    UNSAFE_SCHEME_RE.lastIndex = 0;
-    EXTERNAL_URL_RE.lastIndex = 0;
-    return {
-      ok: false,
-      fallbackText:
-        locale === "fr"
-          ? "Je ne peux partager que des liens internes approuvés sur Aldriva."
-          : "I can only share approved internal Aldriva links.",
-      reason: "unsafe_or_external_url",
-    };
-  }
-  UNSAFE_SCHEME_RE.lastIndex = 0;
-  EXTERNAL_URL_RE.lastIndex = 0;
-
   // Check every markdown link target against the approved internal path allow-list
+  // (allowing host-qualified URLs only if their non-root pathname is an approved internal path).
   let hasDisallowedMarkdownLink = false;
   text.replace(MARKDOWN_LINK_RE, (_full, _label, url: string) => {
-    if (!isApprovedInternalPath(url)) {
+    const normalized = extractApprovedPathFromUrl(url);
+    if (!normalized) {
       hasDisallowedMarkdownLink = true;
     }
     return _full;
@@ -181,27 +168,70 @@ export function screenVisitorOutput(
     };
   }
 
-  return { ok: true, text: stripVisitorMarkdown(text) };
+  const stripped = stripVisitorMarkdown(text);
+
+  if (UNSAFE_SCHEME_RE.test(stripped) || EXTERNAL_URL_RE.test(stripped)) {
+    UNSAFE_SCHEME_RE.lastIndex = 0;
+    EXTERNAL_URL_RE.lastIndex = 0;
+    return {
+      ok: false,
+      fallbackText:
+        locale === "fr"
+          ? "Je ne peux partager que des liens internes approuvés sur Aldriva."
+          : "I can only share approved internal Aldriva links.",
+      reason: "unsafe_or_external_url",
+    };
+  }
+  UNSAFE_SCHEME_RE.lastIndex = 0;
+  EXTERNAL_URL_RE.lastIndex = 0;
+
+  // Final reply must never contain "[" or "]("
+  const finalPlain = stripped.replace(/\]\([^)]*\)/g, "").replace(/[[\]]/g, "").trim();
+  return { ok: true, text: finalPlain };
+}
+
+function extractApprovedPathFromUrl(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (isApprovedInternalPath(trimmed)) {
+    return trimmed;
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      const pathOnly = parsed.pathname;
+      if (pathOnly && pathOnly !== "/" && isApprovedInternalPath(pathOnly)) {
+        return pathOnly;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 /**
  * Strips markdown formatting (bold, italics, headings, bullets, blockquotes,
- * backticks, and markdown link syntax) while preserving paragraph breaks and
- * approved plain internal paths.
+ * backticks, host-qualified approved URLs, and markdown link syntax) while
+ * preserving paragraph breaks and approved plain internal paths.
  */
 export function stripVisitorMarkdown(text: string): string {
   if (!text || typeof text !== "string") return "";
 
   let out = text.replace(/\r\n?/g, "\n");
 
-  // Convert markdown links [label](/path) into plain text + plain path
+  // Convert markdown links [label](url) into plain text + plain approved path
   out = out.replace(MARKDOWN_LINK_RE, (_full, label: string, url: string) => {
-    const cleanLabel = label.trim();
-    const cleanUrl = url.trim();
-    if (!cleanLabel || cleanLabel === cleanUrl || cleanLabel.includes(cleanUrl)) {
-      return cleanUrl;
+    const cleanLabel = label.trim().replace(/[[\]]/g, "");
+    const resolvedPath = extractApprovedPathFromUrl(url) ?? url.trim();
+    if (!cleanLabel || cleanLabel === resolvedPath || cleanLabel.includes(resolvedPath)) {
+      return resolvedPath;
     }
-    return `${cleanLabel} (${cleanUrl})`;
+    return `${cleanLabel} (${resolvedPath})`;
+  });
+
+  // Strip host prefix from bare host-qualified URLs pointing to approved non-root internal paths
+  out = out.replace(/https?:\/\/[^\s<>"'{}|\\^`]+/gi, (full) => {
+    return extractApprovedPathFromUrl(full) ?? full;
   });
 
   // Strip fenced code block markers while keeping inner text

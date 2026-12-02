@@ -131,11 +131,15 @@ export function buildVisitorChatPayload(params: {
 }
 
 export function mapVisitorAssistantError(
-  kind: number | "network" | "timeout",
+  kind: number | "network" | "timeout" | "model_quota",
   locale: VisitorLocale
 ): string {
   const fr = locale === "fr";
   switch (kind) {
+    case "model_quota":
+      return fr
+        ? "L'assistant est actuellement à pleine capacité. Veuillez réessayer dans quelques minutes."
+        : "The assistant is currently at capacity. Please try again in a few minutes.";
     case 400:
       return fr
         ? "Votre message est vide ou trop long (500 caractères maximum)."

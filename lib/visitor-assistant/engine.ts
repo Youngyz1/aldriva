@@ -48,6 +48,7 @@ export type VisitorAssistantTurnResult =
         | "provider_not_configured"
         | "daily_cap_reached"
         | "model_rpc_failed"
+        | "model_quota"
         | "model_timeout"
         | "model_error";
     };
@@ -184,6 +185,26 @@ function genericUnavailableError(locale: VisitorLocale): string {
     : "The assistant is temporarily unavailable. Please try again later.";
 }
 
+function isProviderQuotaError(err: unknown): boolean {
+  if (!err || typeof err !== "object") {
+    return typeof err === "string" && /\b429\b|RESOURCE_EXHAUSTED|quota/i.test(err);
+  }
+  const rec = err as { status?: unknown; code?: unknown; message?: unknown };
+  if (rec.status === 429 || rec.code === 429 || rec.code === "RESOURCE_EXHAUSTED") {
+    return true;
+  }
+  if (typeof rec.message === "string") {
+    return /\b429\b|RESOURCE_EXHAUSTED|rate[- ]?limit|quota/i.test(rec.message);
+  }
+  return false;
+}
+
+function modelCapacityError(locale: VisitorLocale): string {
+  return locale === "fr"
+    ? "L'assistant est actuellement à pleine capacité. Veuillez réessayer dans quelques minutes."
+    : "The assistant is currently at capacity. Please try again in a few minutes.";
+}
+
 export async function runVisitorAssistantTurn(
   input: VisitorAssistantTurnInput
 ): Promise<VisitorAssistantTurnResult> {
@@ -257,12 +278,13 @@ export async function runVisitorAssistantTurn(
         diagnosticReason:
           | "daily_cap_reached"
           | "model_rpc_failed"
+          | "model_quota"
           | "model_timeout"
           | "model_error";
       }
   > {
     const attemptLimit = Math.min(2, MAX_VISITOR_MODEL_CALLS_PER_MESSAGE - modelCallsUsed);
-    let lastModelFailure: "model_timeout" | "model_error" = "model_error";
+    let lastModelFailure: "model_quota" | "model_timeout" | "model_error" = "model_error";
     for (let attempt = 0; attempt < attemptLimit; attempt++) {
       if (modelCallsUsed >= MAX_VISITOR_MODEL_CALLS_PER_MESSAGE) {
         return {
@@ -289,6 +311,11 @@ export async function runVisitorAssistantTurn(
         const value = await fn();
         return { ok: true, value };
       } catch (err) {
+        if (isProviderQuotaError(err)) {
+          // Never retry on provider 429 / RESOURCE_EXHAUSTED — retrying burns quota.
+          lastModelFailure = "model_quota";
+          break;
+        }
         const isTimeout =
           err instanceof Error &&
           (err.name === "AbortError" ||
@@ -330,7 +357,9 @@ export async function runVisitorAssistantTurn(
         error:
           toolRes.code === "quota_exhausted"
             ? quotaExhaustedError(effectiveLocale)
-            : genericUnavailableError(effectiveLocale),
+            : toolRes.diagnosticReason === "model_quota"
+              ? modelCapacityError(effectiveLocale)
+              : genericUnavailableError(effectiveLocale),
         diagnosticReason: toolRes.diagnosticReason,
       };
     }
@@ -400,7 +429,9 @@ export async function runVisitorAssistantTurn(
         error:
           finalRes.code === "quota_exhausted"
             ? quotaExhaustedError(effectiveLocale)
-            : genericUnavailableError(effectiveLocale),
+            : finalRes.diagnosticReason === "model_quota"
+              ? modelCapacityError(effectiveLocale)
+              : genericUnavailableError(effectiveLocale),
         diagnosticReason: finalRes.diagnosticReason,
       };
     }

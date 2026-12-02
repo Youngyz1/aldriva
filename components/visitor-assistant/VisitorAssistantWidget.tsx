@@ -181,6 +181,7 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
   const turnstileWidgetIdRef = useRef<string | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const wasOpenRef = useRef(false);
+  const isSubmittingRef = useRef(false);
 
   const dialogTitleId = useId();
   const inputId = useId();
@@ -336,7 +337,7 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
 
   const handleSubmit = async (event?: React.FormEvent) => {
     event?.preventDefault();
-    if (isPending) return;
+    if (isSubmittingRef.current || isPending) return;
 
     const trimmed = input.trim();
     if (!trimmed || trimmed.length > VISITOR_CHAT_MAX_MESSAGE_LENGTH) {
@@ -347,6 +348,8 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
       setErrorText(t.verificationPending);
       return;
     }
+
+    isSubmittingRef.current = true;
 
     const usedToken = turnstileToken;
     const userMessage: VisitorUiMessage = {
@@ -407,7 +410,11 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
           setErrorText(t.sessionExpiredNotice);
           setWidgetRenderNonce((n) => n + 1);
         } else {
-          setErrorText(mapVisitorAssistantError(response.status, locale));
+          setErrorText(
+            serverCode === "model_quota"
+              ? mapVisitorAssistantError("model_quota", locale)
+              : mapVisitorAssistantError(response.status, locale)
+          );
           if (!hasActiveSession) {
             resetTurnstile();
           }
@@ -442,6 +449,7 @@ export function VisitorAssistantWidget({ siteKey }: VisitorAssistantWidgetProps)
       }
     } finally {
       window.clearTimeout(timer);
+      isSubmittingRef.current = false;
       setIsPending(false);
     }
   };
