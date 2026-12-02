@@ -19,7 +19,13 @@ const MAX_HISTORY_ITEMS = 10;
 const MAX_HISTORY_ITEM_LENGTH = 800;
 const ALLOWED_BODY_FIELDS = new Set(["message", "locale", "history", "turnstileToken"]);
 
-function jsonError(error: string, status: number, extraHeaders?: Record<string, string>) {
+function jsonError(
+  error: string,
+  status: number,
+  reason: string,
+  extraHeaders?: Record<string, string>
+) {
+  console.warn(`[visitor-assistant] route=chat status=${status} reason=${reason}`);
   return NextResponse.json(
     { error },
     {
@@ -148,26 +154,25 @@ export async function POST(req: NextRequest) {
   // 1. Kill switch FIRST (before session creation, Turnstile, or model calls)
   const enabled = await isVisitorAssistantEnabled();
   if (!enabled) {
-    return jsonError("Service temporarily unavailable.", 503);
+    return jsonError("Service temporarily unavailable.", 503, "kill_switch_off");
   }
 
   // 2. Origin check
   if (!isAllowedRequestOrigin(req)) {
-    console.warn("[visitor-assistant] blocked: origin_denied");
-    return jsonError("Forbidden.", 403);
+    return jsonError("Forbidden.", 403, "origin_denied");
   }
 
   // 3. Content-Type & request size checks
   const contentType = req.headers.get("content-type")?.toLowerCase() ?? "";
   if (!contentType.includes("application/json")) {
-    return jsonError("Invalid request.", 415);
+    return jsonError("Invalid request.", 415, "invalid_content_type");
   }
 
   const contentLengthHeader = req.headers.get("content-length");
   if (contentLengthHeader) {
     const parsedLength = Number(contentLengthHeader);
     if (!Number.isFinite(parsedLength) || parsedLength > MAX_REQUEST_BYTES) {
-      return jsonError("Request too large.", 413);
+      return jsonError("Request too large.", 413, "payload_too_large");
     }
   }
 
@@ -175,31 +180,38 @@ export async function POST(req: NextRequest) {
   try {
     rawText = await req.text();
   } catch {
-    return jsonError("Invalid request.", 400);
+    return jsonError("Invalid request.", 400, "invalid_body");
   }
   if (Buffer.byteLength(rawText, "utf8") > MAX_REQUEST_BYTES) {
-    return jsonError("Request too large.", 413);
+    return jsonError("Request too large.", 413, "payload_too_large");
   }
 
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(rawText);
   } catch {
-    return jsonError("Invalid request.", 400);
+    return jsonError("Invalid request.", 400, "invalid_body");
   }
 
   const body = parseBody(parsedJson);
   if (!body.ok) {
-    return jsonError("Invalid request.", 400);
+    return jsonError("Invalid request.", 400, "invalid_body");
   }
 
   // 4. Fail-closed per-IP rate limits (applies to every request including session creation)
   const ipLimit = await checkVisitorIpRateLimits(req);
   if (!ipLimit.allowed) {
     const status = ipLimit.reason === "unavailable" ? 503 : 429;
+    const reason =
+      ipLimit.reason === "missing_client_ip"
+        ? "ip_unknown"
+        : ipLimit.reason === "unavailable"
+          ? "ip_limit_unavailable"
+          : "ip_rate_limited";
     return jsonError(
       status === 503 ? "Service temporarily unavailable." : "Too many requests.",
       status,
+      reason,
       ipLimit.retryAfter ? { "Retry-After": String(ipLimit.retryAfter) } : undefined
     );
   }
@@ -207,8 +219,7 @@ export async function POST(req: NextRequest) {
   // 5. Validate session secret strength before verifying or minting sessions
   const secretCheck = getValidatedVisitorSessionSecret();
   if (!secretCheck.ok) {
-    console.warn("[visitor-assistant] blocked: session_secret_unavailable");
-    return jsonError("Service temporarily unavailable.", 503);
+    return jsonError("Service temporarily unavailable.", 503, "session_secret_invalid");
   }
 
   // 6. Verify signed session cookie (signature + expiry BEFORE DB) or verify Turnstile
@@ -220,33 +231,37 @@ export async function POST(req: NextRequest) {
     const turn = await consumeVisitorSessionTurn(sessionCheck.sessionHash);
     if (!turn.allowed) {
       if (turn.reason === "unavailable" || turn.reason === "invalid_params") {
-        return jsonError("Service temporarily unavailable.", 503);
+        return jsonError("Service temporarily unavailable.", 503, "session_rpc_failed");
       }
-      return jsonError("Verification required.", 403);
+      return jsonError("Verification required.", 403, "session_turn_denied");
     }
     remainingMessages = turn.remaining;
   } else {
     if (!body.turnstileToken) {
-      return jsonError("Verification required.", 403);
+      return jsonError("Verification required.", 403, "turnstile_missing_token");
     }
     const turnstile = await verifyTurnstileToken(body.turnstileToken, clientIp(req));
     if (!turnstile.ok) {
-      console.warn("[visitor-assistant] blocked:", turnstile.reason ?? "turnstile_failed");
       const status = turnstile.reason === "missing_configuration" ? 503 : 403;
+      const reason =
+        turnstile.reason === "missing_configuration"
+          ? "turnstile_not_configured"
+          : "turnstile_failed";
       return jsonError(
         status === 503 ? "Service temporarily unavailable." : "Verification failed.",
-        status
+        status,
+        reason
       );
     }
 
     mintedCookie = mintVisitorSessionCookie();
     if (!mintedCookie) {
-      return jsonError("Service temporarily unavailable.", 503);
+      return jsonError("Service temporarily unavailable.", 503, "session_secret_invalid");
     }
 
     const turn = await consumeVisitorSessionTurn(mintedCookie.sessionHash);
     if (!turn.allowed) {
-      return jsonError("Service temporarily unavailable.", 503);
+      return jsonError("Service temporarily unavailable.", 503, "session_rpc_failed");
     }
     remainingMessages = turn.remaining;
   }
@@ -260,7 +275,14 @@ export async function POST(req: NextRequest) {
 
   if (!result.ok) {
     const status = result.code === "quota_exhausted" ? 429 : 503;
-    return jsonError(result.error, status);
+    const reason =
+      result.diagnosticReason ??
+      (result.code === "quota_exhausted"
+        ? "daily_cap_reached"
+        : result.code === "invalid_input"
+          ? "invalid_body"
+          : "model_error");
+    return jsonError(result.error, status, reason);
   }
 
   const res = NextResponse.json(

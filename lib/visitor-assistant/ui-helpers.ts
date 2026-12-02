@@ -15,36 +15,46 @@ export type TextSegment =
   | { type: "text"; value: string }
   | { type: "link"; label: string; href: string };
 
-const EXCLUDED_ROUTE_PATTERNS: readonly RegExp[] = [
-  /^\/admin(?:\/|$)/,
-  /^\/dashboard(?:\/|$)/,
-  /^\/checkout(?:\/|$)/,
-  /^\/payment(?:s)?(?:\/|$)/,
-  /^\/my-tickets(?:\/|$)/,
-  /^\/find-tickets(?:\/|$)/,
-  /^\/ticket-confirmation(?:\/|$)/,
-  /^\/donation-confirmation(?:\/|$)/,
-  /^\/events\/my-tickets(?:\/|$)/,
-  /^\/events\/[^/]+\/staff-scanner(?:\/|$)/,
-  /^\/events\/team\/(?:accept|redeem)(?:\/|$)/,
-  /^\/products\/order-confirmation(?:\/|$)/,
-  /^\/site\/[^/]+\/order-confirmation(?:\/|$)/,
-  /^\/rentals\/(?:lookup|print)(?:\/|$)/,
-  /^\/kitchen(?:\/|$)/,
-  /^\/courier(?:\/|$)/,
-  /^\/staff(?:\/|$)/,
-  /^\/website-preview(?:\/|$)/,
-  /^\/invitation\/(?!templates(?:\/|$))/,
+export const ALLOWED_PUBLIC_SECTION_PATTERNS: readonly RegExp[] = [
+  /^\/$/,
+  /^\/about(?:\/|$)/,
+  /^\/platform(?:\/|$)/,
+  /^\/privacy(?:\/|$)/,
+  /^\/terms(?:\/|$)/,
+  /^\/cookies(?:\/|$)/,
+  /^\/login(?:\/|$)/,
+  /^\/signup(?:\/|$)/,
+  /^\/invitations\/templates(?:\/|$)/,
+  /^\/invitations\/promote(?:\/|$)/,
+  /^\/templates(?:\/|$)/,
+  /^\/events$/,
+  /^\/events\/search(?:\/|$)/,
+  /^\/events\/city(?:\/|$)/,
+  /^\/events\/(?!my-tickets(?:\/|$)|team(?:\/|$))[^/]+$/,
+  /^\/fundraisers$/,
+  /^\/fundraisers\/(?:browse-all|close-to-target|just-launched|needs-momentum|search|trending)(?:\/|$)/,
+  /^\/fundraisers\/[^/]+$/,
+  /^\/articles(?:\/|$)/,
+  /^\/businesses(?:\/|$)/,
+  /^\/organizers(?:\/|$)/,
+  /^\/organizations(?:\/|$)/,
+  /^\/org(?:\/|$)/,
+  /^\/products$/,
+  /^\/products\/(?!library(?:\/|$)|order-confirmation(?:\/|$))[^/]+$/,
+  /^\/search(?:\/|$)/,
+  /^\/reviews(?:\/|$)/,
+  /^\/sponsors(?:\/|$)/,
+  /^\/things-to-do(?:\/|$)/,
 ];
 
 /**
- * Allows the floating Visitor Assistant button only on public pages.
- * Excludes /admin, /dashboard, checkout, payment, ticket, and worker/preview routes.
+ * Allows the floating Visitor Assistant button only on an explicit allow-list
+ * of public sections (after stripping an optional /en or /fr locale prefix).
  */
 export function isVisitorAssistantEligiblePath(pathname: string | null | undefined): boolean {
   if (!pathname || typeof pathname !== "string") return false;
   const withoutLocale = pathname.replace(/^\/(?:en|fr)(?=\/|$)/, "") || "/";
-  return !EXCLUDED_ROUTE_PATTERNS.some((re) => re.test(withoutLocale));
+  return ALLOWED_PUBLIC_SECTION_PATTERNS.some((re) => re.test(withoutLocale));
 }
 
 /**
@@ -153,4 +163,41 @@ export function mapVisitorAssistantError(
         ? "Erreur réseau. Vérifiez votre connexion et réessayez."
         : "Network error. Please check your connection and try again.";
   }
+}
+
+/**
+ * Maps Cloudflare Turnstile widget error codes to friendly EN/FR copy
+ * without ever exposing raw error codes to visitors.
+ */
+export function mapTurnstileErrorCode(
+  errorCode: string | number | undefined,
+  locale: VisitorLocale
+): string {
+  const fr = locale === "fr";
+  const code = errorCode !== undefined && errorCode !== null ? String(errorCode).trim() : "";
+
+  if (code === "110100" || code === "110110" || code === "110200") {
+    return fr
+      ? "La vérification de sécurité n'est pas disponible sur cette adresse pour le moment."
+      : "Security verification is unavailable on this address right now.";
+  }
+  if (code === "200100") {
+    return fr
+      ? "L'horloge de votre appareil semble décalée. Vérifiez la date et l'heure puis réessayez."
+      : "Your device clock appears out of sync. Please check your time settings and retry.";
+  }
+  if (code.startsWith("600")) {
+    return fr
+      ? "La vérification a pris trop de temps. Veuillez réessayayer."
+      : "Security verification timed out. Please try again.";
+  }
+  if (code.startsWith("300")) {
+    return fr
+      ? "La vérification automatique n'a pas abouti. Veuillez réessayayer."
+      : "Automated security verification did not complete. Please retry.";
+  }
+
+  return fr
+    ? "La vérification de sécurité a échoué. Veuillez réessayer ci-dessous."
+    : "Security verification failed. Please retry below.";
 }
