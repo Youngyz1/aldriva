@@ -15,9 +15,12 @@ import {
   mapVisitorAssistantError,
   parseVisitorMessageSegments,
   VISITOR_CHAT_MAX_MESSAGE_LENGTH,
+  type VisitorDraftSummary,
   type VisitorUiMessage,
 } from "@/lib/visitor-assistant/ui-helpers";
 import { getVisitorAssistantCapabilityCopy } from "@/lib/visitor-assistant/capabilities";
+import { normalizeVisitorDraftSummary } from "@/lib/visitor-assistant/draft-handoff-ui";
+import { VisitorDraftConfirmationCard } from "./VisitorDraftConfirmationCard";
 
 const TURNSTILE_SCRIPT_SRC =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
@@ -180,6 +183,8 @@ export function VisitorAssistantWidget({
   );
   const [cookieBannerVisible, setCookieBannerVisible] = useState(false);
   const [widgetRenderNonce, setWidgetRenderNonce] = useState(0);
+  const [pendingDraftSummary, setPendingDraftSummary] =
+    useState<VisitorDraftSummary | null>(null);
 
   const openButtonRef = useRef<HTMLButtonElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -429,13 +434,21 @@ export function VisitorAssistantWidget({
         return;
       }
 
-      const data = (await response.json()) as { reply?: string; proof?: string };
+      const data = (await response.json()) as {
+        reply?: string;
+        proof?: string;
+        draftSummary?: unknown;
+      };
       const replyText =
         typeof data.reply === "string" && data.reply.trim().length > 0
           ? data.reply.trim()
           : mapVisitorAssistantError(503, locale);
 
       setHasActiveSession(true);
+      if (draftHandoffEnabled && data.draftSummary) {
+        const draftSummary = normalizeVisitorDraftSummary(data.draftSummary);
+        if (draftSummary) setPendingDraftSummary(draftSummary);
+      }
       setMessages((prev) => [
         ...prev,
         {
@@ -607,6 +620,18 @@ export function VisitorAssistantWidget({
               >
                 {errorText}
               </div>
+            )}
+
+            {draftHandoffEnabled && pendingDraftSummary && (
+              <VisitorDraftConfirmationCard
+                summary={pendingDraftSummary}
+                locale={locale}
+                onUpdate={setPendingDraftSummary}
+                onCancel={() => {
+                  setPendingDraftSummary(null);
+                  window.requestAnimationFrame(() => inputRef.current?.focus());
+                }}
+              />
             )}
 
             <div ref={listEndRef} />
