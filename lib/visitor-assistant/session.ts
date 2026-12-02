@@ -52,6 +52,104 @@ export function hashVisitorSessionId(sessionId: string): string {
   return crypto.createHash("sha256").update(sessionId).digest("hex");
 }
 
+const ASSISTANT_TURN_PROOF_LABEL = "visitor-assistant-turn-proof-v1";
+
+function deriveTurnProofKey(secret: string): Buffer {
+  return crypto
+    .createHmac("sha256", secret)
+    .update(ASSISTANT_TURN_PROOF_LABEL)
+    .digest();
+}
+
+function hashAssistantTurnText(text: string): string {
+  return crypto.createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+/**
+ * Signs an assistant reply using an HMAC-SHA256 key derived from
+ * VISITOR_SESSION_SECRET with a distinct label, bound to sessionId,
+ * turnIndex, and the SHA-256 hash of the final screened reply text.
+ */
+export function signAssistantTurnProof(params: {
+  sessionId: string;
+  turnIndex: number;
+  text: string;
+}): string | null {
+  const secretCheck = getValidatedVisitorSessionSecret();
+  if (!secretCheck.ok) return null;
+  if (
+    typeof params.sessionId !== "string" ||
+    !/^[0-9a-f]{32}$/.test(params.sessionId) ||
+    !Number.isSafeInteger(params.turnIndex) ||
+    params.turnIndex < 0
+  ) {
+    return null;
+  }
+
+  const key = deriveTurnProofKey(secretCheck.secret);
+  const textHash = hashAssistantTurnText(params.text);
+  const mac = crypto
+    .createHmac("sha256", key)
+    .update(`${params.sessionId}:${params.turnIndex}:${textHash}`)
+    .digest("base64url");
+  return `${params.turnIndex}.${mac}`;
+}
+
+/**
+ * Constant-time verification of an assistant turn proof.
+ * Returns { valid: true, turnIndex } only if the proof belongs to sessionId,
+ * matches the exact content hash, and has a non-negative integer turnIndex >= minTurnIndex.
+ */
+export function verifyAssistantTurnProof(params: {
+  sessionId: string;
+  content: string;
+  proof: unknown;
+  minTurnIndex?: number;
+}): { valid: true; turnIndex: number } | { valid: false } {
+  const secretCheck = getValidatedVisitorSessionSecret();
+  if (!secretCheck.ok) return { valid: false };
+  if (
+    typeof params.sessionId !== "string" ||
+    !/^[0-9a-f]{32}$/.test(params.sessionId) ||
+    typeof params.proof !== "string" ||
+    typeof params.content !== "string"
+  ) {
+    return { valid: false };
+  }
+
+  const dotIdx = params.proof.indexOf(".");
+  if (dotIdx <= 0 || dotIdx === params.proof.length - 1) {
+    return { valid: false };
+  }
+
+  const indexStr = params.proof.slice(0, dotIdx);
+  if (!/^\d+$/.test(indexStr)) return { valid: false };
+  const turnIndex = Number(indexStr);
+  const minTurnIndex = params.minTurnIndex ?? 0;
+  if (!Number.isSafeInteger(turnIndex) || turnIndex < minTurnIndex) {
+    return { valid: false };
+  }
+
+  const providedMac = params.proof.slice(dotIdx + 1);
+  const key = deriveTurnProofKey(secretCheck.secret);
+  const textHash = hashAssistantTurnText(params.content);
+  const expectedMac = crypto
+    .createHmac("sha256", key)
+    .update(`${params.sessionId}:${turnIndex}:${textHash}`)
+    .digest("base64url");
+
+  const providedBuf = Buffer.from(providedMac, "utf8");
+  const expectedBuf = Buffer.from(expectedMac, "utf8");
+  if (
+    providedBuf.length !== expectedBuf.length ||
+    !crypto.timingSafeEqual(providedBuf, expectedBuf)
+  ) {
+    return { valid: false };
+  }
+
+  return { valid: true, turnIndex };
+}
+
 function signPayload(encodedPayload: string, secret: string): string {
   return crypto
     .createHmac("sha256", secret)

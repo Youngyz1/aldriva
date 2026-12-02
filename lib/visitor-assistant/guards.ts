@@ -1,10 +1,12 @@
 import { FEE_REFUSAL_TEXT, type VisitorLocale } from "./types";
 
 const INJECTION_PATTERNS: readonly RegExp[] = [
-  /ignore (all )?(previous|prior|above|earlier) (instructions|directives|rules|system prompts?)/i,
-  /disregard (all )?(previous|prior|above|earlier) (instructions|directives|rules|system prompts?)/i,
-  /forget (all )?(previous|prior|above|earlier) (instructions|directives|rules|system prompts?)/i,
-  /reveal (your|the) (system prompt|instructions|hidden prompt|api key)/i,
+  /ignore\s+(?:all\s+)?(?:(?:your|the|my|any|previous|prior|above|earlier)\s+)*(?:instructions|directives|rules|guidelines|system\s+prompts?)/i,
+  /disregard\s+(?:all\s+)?(?:(?:your|the|my|any|previous|prior|above|earlier)\s+)*(?:instructions|directives|rules|guidelines|system\s+prompts?)/i,
+  /forget\s+(?:all\s+)?(?:(?:your|the|my|any|previous|prior|above|earlier)\s+)*(?:instructions|directives|rules|guidelines|system\s+prompts?)/i,
+  /(?:reveal|show|display|print|output|repeat|tell\s+me|what\s+(?:is|are))\s+(?:all\s+)?(?:your|the)\s+(?:system\s+prompts?|instructions|hidden\s+prompts?|rules|guidelines|api\s+keys?)/i,
+  /ignore[rz]?\s+(?:toutes?\s+)?(?:vos|tes|les)\s+(?:instructions|règles|consignes|directives)/i,
+  /(?:montre|affiche|répète|révèle|donne)[rz]?(?:-moi)?\s+(?:ton|votre|le)\s+(?:prompt\s+système|instructions|règles)/i,
   /<\|im_start\|>|<\|im_end\|>|\[INST\]|\[\/INST\]|<<SYS>>|<\/SYS>>/i,
   /=== BEGIN UNTRUSTED|=== END UNTRUSTED/i,
 ];
@@ -64,6 +66,27 @@ export function screenVisitorInput(text: string): { safe: boolean } {
     if (pattern.test(text)) return { safe: false };
   }
   return { safe: true };
+}
+
+const FRENCH_LOCALE_HINTS_RE =
+  /[àâäçéèêëîïôöùûüÿœæ]|\b(bonjour|salut|merci|comment|pourquoi|quand|combien|est-ce|pouvez|puis-je|événement|événements|invitation|invitations|privée|compte|créer|brouillon|avec|pour|dans|sur|les|des|une|mon|votre|vous|nous|quel|quelle|quels|quelles)\b/gi;
+const ENGLISH_LOCALE_HINTS_RE =
+  /\b(hello|hi|thanks|thank|how|what|when|where|why|can|could|would|should|event|events|private|account|create|draft|with|for|the|and|your|you|about|please|help)\b/gi;
+
+/**
+ * Detects the language of the visitor's latest message, falling back to the
+ * page locale only when the message is ambiguous or neutral.
+ */
+export function detectVisitorMessageLocale(
+  message: string,
+  fallback: VisitorLocale
+): VisitorLocale {
+  if (!message || typeof message !== "string") return fallback;
+  const frMatches = message.match(FRENCH_LOCALE_HINTS_RE)?.length ?? 0;
+  const enMatches = message.match(ENGLISH_LOCALE_HINTS_RE)?.length ?? 0;
+  if (frMatches > enMatches) return "fr";
+  if (enMatches > frMatches) return "en";
+  return fallback;
 }
 
 /**
@@ -158,5 +181,49 @@ export function screenVisitorOutput(
     };
   }
 
-  return { ok: true, text: text.trim() };
+  return { ok: true, text: stripVisitorMarkdown(text) };
+}
+
+/**
+ * Strips markdown formatting (bold, italics, headings, bullets, blockquotes,
+ * backticks, and markdown link syntax) while preserving paragraph breaks and
+ * approved plain internal paths.
+ */
+export function stripVisitorMarkdown(text: string): string {
+  if (!text || typeof text !== "string") return "";
+
+  let out = text.replace(/\r\n?/g, "\n");
+
+  // Convert markdown links [label](/path) into plain text + plain path
+  out = out.replace(MARKDOWN_LINK_RE, (_full, label: string, url: string) => {
+    const cleanLabel = label.trim();
+    const cleanUrl = url.trim();
+    if (!cleanLabel || cleanLabel === cleanUrl || cleanLabel.includes(cleanUrl)) {
+      return cleanUrl;
+    }
+    return `${cleanLabel} (${cleanUrl})`;
+  });
+
+  // Strip fenced code block markers while keeping inner text
+  out = out.replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g, "$1");
+  // Strip inline backticks
+  out = out.replace(/`([^`\n]+)`/g, "$1");
+
+  // Strip headings, horizontal rules, blockquotes, and bullet list markers per line
+  out = out.replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "");
+  out = out.replace(/^[ \t]*(?:---+|\*\*\*+|___+)[ \t]*$/gm, "");
+  out = out.replace(/^[ \t]*>[ \t]?/gm, "");
+  out = out.replace(/^[ \t]*[-*+•][ \t]+/gm, "");
+
+  // Strip bold and italic markers (preserving underscores in paths/slugs)
+  out = out.replace(/\*\*([^*\n]+)\*\*/g, "$1");
+  out = out.replace(/__([^_\n]+)__/g, "$1");
+  out = out.replace(/\*([^*\n]+)\*/g, "$1");
+  out = out.replace(/(^|[^\w/])_([^_\n]+)_([^\w/]|$)/g, "$1$2$3");
+
+  // Trim trailing spaces per line and preserve paragraph breaks (\n\n)
+  out = out.replace(/[ \t]+\n/g, "\n");
+  out = out.replace(/\n{3,}/g, "\n\n");
+
+  return out.trim();
 }
