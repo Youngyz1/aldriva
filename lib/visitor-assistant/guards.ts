@@ -158,5 +158,48 @@ export function screenVisitorOutput(
     };
   }
 
-  return { ok: true, text: text.trim() };
+  return { ok: true, text: stripVisitorMarkdown(text) };
+}
+
+/**
+ * Strips markdown formatting (bold, italics, headings, bullets, blockquotes,
+ * backticks, and markdown link syntax) while preserving paragraph breaks and
+ * approved plain internal paths.
+ */
+export function stripVisitorMarkdown(text: string): string {
+  if (!text || typeof text !== "string") return "";
+
+  let out = text.replace(/\r\n?/g, "\n");
+
+  // Convert markdown links [label](/path) into plain text + plain path
+  out = out.replace(MARKDOWN_LINK_RE, (_full, label: string, url: string) => {
+    const cleanLabel = label.trim();
+    const cleanUrl = url.trim();
+    if (!cleanLabel || cleanLabel === cleanUrl || cleanLabel.includes(cleanUrl)) {
+      return cleanUrl;
+    }
+    return `${cleanLabel} (${cleanUrl})`;
+  });
+
+  // Strip fenced code block markers while keeping inner text
+  out = out.replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g, "$1");
+  // Strip inline backticks
+  out = out.replace(/`([^`\n]+)`/g, "$1");
+
+  // Strip headings, blockquotes, and bullet list markers per line
+  out = out.replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "");
+  out = out.replace(/^[ \t]*>[ \t]?/gm, "");
+  out = out.replace(/^[ \t]*[-*+•][ \t]+/gm, "");
+
+  // Strip bold and italic markers (preserving underscores in paths/slugs)
+  out = out.replace(/\*\*([^*\n]+)\*\*/g, "$1");
+  out = out.replace(/__([^_\n]+)__/g, "$1");
+  out = out.replace(/\*([^*\n]+)\*/g, "$1");
+  out = out.replace(/(^|[^\w/])_([^_\n]+)_([^\w/]|$)/g, "$1$2$3");
+
+  // Trim trailing spaces per line and preserve paragraph breaks (\n\n)
+  out = out.replace(/[ \t]+\n/g, "\n");
+  out = out.replace(/\n{3,}/g, "\n\n");
+
+  return out.trim();
 }
