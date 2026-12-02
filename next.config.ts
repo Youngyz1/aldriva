@@ -79,6 +79,8 @@ const cspDirectives = [
     "https://open.spotify.com",
     "https://embed-cdn.spotifycdn.com",
     "https://w.soundcloud.com",
+    // Cloudflare Turnstile explicit widget script (loaded only when Visitor Assistant opens).
+    "https://challenges.cloudflare.com",
   ],
   [
     "style-src",
@@ -122,6 +124,7 @@ const cspDirectives = [
     "https://www.google-analytics.com",
     "https://*.google-analytics.com",
     "https://ipwho.is",
+    "https://challenges.cloudflare.com",
     isDev ? "ws:" : "",
     isDev ? "http://localhost:*" : "",
     isDev ? "http://127.0.0.1:*" : "",
@@ -143,6 +146,7 @@ const cspDirectives = [
     "https://maps.google.com",
     "https://www.google.com",
     "https://*.google.com",
+    "https://challenges.cloudflare.com",
   ],
   // Spotify's iFrame API uses blob-backed workers; keep them scoped to the page's own origin.
   ["worker-src", "'self'", "blob:"],

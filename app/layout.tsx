@@ -11,6 +11,7 @@ import { PrivacySafeGoogleAnalytics } from "@/components/PrivacySafeGoogleAnalyt
 import { rootMetadata, getWebsiteJsonLd } from "@/lib/root-metadata";
 import { PlatformThemeBootstrap } from "@/components/PlatformThemeBootstrap";
 import { PlatformThemeProvider } from "@/components/PlatformThemeProvider";
+import { VisitorAssistantLoader } from "@/components/visitor-assistant/VisitorAssistantLoader";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -82,6 +83,9 @@ export default function RootLayout({
                   bottom on short pages, while workspace layouts fill the space. */}
               <div className="flex min-h-0 flex-1 flex-col">{children}</div>
               <CookieConsent />
+              <Suspense fallback={null}>
+                <VisitorAssistantLoader />
+              </Suspense>
               <Suspense fallback={null}>
                 <PrivacySafeGoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID} />
               </Suspense>

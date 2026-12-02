@@ -309,6 +309,15 @@ export const RATE_LIMITS = {
   rentalQuoteIp: { limit: 60, windowSeconds: 60 },
   /** Phase 13: Organizer AI Assistant chat rate limit (20 messages per minute per user/org). */
   organizerAiChat: { limit: 20, windowSeconds: 60 },
+  /** Visitor Assistant: fail-closed per-IP burst and daily caps (configurable via env). */
+  visitorAssistantIpBurst: {
+    limit: positiveIntegerEnv("VISITOR_ASSISTANT_IP_BURST_LIMIT", 15),
+    windowSeconds: positiveIntegerEnv("VISITOR_ASSISTANT_IP_BURST_WINDOW_SECONDS", 60),
+  },
+  visitorAssistantIpDaily: {
+    limit: positiveIntegerEnv("VISITOR_ASSISTANT_IP_DAILY_LIMIT", 100),
+    windowSeconds: positiveIntegerEnv("VISITOR_ASSISTANT_IP_DAILY_WINDOW_SECONDS", 86400),
+  },
 } as const;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;
