@@ -1,6 +1,6 @@
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { jsonError, jsonOk, parseJsonBody, requirePosImportAuth, rpcErrorResponse } from "@/lib/pos/import-route";
-import { groupCommitWarningErrorRows, normalizeCommitChunkResult } from "@/lib/pos/import-route-pure";
+import { normalizeCommitChunkResult, readCommitWarningRows } from "@/lib/pos/import-route-pure";
 export const maxDuration = 60;
 
 type Body = { batchId?: string };
@@ -34,11 +34,9 @@ export async function POST(request: Request): Promise<Response> {
 
     let warningRowsCount = 0;
     let warningRows: Array<{ row_number: number; warnings: string[]; draft_incomplete_fields: string[] }> = [];
+    let warningsUnavailable = false;
     if (complete) {
-      const allErrRows: Array<{ row_number: number; field: string | null; code: string; message: string }> = [];
-      const pageSize = 1000;
-      for (let from = 0; from < 25000; from += pageSize) {
-        const to = from + pageSize - 1;
+      const warningRead = await readCommitWarningRows(async (from, to) => {
         const { data: errRows, error: errReadErr } = await supabase
           .from("pos_import_row_errors")
           .select("row_number, field, code, message")
@@ -46,14 +44,14 @@ export async function POST(request: Request): Promise<Response> {
           .eq("severity", "warning")
           .order("row_number", { ascending: true })
           .range(from, to);
-        if (errReadErr) break;
-        const page = (errRows ?? []) as Array<{ row_number: number; field: string | null; code: string; message: string }>;
-        allErrRows.push(...page);
-        if (page.length < pageSize) break;
-      }
-      const grouped = groupCommitWarningErrorRows(allErrRows);
-      warningRowsCount = grouped.length;
-      warningRows = grouped.slice(0, 50);
+        return {
+          data: (errRows ?? null) as Array<{ row_number: number; field: string | null; code: string; message: string }> | null,
+          error: errReadErr,
+        };
+      });
+      warningRowsCount = warningRead.warningRowsCount;
+      warningRows = warningRead.warningRows;
+      warningsUnavailable = warningRead.warningsUnavailable;
     }
 
     return jsonOk({
@@ -64,6 +62,7 @@ export async function POST(request: Request): Promise<Response> {
       raw: norm.raw,
       warningRowsCount,
       warningRows,
+      warningsUnavailable,
     });
   } catch {
     return jsonError(500, "internal_error", "Import request failed.");

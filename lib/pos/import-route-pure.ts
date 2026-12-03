@@ -81,24 +81,6 @@ export type PosImportWarningRow = {
   draft_incomplete_fields: string[];
 };
 
-export function mapCommitWarningRows(rows: unknown[]): PosImportWarningRow[] {
-  return (rows ?? []).map((r) => {
-    const row = r && typeof r === "object" ? (r as Record<string, unknown>) : {};
-    const result = row.result && typeof row.result === "object" ? (row.result as Record<string, unknown>) : {};
-    const warnings = Array.isArray(result.warnings)
-      ? (result.warnings as unknown[]).filter((w): w is string => typeof w === "string")
-      : [];
-    const draftFields = Array.isArray(result.draft_incomplete_fields)
-      ? (result.draft_incomplete_fields as unknown[]).filter((w): w is string => typeof w === "string")
-      : [];
-    return {
-      row_number: Number(row.row_number ?? 0),
-      warnings,
-      draft_incomplete_fields: draftFields,
-    };
-  });
-}
-
 export type PosImportRowErrorRow = {
   row_number?: number | null;
   field?: string | null;
@@ -125,4 +107,24 @@ export function groupCommitWarningErrorRows(rows: PosImportRowErrorRow[]): PosIm
   return [...byRow.entries()]
     .sort((a, b) => a[0] - b[0])
     .map(([row_number, v]) => ({ row_number, warnings: v.warnings, draft_incomplete_fields: v.draft_incomplete_fields }));
+}
+
+export async function readCommitWarningRows(
+  readPage: (from: number, to: number) => Promise<{ data: PosImportRowErrorRow[] | null; error: unknown }>,
+  pageSize = 1000,
+  maxRows = 25000,
+): Promise<{ warningRowsCount: number; warningRows: PosImportWarningRow[]; warningsUnavailable: boolean }> {
+  const allErrRows: PosImportRowErrorRow[] = [];
+  for (let from = 0; from < maxRows; from += pageSize) {
+    const to = from + pageSize - 1;
+    const { data, error } = await readPage(from, to);
+    if (error) {
+      return { warningRowsCount: 0, warningRows: [], warningsUnavailable: true };
+    }
+    const page = (data ?? []) as PosImportRowErrorRow[];
+    allErrRows.push(...page);
+    if (page.length < pageSize) break;
+  }
+  const grouped = groupCommitWarningErrorRows(allErrRows);
+  return { warningRowsCount: grouped.length, warningRows: grouped.slice(0, 50), warningsUnavailable: false };
 }
