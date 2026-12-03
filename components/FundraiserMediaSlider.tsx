@@ -9,8 +9,6 @@ import Link from "next/link";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { safeImageSrc } from "@/lib/image-url";
 import LocalBrandedPlaceholder from "@/components/ui/LocalBrandedPlaceholder";
-import { useTranslations } from "next-intl";
-import { isDemoMode } from "@/lib/demo-mode";
 import {
   Carousel,
   CarouselContent,
@@ -61,8 +59,6 @@ export default function FundraiserMediaSlider({
   organizerProfileUrl?: string | null;
   variant?: "default" | "green";
 }) {
-  const tDemo = useTranslations("Demo");
-  const demoMode = isDemoMode();
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const [showShareMenu, setShowShareMenu] = useState(false);
   const [api, setApi] = useState<CarouselApi>();
@@ -219,28 +215,22 @@ export default function FundraiserMediaSlider({
                         {slide.story.excerpt}
                       </p>
                       <div className="mt-3 flex items-center justify-between gap-3">
-                        {demoMode ? (
-                          <span className="truncate text-sm font-bold text-zinc-700">
-                            {tDemo("sampleCampaign")}
-                          </span>
-                        ) : (
-                          <div className="flex min-w-0 items-center gap-2">
-                            <div className="flex -space-x-2">
-                              {slide.story.donorNames.slice(0, 3).map((name, index) => (
-                                <div
-                                  key={index}
-                                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-white bg-zinc-100 text-xs font-black text-zinc-700"
-                                >
-                                  {initial(name)}
-                                </div>
-                              ))}
-                            </div>
-                            <span className="truncate text-sm font-bold text-zinc-700">
-                              {slide.story.donorCount.toLocaleString()}{" "}
-                              {slide.story.donorCount === 1 ? "donor" : "donors"}
-                            </span>
+                        <div className="flex min-w-0 items-center gap-2">
+                          <div className="flex -space-x-2">
+                            {slide.story.donorNames.slice(0, 3).map((name, index) => (
+                              <div
+                                key={index}
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-white bg-zinc-100 text-xs font-black text-zinc-700"
+                              >
+                                {initial(name)}
+                              </div>
+                            ))}
                           </div>
-                        )}
+                          <span className="truncate text-sm font-bold text-zinc-700">
+                            {slide.story.donorCount.toLocaleString()}{" "}
+                            {slide.story.donorCount === 1 ? "donor" : "donors"}
+                          </span>
+                        </div>
                         <button
                           type="button"
                           onClick={() => {
@@ -262,28 +252,22 @@ export default function FundraiserMediaSlider({
                         {slide.story.excerpt}
                       </p>
                       <div className="mt-3 flex items-center justify-between gap-3">
-                        {demoMode ? (
-                          <span className="truncate text-sm font-bold text-zinc-700">
-                            {tDemo("sampleCampaign")}
-                          </span>
-                        ) : (
-                          <div className="flex min-w-0 items-center gap-2">
-                            <div className="flex -space-x-2">
-                              {slide.story.donorNames.slice(0, 3).map((name, index) => (
-                                <div
-                                  key={index}
-                                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-white bg-zinc-100 text-xs font-black text-zinc-700"
-                                >
-                                  {initial(name)}
-                                </div>
-                              ))}
-                            </div>
-                            <span className="truncate text-sm font-bold text-zinc-700">
-                              {slide.story.donorCount.toLocaleString()}{" "}
-                              {slide.story.donorCount === 1 ? "donor" : "donors"}
-                            </span>
+                        <div className="flex min-w-0 items-center gap-2">
+                          <div className="flex -space-x-2">
+                            {slide.story.donorNames.slice(0, 3).map((name, index) => (
+                              <div
+                                key={index}
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-white bg-zinc-100 text-xs font-black text-zinc-700"
+                              >
+                                {initial(name)}
+                              </div>
+                            ))}
                           </div>
-                        )}
+                          <span className="truncate text-sm font-bold text-zinc-700">
+                            {slide.story.donorCount.toLocaleString()}{" "}
+                            {slide.story.donorCount === 1 ? "donor" : "donors"}
+                          </span>
+                        </div>
                         <button
                           type="button"
                           onClick={() => {

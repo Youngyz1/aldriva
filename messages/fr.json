@@ -2542,6 +2542,8 @@
     "previewNotice": "Aperçu de la plateforme – tout le contenu affiché est constitué de données d'exemple",
     "fundraisersHeroHeadline": "Campagnes d'exemple – aperçu de la plateforme",
     "sampleCampaign": "Campagne d'exemple",
+    "demoCampaignBlocked": "Campagne d'exemple – les dons ne sont pas disponibles",
+    "demoEventBlocked": "Événement d'exemple – les billets ne sont pas disponibles",
     "paymentsTestMode": "Paiements en mode test"
   }
 }

@@ -116,8 +116,8 @@ const getCachedPlatformStats = unstable_cache(
   async () => {
     const [{ count: totalEvents }, { count: totalFundraisers }, { count: totalOrganizers }] =
       await Promise.all([
-        supabase.from("events").select("id", { count: "exact", head: true }).eq("visibility", "public").eq("status", "approved"),
-        supabase.from("fundraisers").select("id", { count: "exact", head: true }),
+        supabase.from("events").select("id", { count: "exact", head: true }).eq("visibility", "public").eq("status", "approved").eq("is_demo", false),
+        supabase.from("fundraisers").select("id", { count: "exact", head: true }).eq("is_demo", false),
         supabase.from("organizers").select("id", { count: "exact", head: true }).eq("visibility", "public"),
       ]);
     return { totalEvents: totalEvents ?? 0, totalFundraisers: totalFundraisers ?? 0, totalOrganizers: totalOrganizers ?? 0 };

@@ -6,6 +6,7 @@ import { enforceRateLimit } from "@/lib/rate-limit";
 import { tagCryptoOrderId, getNowPaymentsConfig } from "@/lib/cryptoPayment";
 import { getSiteUrl } from "@/lib/site-url";
 import { resolveTicketCheckoutPricing } from "@/lib/ticket-pricing";
+import { DEMO_DONATION_BLOCKED, isDemoRecord } from "@/lib/demo-records";
 
 if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
   throw new Error("SUPABASE_SERVICE_ROLE_KEY is not set.");
@@ -85,12 +86,21 @@ export async function POST(req: NextRequest) {
       // Look up fundraiser by slug
       const { data: fundraiser, error: fundErr } = await supabaseAdmin
         .from("fundraisers")
-        .select("id, title")
+        .select("id, title, is_demo")
         .eq("slug", fundraiserSlug)
         .maybeSingle();
 
       if (fundErr || !fundraiser) {
         return NextResponse.json({ error: "Fundraiser not found." }, { status: 404 });
+      }
+
+      // Demo campaigns never take money: refuse before the NOWPayments
+      // invoice is created or a pending donation row is written.
+      if (isDemoRecord(fundraiser)) {
+        return NextResponse.json(
+          { error: DEMO_DONATION_BLOCKED },
+          { status: 403 }
+        );
       }
 
       fundraiserId = fundraiser.id;

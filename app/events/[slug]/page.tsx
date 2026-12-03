@@ -57,7 +57,7 @@ type OptionalEventFields = {
 const getEventBySlug = cache(async (slug: string) => {
   const { data: event } = await supabase
     .from("events")
-    .select("id, title, slug, description, banner, city, venue, event_date, category, organizer_id, visibility, user_id, latitude, longitude, review_count, average_rating, source_organizer_name, source_organizer_url, source_url, created_at, status, kind")
+    .select("id, title, slug, description, banner, city, venue, event_date, category, organizer_id, visibility, user_id, latitude, longitude, review_count, average_rating, source_organizer_name, source_organizer_url, source_url, created_at, status, kind, is_demo")
     .eq("slug", slug)
     .is("deleted_at", null)
     .maybeSingle();
@@ -867,6 +867,7 @@ export default async function EventPage({
               tickets={tickets || []}
               lowestPrice={lowestPrice}
               defaultCountry={defaultCountry}
+              isDemo={(event as { is_demo?: boolean | null }).is_demo === true}
             />
           </div>
         </div>

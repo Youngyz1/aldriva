@@ -2542,6 +2542,8 @@
     "previewNotice": "Platform preview – all content shown is sample data",
     "fundraisersHeroHeadline": "Sample campaigns – platform preview",
     "sampleCampaign": "Sample campaign",
+    "demoCampaignBlocked": "Sample campaign – donations not available",
+    "demoEventBlocked": "Sample event – tickets not available",
     "paymentsTestMode": "Payments in test mode"
   }
 }

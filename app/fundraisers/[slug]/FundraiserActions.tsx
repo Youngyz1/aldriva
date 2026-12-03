@@ -6,7 +6,6 @@ import { money } from "@/lib/format";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import ProgressRing from "@/components/ui/ProgressRing";
 import { useTranslations } from "next-intl";
-import { isDemoMode } from "@/lib/demo-mode";
 
 export function ShareFundraiserButton({
   title,
@@ -69,6 +68,7 @@ export default function FundraiserFloatingActions({
   donationCount,
   donationCardId = "main-donation-card",
   variant = "default",
+  isDemo = false,
 }: {
   title: string;
   slug: string;
@@ -78,9 +78,10 @@ export default function FundraiserFloatingActions({
   donationCount?: number;
   donationCardId?: string;
   variant?: "default" | "green";
+  /** Demo campaign: figures stay visible, the donate action is disabled. */
+  isDemo?: boolean;
 }) {
   const tDemo = useTranslations("Demo");
-  const demoMode = isDemoMode();
   const [isFloatingVisible, setIsFloatingVisible] = useState(false);
   const isGreen = variant === "green";
 
@@ -126,37 +127,31 @@ export default function FundraiserFloatingActions({
       aria-hidden={!isFloatingVisible}
     >
       <div className="mx-auto max-w-xl flex flex-col gap-2.5">
-        {demoMode ? (
-          <p className="text-xs sm:text-sm font-black text-zinc-700">
-            {tDemo("sampleCampaign")}
-          </p>
-        ) : (
-          <div className="flex items-center gap-3">
-            <div className="shrink-0">
-              <ProgressRing
-                percentage={percentage}
-                size={44}
-                strokeWidth={4.5}
-                showDetails={true}
-                animated={false}
-                textColor="text-brand-900"
-                trackColor="#d1fae5"
-                progressColor="#059669"
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs sm:text-sm font-black text-zinc-950 truncate leading-tight">
-                {money(raised)} raised
-                <span className="font-semibold text-zinc-500 text-xs ml-1">of {money(goal)}</span>
-              </p>
-              {donationCount !== undefined && (
-                <p className="text-[11px] font-semibold text-zinc-500 leading-tight">
-                  {donationCount.toLocaleString()} donation{donationCount === 1 ? "" : "s"}
-                </p>
-              )}
-            </div>
+        <div className="flex items-center gap-3">
+          <div className="shrink-0">
+            <ProgressRing
+              percentage={percentage}
+              size={44}
+              strokeWidth={4.5}
+              showDetails={true}
+              animated={false}
+              textColor="text-brand-900"
+              trackColor="#d1fae5"
+              progressColor="#059669"
+            />
           </div>
-        )}
+          <div className="min-w-0 flex-1">
+            <p className="text-xs sm:text-sm font-black text-zinc-950 truncate leading-tight">
+              {money(raised)} raised
+              <span className="font-semibold text-zinc-500 text-xs ml-1">of {money(goal)}</span>
+            </p>
+            {donationCount !== undefined && (
+              <p className="text-[11px] font-semibold text-zinc-500 leading-tight">
+                {donationCount.toLocaleString()} donation{donationCount === 1 ? "" : "s"}
+              </p>
+            )}
+          </div>
+        </div>
 
         <div className="flex gap-2.5">
           <ShareFundraiserButton
@@ -168,17 +163,26 @@ export default function FundraiserFloatingActions({
                 : "flex flex-1 min-h-[44px] items-center justify-center gap-2 rounded-full bg-brand-900 px-4 text-xs sm:text-sm font-black text-brand-300 shadow-sm transition hover:bg-brand-950 active:scale-[0.98]"
             }
           />
-          <a
-            href={`/fundraisers/${slug}/donate`}
-            tabIndex={isFloatingVisible ? 0 : -1}
-            className={
-              isGreen
-                ? "flex flex-1 min-h-[44px] items-center justify-center rounded-full bg-lime-400 px-4 text-xs sm:text-sm font-black text-emerald-950 shadow-sm transition hover:bg-lime-300 active:scale-[0.98]"
-                : "flex flex-1 min-h-[44px] items-center justify-center rounded-full bg-brand-300 px-4 text-xs sm:text-sm font-black text-brand-900 shadow-sm transition hover:bg-brand-400 active:scale-[0.98]"
-            }
-          >
-            Donate now
-          </a>
+          {isDemo ? (
+            <span
+              aria-disabled="true"
+              className="flex flex-1 min-h-[44px] cursor-not-allowed items-center justify-center rounded-full bg-zinc-200 px-3 text-center text-[11px] font-black text-zinc-500"
+            >
+              {tDemo("demoCampaignBlocked")}
+            </span>
+          ) : (
+            <a
+              href={`/fundraisers/${slug}/donate`}
+              tabIndex={isFloatingVisible ? 0 : -1}
+              className={
+                isGreen
+                  ? "flex flex-1 min-h-[44px] items-center justify-center rounded-full bg-lime-400 px-4 text-xs sm:text-sm font-black text-emerald-950 shadow-sm transition hover:bg-lime-300 active:scale-[0.98]"
+                  : "flex flex-1 min-h-[44px] items-center justify-center rounded-full bg-brand-300 px-4 text-xs sm:text-sm font-black text-brand-900 shadow-sm transition hover:bg-brand-400 active:scale-[0.98]"
+              }
+            >
+              Donate now
+            </a>
+          )}
         </div>
       </div>
     </div>

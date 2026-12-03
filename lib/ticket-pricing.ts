@@ -19,6 +19,7 @@ import {
   type SectionDefinition,
   type TicketTypeSummary,
 } from "@/lib/seating";
+import { DEMO_TICKET_BLOCKED, isDemoRecord } from "@/lib/demo-records";
 
 export const TICKET_MAX_QUANTITY = 100;
 
@@ -73,7 +74,7 @@ export async function resolveTicketCheckoutPricing(
   // tickets (their guests arrive via personal invitation links instead).
   const { data: event, error: eventError } = await supabaseAdmin
     .from("events")
-    .select("id, title, slug, status, kind, deleted_at")
+    .select("id, title, slug, status, kind, deleted_at, is_demo")
     .eq("id", eventId)
     .maybeSingle();
 
@@ -85,6 +86,12 @@ export async function resolveTicketCheckoutPricing(
     (event as { kind?: string | null }).kind === "invitation"
   ) {
     return fail(404, "This event is not available for ticket sales.");
+  }
+
+  // Demo events render, but never sell a ticket — block before any order,
+  // hold, Stripe session/PaymentIntent or NOWPayments invoice exists.
+  if (isDemoRecord(event)) {
+    return fail(403, DEMO_TICKET_BLOCKED);
   }
 
   // 2. Ticket must exist AND belong to this event. Its DB price is law —
