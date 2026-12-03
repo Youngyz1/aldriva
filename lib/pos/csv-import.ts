@@ -220,6 +220,87 @@ export function suggestMapping(headers: string[]): Partial<Record<PosImportNorma
   return suggestions;
 }
 
+export type InspectCsvHeadersResult =
+  | { refused: false; headers: string[] }
+  | { refused: true; refusal: PosImportRowError; rows: []; errors: PosImportRowError[] };
+
+/** Header inspection using the same parser internals and refusal rules as parseCsv up to and including duplicate headers. */
+export function inspectCsvHeaders(textOrBytes: string | Uint8Array): InspectCsvHeadersResult {
+  const rawBytes =
+    typeof textOrBytes === "string" ? new TextEncoder().encode(textOrBytes) : textOrBytes;
+  if (rawBytes.byteLength > MAX_FILE_BYTES) {
+    const r = fileRefusal("csv_file_too_large", `File exceeds ${MAX_FILE_BYTES} bytes (2 MB limit)`);
+    return { refused: true, refusal: r.refusal!, rows: [], errors: r.errors };
+  }
+  if (hasBinaryOrXlsxSignature(rawBytes)) {
+    const r = fileRefusal("csv_binary_file", "Binary/XLSX content is not allowed; save as CSV UTF-8 (comma delimited)");
+    return { refused: true, refusal: r.refusal!, rows: [], errors: r.errors };
+  }
+
+  let decoded: string;
+  if (typeof textOrBytes === "string") {
+    decoded = textOrBytes;
+  } else {
+    try {
+      decoded = new TextDecoder("utf-8", { fatal: true }).decode(textOrBytes);
+    } catch {
+      const r = fileRefusal("csv_bad_encoding", "File is not valid UTF-8. Save as CSV UTF-8 (comma delimited)");
+      return { refused: true, refusal: r.refusal!, rows: [], errors: r.errors };
+    }
+  }
+  const text = stripBom(decoded);
+  if (text.trim() === "") {
+    const r = fileRefusal("csv_empty_file", "CSV file is empty");
+    return { refused: true, refusal: r.refusal!, rows: [], errors: r.errors };
+  }
+
+  const firstLineEnd = text.search(/\r\n|\n|\r/);
+  const headerLine = firstLineEnd === -1 ? text : text.slice(0, firstLineEnd);
+  if (detectBadDelimiter(headerLine)) {
+    const r = fileRefusal("csv_bad_delimiter", "CSV delimiter must be comma. Save as CSV UTF-8 (comma delimited)");
+    return { refused: true, refusal: r.refusal!, rows: [], errors: r.errors };
+  }
+
+  const { records, parseError } = parseCsvRecords(text);
+  if (parseError) {
+    return { refused: true, refusal: parseError, rows: [], errors: [parseError] };
+  }
+  if (records.length === 0) {
+    const r = fileRefusal("csv_empty_file", "CSV file is empty");
+    return { refused: true, refusal: r.refusal!, rows: [], errors: r.errors };
+  }
+
+  const headerRecord = records[0];
+  const headers = headerRecord.cells.map((h) => h.replace(/^\uFEFF/, ""));
+  if (headers.length > MAX_COLUMNS) {
+    const r = fileRefusal("csv_too_many_columns", `CSV has ${headers.length} columns; max is ${MAX_COLUMNS}`);
+    return { refused: true, refusal: r.refusal!, rows: [], errors: r.errors };
+  }
+  for (let i = 0; i < headers.length; i += 1) {
+    if (headers[i].length > MAX_CELL_CHARS) {
+      const r = fileRefusal("csv_cell_too_large", `Header column ${i + 1} exceeds ${MAX_CELL_CHARS} characters`);
+      return { refused: true, refusal: r.refusal!, rows: [], errors: r.errors };
+    }
+  }
+
+  const headerIndexByNorm = new Map<string, number[]>();
+  headers.forEach((h, idx) => {
+    const norm = normalizeHeaderToken(h);
+    if (!norm) return;
+    const arr = headerIndexByNorm.get(norm) ?? [];
+    arr.push(idx);
+    headerIndexByNorm.set(norm, arr);
+  });
+  for (const [, idxs] of headerIndexByNorm.entries()) {
+    if (idxs.length > 1) {
+      const r = fileRefusal("csv_duplicate_header", `Duplicate header "${headers[idxs[0]]}" (${normalizeHeaderToken(headers[idxs[0]])})`);
+      return { refused: true, refusal: r.refusal!, rows: [], errors: r.errors };
+    }
+  }
+
+  return { refused: false, headers };
+}
+
 function hasBinaryOrXlsxSignature(input: string | Uint8Array): boolean {
   const bytes =
     typeof input === "string"

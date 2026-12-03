@@ -21,5 +21,10 @@ export default async function BusinessPosPage({
   const access = await getPosAccess(id);
   if (!access.canView) return notFound();
 
-  return <PosPlaceholder />;
+  return (
+    <PosPlaceholder
+      settingsHref={`/dashboard/businesses/${id}/pos/settings`}
+      importHref={`/dashboard/businesses/${id}/pos/import`}
+    />
+  );
 }
