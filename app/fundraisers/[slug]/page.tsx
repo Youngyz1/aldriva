@@ -25,7 +25,6 @@ import { calculateFundraisingPercentage } from "@/lib/fundraising-progress";
 import DonorList from "@/components/DonorList";
 import RelatedFundraiserCarousel from "@/components/RelatedFundraiserCarousel";
 import { getTranslations } from "next-intl/server";
-import { isDemoMode } from "@/lib/demo-mode";
 import {
   getFundraiserBySlug,
   getOptionalFundraiserFields,
@@ -211,13 +210,15 @@ export default async function FundraiserPage({
   const { data: fundraiser } = await supabaseAdmin
     .from("fundraisers")
     .select(
-      "id, title, slug, banner, image_url, goal, raised, raised_amount, organizer_id, organizer, story, category, created_at, review_count, average_rating, user_id, status, rejection_reason"
+      "id, title, slug, banner, image_url, goal, raised, raised_amount, organizer_id, organizer, story, category, created_at, review_count, average_rating, user_id, status, rejection_reason, is_demo"
     )
     .eq("slug", slug)
     .is("deleted_at", null)
     .maybeSingle();
 
   if (!fundraiser) return notFound();
+
+  const isDemo = fundraiser.is_demo === true;
 
   // Visibility gate: 'published' is public; 'pending_review'/'rejected' are
   // visible only to the owner (by user_id or an owned organizer) or an admin.
@@ -374,6 +375,7 @@ export default async function FundraiserPage({
         donateSlug={fundraiser.slug}
         hideButtons={true}
         variant="hero"
+        isDemo={isDemo}
       />
     ),
   });
@@ -390,7 +392,6 @@ export default async function FundraiserPage({
   }
   const updates = (updatesResult.data ?? []) as UpdateRow[];
   const donationCount = donationsResult.count ?? recentDonors.length;
-  const demoMode = isDemoMode();
   const tDemo = await getTranslations("Demo");
   const percentage = calculateFundraisingPercentage(raised, goal);
   // `story` is the real column; there is no `description`/`short_description`.
@@ -509,10 +510,19 @@ export default async function FundraiserPage({
             FundraiserFloatingActions' scroll observer (see
             FundraiserActions.tsx). */}
         <section id="main-donation-card" className="min-w-0 space-y-5">
-          {demoMode ? (
-            <div>
-              <p className="text-lg font-black text-zinc-700">
-                {tDemo("sampleCampaign")}
+          <div className="flex items-center gap-4">
+            <div className="shrink-0">
+              <ProgressRing percentage={percentage} size={72} strokeWidth={7} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-2xl font-black tracking-tight text-zinc-950 leading-tight">
+                {money(raised)} raised
+              </p>
+              <p className="text-lg font-medium text-zinc-500 leading-snug">
+                of {money(goal)} USD
+              </p>
+              <p className="text-xs font-semibold text-zinc-500 mt-1">
+                {donationCount.toLocaleString()} donation{donationCount === 1 ? "" : "s"}
               </p>
               {fundraiser.review_count > 0 && (
                 <div className="mt-1.5 flex items-center gap-1.5 text-xs text-zinc-500">
@@ -526,43 +536,30 @@ export default async function FundraiserPage({
                 </div>
               )}
             </div>
-          ) : (
-            <div className="flex items-center gap-4">
-              <div className="shrink-0">
-                <ProgressRing percentage={percentage} size={72} strokeWidth={7} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-2xl font-black tracking-tight text-zinc-950 leading-tight">
-                  {money(raised)} raised
-                </p>
-                <p className="text-lg font-medium text-zinc-500 leading-snug">
-                  of {money(goal)} USD
-                </p>
-                <p className="text-xs font-semibold text-zinc-500 mt-1">
-                  {donationCount.toLocaleString()} donation{donationCount === 1 ? "" : "s"}
-                </p>
-                {fundraiser.review_count > 0 && (
-                  <div className="mt-1.5 flex items-center gap-1.5 text-xs text-zinc-500">
-                    <StarRating value={fundraiser.average_rating} size={14} />
-                    <span className="font-bold text-zinc-700">
-                      {Number(fundraiser.average_rating).toFixed(1)}
-                    </span>
-                    <span>
-                      ({fundraiser.review_count} {fundraiser.review_count === 1 ? "review" : "reviews"})
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
+          </div>
+
+          {isDemo && (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-900">
+              {tDemo("demoCampaignBlocked")}
+            </p>
           )}
 
           <div className="flex gap-2.5">
-            <a
-              href={`/fundraisers/${fundraiser.slug}/donate`}
-              className="flex min-h-[48px] flex-1 items-center justify-center whitespace-nowrap rounded-full bg-lime-400 px-4 py-3.5 text-base font-black text-emerald-950 transition hover:bg-lime-300 active:scale-[0.98] shadow-sm sm:px-6"
-            >
-              Donate now
-            </a>
+            {isDemo ? (
+              <span
+                aria-disabled="true"
+                className="flex min-h-[48px] flex-1 cursor-not-allowed items-center justify-center whitespace-nowrap rounded-full bg-zinc-200 px-4 py-3.5 text-base font-black text-zinc-500 sm:px-6"
+              >
+                {tDemo("demoCampaignBlocked")}
+              </span>
+            ) : (
+              <a
+                href={`/fundraisers/${fundraiser.slug}/donate`}
+                className="flex min-h-[48px] flex-1 items-center justify-center whitespace-nowrap rounded-full bg-lime-400 px-4 py-3.5 text-base font-black text-emerald-950 transition hover:bg-lime-300 active:scale-[0.98] shadow-sm sm:px-6"
+              >
+                Donate now
+              </a>
+            )}
             <ShareFundraiserButton
               title={fundraiser.title}
               className="flex min-h-[48px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-emerald-950 px-4 py-3.5 text-base font-black text-lime-400 transition hover:bg-emerald-900 active:scale-[0.98] shadow-sm sm:px-6"
@@ -637,6 +634,7 @@ export default async function FundraiserPage({
           raised={raised}
           goal={goal}
           donateSlug={fundraiser.slug}
+          isDemo={isDemo}
         />
 
         {/* ── Organiser & Beneficiary ─────────────────────────── */}
@@ -816,6 +814,7 @@ export default async function FundraiserPage({
         percentage={percentage}
         donationCount={donationCount}
         variant="green"
+        isDemo={isDemo}
       />
     </main>
   );

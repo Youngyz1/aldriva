@@ -9,8 +9,6 @@ import { safeImageSrc } from "@/lib/image-url";
 import ProgressBar from "@/components/ui/ProgressBar";
 import { calculateFundraisingPercentage } from "@/lib/fundraising-progress";
 import LocalBrandedPlaceholder from "@/components/ui/LocalBrandedPlaceholder";
-import { useTranslations } from "next-intl";
-import { isDemoMode } from "@/lib/demo-mode";
 
 export interface CampaignShowcaseCardProps {
   slug: string;
@@ -45,8 +43,6 @@ export default function CampaignShowcaseCard({
   featured = false,
   tall = false,
 }: CampaignShowcaseCardProps) {
-  const tDemo = useTranslations("Demo");
-  const demoMode = isDemoMode();
   const [imgError, setImgError] = useState(false);
   const progress = calculateFundraisingPercentage(raised, goal);
   const hasDonors = donorCount !== undefined && donorCount > 0;
@@ -90,7 +86,7 @@ export default function CampaignShowcaseCard({
               Featured
             </span>
           )}
-          {!demoMode && hasDonors && (
+          {hasDonors && (
             <span className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur">
               <Users className="h-3.5 w-3.5" />
               {donorCount.toLocaleString()} donations
@@ -109,19 +105,11 @@ export default function CampaignShowcaseCard({
           </h3>
 
           <div className="mt-3">
-            {demoMode ? (
-              <p className="text-sm font-bold text-zinc-500">
-                {tDemo("sampleCampaign")}
-              </p>
-            ) : (
-              <>
-                <p className="text-lg font-black text-zinc-900">
-                  ${raised.toLocaleString()}{" "}
-                  <span className="text-sm font-semibold text-zinc-500">raised</span>
-                </p>
-                <ProgressBar percentage={progress} height={8} className="mt-2" />
-              </>
-            )}
+            <p className="text-lg font-black text-zinc-900">
+              ${raised.toLocaleString()}{" "}
+              <span className="text-sm font-semibold text-zinc-500">raised</span>
+            </p>
+            <ProgressBar percentage={progress} height={8} className="mt-2" />
           </div>
         </div>
       </article>

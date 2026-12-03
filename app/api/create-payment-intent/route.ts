@@ -4,6 +4,7 @@ import Stripe from "stripe";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { createSupabaseServer } from "@/lib/supabase-server";
+import { DEMO_TICKET_BLOCKED, isDemoRecord } from "@/lib/demo-records";
 import {
   resolveEffectiveSeatPrice,
   formatSeatLabel,
@@ -68,7 +69,7 @@ export async function POST(req: NextRequest) {
     // 1. Verify Event existence and approval
     const { data: event, error: eventError } = await admin
       .from("events")
-      .select("id, title, slug, status, deleted_at")
+      .select("id, title, slug, status, deleted_at, is_demo")
       .eq("id", eventId)
       .maybeSingle();
 
@@ -76,6 +77,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: "This event is not available for ticket sales." },
         { status: 404 }
+      );
+    }
+
+    // Demo events never sell tickets. Reject before seats are inspected or a
+    // PaymentIntent is created.
+    if (isDemoRecord(event)) {
+      return NextResponse.json(
+        { error: DEMO_TICKET_BLOCKED },
+        { status: 403 }
       );
     }
 

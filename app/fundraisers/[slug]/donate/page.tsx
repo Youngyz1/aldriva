@@ -19,7 +19,7 @@ export default async function FundraiserDonatePage({
     const [fundraiserRes, countryRes] = await Promise.all([
       adminSupabase
         .from("fundraisers")
-        .select("id, title, slug, organizer, banner, raised, goal")
+        .select("id, title, slug, organizer, banner, raised, goal, is_demo")
         .eq("slug", slug)
         .maybeSingle(),
       getVisitorCountry().catch(() => "US"),
@@ -47,6 +47,7 @@ export default async function FundraiserDonatePage({
       raised={fundraiser.raised ?? 0}
       goal={goal}
       defaultCountry={defaultCountry}
+      isDemo={fundraiser.is_demo === true}
     />
   );
 }

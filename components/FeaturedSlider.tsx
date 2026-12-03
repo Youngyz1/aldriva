@@ -8,8 +8,6 @@ import ProgressBar from "@/components/ui/ProgressBar";
 import { calculateFundraisingPercentage } from "@/lib/fundraising-progress";
 import { safeImageSrc } from "@/lib/image-url";
 import LocalBrandedPlaceholder from "@/components/ui/LocalBrandedPlaceholder";
-import { useTranslations } from "next-intl";
-import { isDemoMode } from "@/lib/demo-mode";
 
 type EventItem = {
   type: "event";
@@ -89,7 +87,6 @@ function FeaturedSliderCard({
   item: FeaturedSliderItem;
   priority?: boolean;
 }) {
-  const tDemo = useTranslations("Demo");
   if (item.type === "event") {
     return (
       <Link
@@ -121,7 +118,6 @@ function FeaturedSliderCard({
     );
   }
 
-  const demoMode = isDemoMode();
   const pct = calculateFundraisingPercentage(item.raised_amount, item.goal_amount);
 
   return (
@@ -143,20 +139,12 @@ function FeaturedSliderCard({
         <h3 className="mb-1 line-clamp-2 text-xs font-black leading-tight text-white sm:mb-3 sm:text-sm">
           {item.title}
         </h3>
-        {demoMode ? (
-          <p className="text-[10px] font-bold text-white/85 sm:text-xs">
-            {tDemo("sampleCampaign")}
-          </p>
-        ) : (
-          <>
-            <div className="mb-1 sm:mb-2">
-              <ProgressBar percentage={pct} height={6} />
-            </div>
-            <p className="text-[10px] font-bold text-white/85 sm:text-xs">
-              {money(item.raised_amount)} raised of {money(item.goal_amount)} goal
-            </p>
-          </>
-        )}
+        <div className="mb-1 sm:mb-2">
+          <ProgressBar percentage={pct} height={6} />
+        </div>
+        <p className="text-[10px] font-bold text-white/85 sm:text-xs">
+          {money(item.raised_amount)} raised of {money(item.goal_amount)} goal
+        </p>
       </div>
     </Link>
   );

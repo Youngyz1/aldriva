@@ -3,6 +3,15 @@
 > **Status**: Verified Historical Record  
 > **Format**: Chronological reverse order (Newest first)
 
+## [2026-12-03] - Migration 296: per-record demo flag (branch `feat/demo-record-flag`)
+
+- **Migration:** `db/migration_296_demo_record_flag.sql` plus fail-closed `_rollback`, mirrored byte-identically at `supabase/migrations/20261203090000_migration_296_demo_record_flag.sql`. Schema only: adds `is_demo boolean NOT NULL DEFAULT false` to `fundraisers` and `events`, and narrows `get_total_raised()` to published, non-deleted campaigns with `is_demo = false`. No row is flagged by the migration.
+- **Separate operator scripts:** `scripts/backfill-demo-records.cjs` (sets `is_demo = true` on all existing rows, dry-run by default, prints before/after counts) and `scripts/strip-demo-title-prefix.cjs` (strips `[DEMO] ` only where the title equals `'[DEMO] ' || original_title` / `original_name`; refuses to run if those saved-original columns are absent). Both refuse the production project ref.
+- **Enforcement:** demo records are rejected before any payment provider call or order write in `app/api/donate/intent`, `app/api/crypto/create-payment` (donation and, via the shared resolver, ticket), `app/api/create-payment-intent`, and `app/api/checkout` (via `lib/ticket-pricing.ts`). Shared decision point: `lib/demo-records.ts`.
+- **UI:** campaign/event pages, cards and share cards keep their real meter, raised/goal, progress and donor counts; demo records show the EN/FR blocked-payment notice and a disabled donate/buy action. Homepage preview strip, `/fundraisers` hero message and test-mode payment wording are unchanged.
+- **Tests:** `lib/__tests__/demo-record-flag.test.cjs` (26 assertions) registered in `test-files.json`. Full suite: 3829/3865 pass; the 36 failures are in unrelated pre-existing suites (booking, website templates, reservations, nav). `npx tsc --noEmit` clean, `npm run build` passes.
+- **Staging only:** migration not applied by this agent; no production action.
+
 ## [2026-11-28] - Migration 281: POS/supply shared prerequisite (branch `feat/migration-281-pos-prerequisite`)
 
 - **Migration:** `db/migration_281_pos_prerequisites.sql` plus fail-closed `_rollback` and read-only `_verification`, with the byte-identical mirror `supabase/migrations/20261127130000_migration_281_pos_prerequisites.sql` (blob hash identical to the db copy; commit `ec1f63a66`). One transaction: expands `staff_permissions_domain_check` from 17 to 20 values (adds `supply`, `pos`, `loyalty`); replaces the 7-argument `inventory_apply_movement` with a 9-argument SECURITY DEFINER core (`inventory_apply_movement_core`, no client grants) and a public 9-argument wrapper that keeps the old named 7-argument call working and refuses reserved POS/supply `reference_type` values. `inventory_transfer_stock` (269) is untouched.

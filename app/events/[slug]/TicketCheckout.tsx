@@ -3,6 +3,7 @@
 import { IconCircleCheck as CheckCircle2 } from "@tabler/icons-react";
 import { useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { StripeProvider, PaymentForm, OrderSummary } from "@/components/payments";
 import type { SeatData } from "@/components/SeatMap";
@@ -74,13 +75,17 @@ export default function TicketCheckout({
   tickets,
   lowestPrice,
   defaultCountry,
+  isDemo = false,
 }: {
   event: Event;
   tickets: Ticket[];
   lowestPrice: number | null;
   /** Server-resolved visitor country (see lib/request-geo.ts) for the Stripe PaymentElement's billing address default. */
   defaultCountry?: string;
+  /** Demo event: page and prices render, but tickets cannot be bought. */
+  isDemo?: boolean;
 }) {
+  const tDemo = useTranslations("Demo");
   const searchParams = useSearchParams();
   const [isOpen, setIsOpen] = useState(false);
   const [step, setStep] = useState<Step>("tickets");
@@ -616,7 +621,11 @@ export default function TicketCheckout({
           <p className="text-sm text-zinc-500 mt-2">{formattedDate}</p>
         )}
 
-        {tickets.length > 0 ? (
+        {isDemo ? (
+          <p className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-center text-sm font-bold text-amber-900">
+            {tDemo("demoEventBlocked")}
+          </p>
+        ) : tickets.length > 0 ? (
           <button
             onClick={() => setIsOpen(true)}
             className="w-full bg-orange-500 hover:bg-orange-600 text-white py-4 rounded-2xl font-bold text-lg mt-6 transition"
@@ -652,7 +661,11 @@ export default function TicketCheckout({
             </p>
             {formattedDate && <p className="text-xs text-zinc-500">{formattedDate}</p>}
           </div>
-          {tickets.length > 0 ? (
+          {isDemo ? (
+            <span className="rounded-xl bg-zinc-200 px-4 py-2 text-xs font-bold text-zinc-500">
+              {tDemo("demoEventBlocked")}
+            </span>
+          ) : tickets.length > 0 ? (
             <button
               onClick={() => setIsOpen(true)}
               className="rounded-xl bg-orange-500 px-6 py-3 text-sm font-black text-white hover:bg-orange-600 transition shadow-sm"

@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { DEMO_DONATION_BLOCKED, isDemoRecord } from "@/lib/demo-records";
 
 if (!process.env.STRIPE_SECRET_KEY) {
   throw new Error("STRIPE_SECRET_KEY is not set.");
@@ -69,7 +70,7 @@ export async function POST(req: NextRequest) {
     // way, matching the existing message rather than introducing a new one.
     const { data: fundraiser } = await supabaseAdmin
       .from("fundraisers")
-      .select("id, title, slug")
+      .select("id, title, slug, is_demo")
       .eq("slug", fundraiserSlug)
       .eq("status", "published")
       .is("deleted_at", null)
@@ -79,6 +80,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: "Fundraiser not found." },
         { status: 404 }
+      );
+    }
+
+    // Demo campaigns show real figures but may never take money. Refuse here,
+    // before any Stripe customer/intent or donation record is created.
+    if (isDemoRecord(fundraiser)) {
+      return NextResponse.json(
+        { error: DEMO_DONATION_BLOCKED },
+        { status: 403 }
       );
     }
 

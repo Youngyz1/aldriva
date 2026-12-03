@@ -10,8 +10,6 @@ import { safeImageSrc } from "@/lib/image-url";
 import FundraisingProgressRing from "@/components/ui/FundraisingProgressRing";
 import { calculateFundraisingPercentage } from "@/lib/fundraising-progress";
 import LocalBrandedPlaceholder from "@/components/ui/LocalBrandedPlaceholder";
-import { useTranslations } from "next-intl";
-import { isDemoMode } from "@/lib/demo-mode";
 
 type FundraiserShareProps = {
   title: string;
@@ -22,6 +20,8 @@ type FundraiserShareProps = {
   donateSlug?: string;
   hideButtons?: boolean;
   variant?: "default" | "hero";
+  /** Demo campaign: same card and figures, but the donate action is disabled. */
+  isDemo?: boolean;
 };
 
 export default function FundraiserShare({
@@ -33,9 +33,8 @@ export default function FundraiserShare({
   donateSlug,
   hideButtons = false,
   variant = "default",
+  isDemo = false,
 }: FundraiserShareProps) {
-  const tDemo = useTranslations("Demo");
-  const demoMode = isDemoMode();
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const [imgError, setImgError] = useState(false);
 
@@ -106,21 +105,26 @@ export default function FundraiserShare({
             <div className="flex items-end justify-between gap-1.5 pt-1">
               <div className="flex flex-col gap-1 min-w-0">
                 {donateSlug && (
-                  <Link
-                    href={`/fundraisers/${donateSlug}/donate`}
-                    className="inline-flex items-center justify-center shrink-0 rounded-full bg-lime-400 hover:bg-lime-300 text-emerald-950 px-2.5 py-0.5 text-[10px] font-extrabold shadow-sm transition active:scale-95 text-center"
-                  >
-                    Donate now!
-                  </Link>
+                  isDemo ? (
+                    <span className="inline-flex items-center justify-center shrink-0 rounded-full bg-zinc-600 text-zinc-300 px-2.5 py-0.5 text-[10px] font-extrabold text-center cursor-not-allowed">
+                      Donate now!
+                    </span>
+                  ) : (
+                    <Link
+                      href={`/fundraisers/${donateSlug}/donate`}
+                      className="inline-flex items-center justify-center shrink-0 rounded-full bg-lime-400 hover:bg-lime-300 text-emerald-950 px-2.5 py-0.5 text-[10px] font-extrabold shadow-sm transition active:scale-95 text-center"
+                    >
+                      Donate now!
+                    </Link>
+                  )
                 )}
                 <div className="shrink-0 rounded-full bg-emerald-950/80 text-lime-200 px-2 py-0.5 text-[10px] font-semibold text-center truncate">
-                  {demoMode ? tDemo("sampleCampaign") : `${raisedLabel} raised`}
+                  {`${raisedLabel} raised`}
                 </div>
               </div>
 
               {/* Readable Progress Ring with percentage centered inside */}
-              {!demoMode && (
-                <div className="shrink-0 rounded-full bg-black/20 p-0.5">
+              <div className="shrink-0 rounded-full bg-black/20 p-0.5">
                   <FundraisingProgressRing
                     percentage={percentage}
                     size={44}
@@ -131,8 +135,7 @@ export default function FundraiserShare({
                     trackColor="#154D40"
                     progressColor="#F97316"
                   />
-                </div>
-              )}
+              </div>
             </div>
           </div>
         </div>
@@ -165,32 +168,36 @@ export default function FundraiserShare({
         <div className="absolute top-0 left-2 right-2 sm:left-4 sm:right-4 -translate-y-1/2 flex items-center justify-between gap-1 sm:gap-2 z-10 max-w-full">
           <div className="flex items-center gap-1 sm:gap-1.5 shrink min-w-0 overflow-hidden">
             <div className="bg-[#059669] text-white font-black shadow-md rotate-[-2deg] shrink-0 truncate px-2.5 sm:px-3 py-1.5 text-xs">
-              {demoMode ? tDemo("sampleCampaign") : `${raisedLabel} raised`}
+              {`${raisedLabel} raised`}
             </div>
             {donateSlug && (
-              <Link
-                href={`/fundraisers/${donateSlug}/donate`}
-                className="bg-lime-400 text-emerald-950 font-black shadow-md rotate-[2deg] shrink-0 hover:bg-lime-300 transition active:scale-95 truncate px-2.5 sm:px-3 py-1.5 text-xs"
-              >
-                Donate now
-              </Link>
+              isDemo ? (
+                <span className="bg-zinc-600 text-zinc-300 font-black shadow-md rotate-[2deg] shrink-0 truncate px-2.5 sm:px-3 py-1.5 text-xs cursor-not-allowed">
+                  Donate now
+                </span>
+              ) : (
+                <Link
+                  href={`/fundraisers/${donateSlug}/donate`}
+                  className="bg-lime-400 text-emerald-950 font-black shadow-md rotate-[2deg] shrink-0 hover:bg-lime-300 transition active:scale-95 truncate px-2.5 sm:px-3 py-1.5 text-xs"
+                >
+                  Donate now
+                </Link>
+              )
             )}
           </div>
           {/* Circle progress ring on seam with percentage centered inside */}
-          {!demoMode && (
-            <div className="shrink-0 rounded-full bg-[#062A22] p-0.5 sm:p-1 shadow-lg">
-              <FundraisingProgressRing
-                percentage={percentage}
-                size={64}
-                strokeWidth={6}
-                showDetails={true}
-                animated={true}
-                textColor="text-white"
-                trackColor="#154D40"
-                progressColor="#F97316"
-              />
-            </div>
-          )}
+          <div className="shrink-0 rounded-full bg-[#062A22] p-0.5 sm:p-1 shadow-lg">
+            <FundraisingProgressRing
+              percentage={percentage}
+              size={64}
+              strokeWidth={6}
+              showDetails={true}
+              animated={true}
+              textColor="text-white"
+              trackColor="#154D40"
+              progressColor="#F97316"
+            />
+          </div>
         </div>
 
         {/* Title & Organizer Info */}
@@ -201,11 +208,9 @@ export default function FundraiserShare({
           <p className="opacity-80 font-medium truncate text-sm">
             Organised by {organizerName}
           </p>
-          {!demoMode && (
-            <p className="opacity-70 font-semibold text-xs pt-1">
-              Goal: {goalLabel}
-            </p>
-          )}
+          <p className="opacity-70 font-semibold text-xs pt-1">
+            Goal: {goalLabel}
+          </p>
         </div>
       </div>
     </div>

@@ -8,8 +8,6 @@ import { money, compactNumber } from "@/lib/format";
 import ProgressBar from "@/components/ui/ProgressBar";
 import { calculateFundraisingPercentage } from "@/lib/fundraising-progress";
 import LocalBrandedPlaceholder from "@/components/ui/LocalBrandedPlaceholder";
-import { useTranslations } from "next-intl";
-import { isDemoMode } from "@/lib/demo-mode";
 
 export interface CampaignShowcaseMobileCardProps {
   slug: string;
@@ -38,8 +36,6 @@ export default function CampaignShowcaseMobileCard({
   donorCount,
   featured = false,
 }: CampaignShowcaseMobileCardProps) {
-  const tDemo = useTranslations("Demo");
-  const demoMode = isDemoMode();
   const [imgError, setImgError] = useState(false);
   const progress = calculateFundraisingPercentage(raised, goal);
   const hasDonors = donorCount !== undefined && donorCount > 0;
@@ -73,7 +69,7 @@ export default function CampaignShowcaseMobileCard({
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col justify-center">
-        {!demoMode && hasDonors && (
+        {hasDonors && (
           <p className="text-xs font-semibold text-zinc-400">
             {compactNumber(donorCount)} donation{donorCount === 1 ? "" : "s"}
           </p>
@@ -81,14 +77,8 @@ export default function CampaignShowcaseMobileCard({
         <h3 className="line-clamp-2 text-[15px] font-bold leading-snug text-zinc-950">
           {title}
         </h3>
-        {demoMode ? (
-          <p className="mt-1 text-sm font-semibold text-zinc-500">{tDemo("sampleCampaign")}</p>
-        ) : (
-          <>
-            <ProgressBar percentage={progress} height={6} className="mt-2" />
-            <p className="mt-1 text-[15px] font-bold text-zinc-950">{money(raised)} raised</p>
-          </>
-        )}
+        <ProgressBar percentage={progress} height={6} className="mt-2" />
+        <p className="mt-1 text-[15px] font-bold text-zinc-950">{money(raised)} raised</p>
       </div>
     </Link>
   );

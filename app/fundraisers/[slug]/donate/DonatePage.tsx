@@ -16,7 +16,7 @@ import {
 import ProgressBar from "@/components/ui/ProgressBar";
 import { calculateFundraisingPercentage } from "@/lib/fundraising-progress";
 import { useTranslations } from "next-intl";
-import { isDemoMode, isPaymentsInTestMode } from "@/lib/demo-mode";
+import { isPaymentsInTestMode } from "@/lib/demo-mode";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -36,6 +36,8 @@ type DonatePageProps = {
   goal: number;
   /** Server-resolved visitor country (see lib/request-geo.ts) for the Stripe PaymentElement's billing address default. */
   defaultCountry?: string;
+  /** Demo campaign: the page renders with real figures but cannot take money. */
+  isDemo?: boolean;
 };
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -48,6 +50,7 @@ export default function DonatePage({
   raised,
   goal,
   defaultCountry,
+  isDemo = false,
 }: DonatePageProps) {
   // Amount — free-typed by the donor, no preset chips
   const [amount, setAmount] = useState("50");
@@ -170,13 +173,16 @@ export default function DonatePage({
 
   const total = donationAmount + tipAmount;
   const tDemo = useTranslations("Demo");
-  const demoMode = isDemoMode();
   const paymentsTestMode = isPaymentsInTestMode();
   const pct = calculateFundraisingPercentage(raised, goal);
 
   // ─── Create PaymentIntent ────────────────────────────────────────────────────
 
   async function handleProceedToPayment() {
+    if (isDemo) {
+      setPaymentError(tDemo("demoCampaignBlocked"));
+      return;
+    }
     if (donationAmount < 1) {
       setPaymentError("Please select a donation amount of at least $1.");
       return;
@@ -359,26 +365,26 @@ export default function DonatePage({
         </div>
       </div>
 
-      {/* Raised amount — open progress block. */}
-      {demoMode ? (
-        <div className="border-b border-zinc-100 pb-4">
-          <p className="text-sm font-bold text-zinc-500">{tDemo("sampleCampaign")}</p>
+      {/* Raised amount — open progress block, shown for genuine and demo campaigns. */}
+      <div className="space-y-2 border-b border-zinc-100 pb-4">
+        <div className="flex justify-between text-sm">
+          <span className="text-zinc-500">
+            ${raised.toLocaleString()} raised
+          </span>
+          <span className="font-black text-green-700">{pct}%</span>
         </div>
-      ) : (
-        <div className="space-y-2 border-b border-zinc-100 pb-4">
-          <div className="flex justify-between text-sm">
-            <span className="text-zinc-500">
-              ${raised.toLocaleString()} raised
-            </span>
-            <span className="font-black text-green-700">{pct}%</span>
-          </div>
-          <ProgressBar percentage={pct} height={8} />
-          {goal > 0 && (
-            <p className="text-xs text-zinc-400">
-              Goal: ${goal.toLocaleString()}
-            </p>
-          )}
-        </div>
+        <ProgressBar percentage={pct} height={8} />
+        {goal > 0 && (
+          <p className="text-xs text-zinc-400">
+            Goal: ${goal.toLocaleString()}
+          </p>
+        )}
+      </div>
+
+      {isDemo && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-900">
+          {tDemo("demoCampaignBlocked")}
+        </p>
       )}
 
       {/* Give once / Monthly toggle — Monthly is disabled until recurring billing is wired up */}
@@ -627,7 +633,7 @@ export default function DonatePage({
         /* Step 1 — Proceed button */
         <button
           onClick={handleProceedToPayment}
-          disabled={preparingPayment || isRedirecting || donationAmount < 1}
+          disabled={isDemo || preparingPayment || isRedirecting || donationAmount < 1}
           className="w-full rounded-2xl bg-green-700 py-4 text-base font-black text-white transition hover:bg-green-800 disabled:cursor-not-allowed disabled:bg-green-300 active:scale-[.99]"
         >
           {preparingPayment || isRedirecting ? (
