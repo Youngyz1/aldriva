@@ -337,6 +337,9 @@ export function PosImportFlow({ businessId, settingsHref, inventoryHref }: Props
         if (!res.ok) { showError(data.code, data.error); return; }
         complete = Boolean(data.complete);
         processed += Number(data.processed ?? 0);
+        if (complete) {
+          processed = Math.max(processed, commitTotal);
+        }
         lastCounts = (data.counts ?? data.raw ?? {}) as Record<string, unknown>;
         commitProcessedRef.current = processed;
         setCommitProcessed(processed);
@@ -361,8 +364,7 @@ export function PosImportFlow({ businessId, settingsHref, inventoryHref }: Props
       }
       setStep("done");
     } catch {
-      setStep("preview");
-      setError(t("genericError"));
+      showError(null, t("genericError"));
     } finally {
       setBusy(false);
     }
@@ -596,6 +598,12 @@ export function PosImportFlow({ businessId, settingsHref, inventoryHref }: Props
             </div>
             <Progress value={commitTotal > 0 ? Math.min(100, (commitProcessed / commitTotal) * 100) : 0} />
             <p className="text-sm text-zinc-700">{t("commitProgress", { done: commitProcessed, total: commitTotal })}</p>
+            {error ? (
+              <div className="flex flex-wrap gap-3">
+                <Button type="button" onClick={commitBatch} disabled={busy}>{t("retry")}</Button>
+                <Button type="button" variant="outline" onClick={cancelBatch} disabled={busy}>{t("cancelImport")}</Button>
+              </div>
+            ) : null}
           </div>
         ) : null}
 

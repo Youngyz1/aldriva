@@ -56,3 +56,73 @@ export async function parseJsonBody<T>(request: Request): Promise<{ ok: true; da
     return { ok: false, response: jsonError(400, "bad_request", "Invalid JSON body.") };
   }
 }
+
+export type PosImportCommitChunkOut = {
+  complete: boolean;
+  processed: number;
+  counts: Record<string, unknown>;
+  raw: Record<string, unknown>;
+};
+
+export function normalizeCommitChunkResult(out: unknown): PosImportCommitChunkOut {
+  const raw = out && typeof out === "object" ? (out as Record<string, unknown>) : {};
+  const complete = Boolean(raw.complete) || raw.status === "committed" || Boolean(raw.already_committed);
+  const processed = Number(raw.processed ?? 0);
+  const counts =
+    raw.counts && typeof raw.counts === "object"
+      ? (raw.counts as Record<string, unknown>)
+      : raw;
+  return { complete, processed, counts, raw };
+}
+
+export type PosImportWarningRow = {
+  row_number: number;
+  warnings: string[];
+  draft_incomplete_fields: string[];
+};
+
+export function mapCommitWarningRows(rows: unknown[]): PosImportWarningRow[] {
+  return (rows ?? []).map((r) => {
+    const row = r && typeof r === "object" ? (r as Record<string, unknown>) : {};
+    const result = row.result && typeof row.result === "object" ? (row.result as Record<string, unknown>) : {};
+    const warnings = Array.isArray(result.warnings)
+      ? (result.warnings as unknown[]).filter((w): w is string => typeof w === "string")
+      : [];
+    const draftFields = Array.isArray(result.draft_incomplete_fields)
+      ? (result.draft_incomplete_fields as unknown[]).filter((w): w is string => typeof w === "string")
+      : [];
+    return {
+      row_number: Number(row.row_number ?? 0),
+      warnings,
+      draft_incomplete_fields: draftFields,
+    };
+  });
+}
+
+export type PosImportRowErrorRow = {
+  row_number?: number | null;
+  field?: string | null;
+  code?: string | null;
+  message?: string | null;
+};
+
+export function groupCommitWarningErrorRows(rows: PosImportRowErrorRow[]): PosImportWarningRow[] {
+  const byRow = new Map<number, { warnings: string[]; draft_incomplete_fields: string[] }>();
+  for (const r of rows ?? []) {
+    const rowNumber = Number(r?.row_number ?? 0);
+    if (!byRow.has(rowNumber)) byRow.set(rowNumber, { warnings: [], draft_incomplete_fields: [] });
+    const entry = byRow.get(rowNumber)!;
+    const code = String(r?.code ?? "");
+    const field = r?.field == null ? "" : String(r.field);
+    if (code === "draft_incomplete") {
+      if (field) entry.draft_incomplete_fields.push(field);
+    } else if (code) {
+      entry.warnings.push(code);
+    } else if (r?.message) {
+      entry.warnings.push(String(r.message));
+    }
+  }
+  return [...byRow.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([row_number, v]) => ({ row_number, warnings: v.warnings, draft_incomplete_fields: v.draft_incomplete_fields }));
+}

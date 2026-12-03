@@ -1,6 +1,6 @@
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { jsonError, jsonOk, parseJsonBody, requirePosImportAuth, rpcErrorResponse } from "@/lib/pos/import-route";
-
+import { groupCommitWarningErrorRows, normalizeCommitChunkResult } from "@/lib/pos/import-route-pure";
 export const maxDuration = 60;
 
 type Body = { batchId?: string };
@@ -29,54 +29,39 @@ export async function POST(request: Request): Promise<Response> {
     });
     if (error) return rpcErrorResponse(error);
 
-    const out = (data ?? {}) as Record<string, unknown>;
-    const complete = Boolean(out.complete);
+    const norm = normalizeCommitChunkResult(data);
+    const complete = norm.complete;
 
     let warningRowsCount = 0;
     let warningRows: Array<{ row_number: number; warnings: string[]; draft_incomplete_fields: string[] }> = [];
     if (complete) {
+      const allErrRows: Array<{ row_number: number; field: string | null; code: string; message: string }> = [];
       const pageSize = 1000;
       for (let from = 0; from < 25000; from += pageSize) {
         const to = from + pageSize - 1;
-        const { data: rows, error: rowsErr } = await supabase
-          .from("pos_import_rows")
-          .select("row_number, result")
+        const { data: errRows, error: errReadErr } = await supabase
+          .from("pos_import_row_errors")
+          .select("row_number, field, code, message")
           .eq("batch_id", batchId)
+          .eq("severity", "warning")
           .order("row_number", { ascending: true })
           .range(from, to);
-        if (rowsErr) {
-          // best effort: return what we have
-          break;
-        }
-        const pageRows = rows ?? [];
-        for (const row of pageRows) {
-          const result = (row as { result?: unknown }).result;
-          const rObj = result && typeof result === "object" ? (result as Record<string, unknown>) : {};
-          const warnings = Array.isArray(rObj.warnings) ? rObj.warnings.filter((w): w is string => typeof w === "string") : [];
-          const draftFields = Array.isArray(rObj.draft_incomplete_fields)
-            ? rObj.draft_incomplete_fields.filter((w): w is string => typeof w === "string")
-            : [];
-          if (warnings.length > 0 || draftFields.length > 0) {
-            warningRowsCount += 1;
-            if (warningRows.length < 50) {
-              warningRows.push({
-                row_number: Number((row as { row_number?: number }).row_number ?? 0),
-                warnings,
-                draft_incomplete_fields: draftFields,
-              });
-            }
-          }
-        }
-        if (pageRows.length < pageSize) break;
+        if (errReadErr) break;
+        const page = (errRows ?? []) as Array<{ row_number: number; field: string | null; code: string; message: string }>;
+        allErrRows.push(...page);
+        if (page.length < pageSize) break;
       }
+      const grouped = groupCommitWarningErrorRows(allErrRows);
+      warningRowsCount = grouped.length;
+      warningRows = grouped.slice(0, 50);
     }
 
     return jsonOk({
       ok: true,
       complete,
-      processed: Number(out.processed ?? 0),
-      counts: out.counts ?? out,
-      raw: out,
+      processed: norm.processed,
+      counts: norm.counts,
+      raw: norm.raw,
       warningRowsCount,
       warningRows,
     });
