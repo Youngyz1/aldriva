@@ -10,6 +10,7 @@ import { Select } from "@/components/ui/select";
 import { POS_IMPORT_NORMALIZED_KEYS } from "@/lib/pos/csv-import";
 import type { PosImportNormalizedKey } from "@/lib/pos/csv-import";
 import { encodeCsv } from "@/lib/pos/csv-export";
+import { formatPosImportWarningCode } from "@/lib/pos/import-warning-label";
 
 type Mapping = Partial<Record<PosImportNormalizedKey, string>>;
 
@@ -59,6 +60,7 @@ type CommitResult = {
   raw?: Record<string, unknown>;
   warningRowsCount?: number;
   warningRows?: CommitWarningRow[];
+  warningsUnavailable?: boolean;
   code?: string;
   messageKey?: string;
   error?: string;
@@ -155,6 +157,7 @@ export function PosImportFlow({ businessId, settingsHref, inventoryHref }: Props
   const [commitWarnings, setCommitWarnings] = useState<string[]>([]);
   const [commitWarningRows, setCommitWarningRows] = useState<CommitWarningRow[]>([]);
   const [commitWarningRowsCount, setCommitWarningRowsCount] = useState(0);
+  const [commitWarningsUnavailable, setCommitWarningsUnavailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
@@ -181,6 +184,7 @@ export function PosImportFlow({ businessId, settingsHref, inventoryHref }: Props
     setCommitWarnings([]);
     setCommitWarningRows([]);
     setCommitWarningRowsCount(0);
+    setCommitWarningsUnavailable(false);
     setBusy(false);
     setError(null);
     setErrorCode(null);
@@ -194,15 +198,10 @@ export function PosImportFlow({ businessId, settingsHref, inventoryHref }: Props
       return;
     }
     if (code) {
-      try {
-        // @ts-expect-error - dynamic key from server
-        const msg = te(code);
-        if (typeof msg === "string" && msg) {
-          setError(msg);
-          return;
-        }
-      } catch {
-        // fall through
+      const msg = formatPosImportWarningCode(te as any, code, "");
+      if (msg) {
+        setError(msg);
+        return;
       }
     }
     setError(fallback || t("genericError"));
@@ -356,6 +355,7 @@ export function PosImportFlow({ businessId, settingsHref, inventoryHref }: Props
         if (complete) {
           setCommitWarningRowsCount(Number(data.warningRowsCount ?? 0));
           setCommitWarningRows(Array.isArray(data.warningRows) ? data.warningRows : []);
+          setCommitWarningsUnavailable(Boolean(data.warningsUnavailable));
         }
         if (!complete) {
           // Small yield to keep UI responsive.
@@ -433,6 +433,23 @@ export function PosImportFlow({ businessId, settingsHref, inventoryHref }: Props
     booking_mode: "fieldBookingMode",
     price_type: "fieldPriceType",
     publish: "fieldPublish",
+  };
+
+  const draftFieldLabel = (field: string): string => {
+    const mapped = fieldLabelKey[field as PosImportNormalizedKey];
+    if (mapped) return t(mapped as any);
+    const extra: Record<string, string> = {
+      description_length: "draftFieldDescriptionLength",
+      organizer: "draftFieldOrganizer",
+      organizer_role_required: "draftFieldOrganizerRoleRequired",
+      price: "draftFieldPrice",
+      price_precision: "draftFieldPricePrecision",
+      price_range: "draftFieldPriceRange",
+      title: "draftFieldTitle",
+    };
+    const key = extra[field];
+    if (key) return t(key as any);
+    return field;
   };
 
   return (
@@ -560,7 +577,7 @@ export function PosImportFlow({ businessId, settingsHref, inventoryHref }: Props
                     <thead>
                       <tr className="border-b border-zinc-200 text-zinc-500">
                         <th className="py-2 pr-3">{t("rowLabel")}</th>
-                        <th className="py-2 pr-3">{t("statusError")}</th>
+                        <th className="py-2 pr-3">{t("columnSeverity")}</th>
                         <th className="py-2 pr-3">{t("fieldLabel")}</th>
                         <th className="py-2 pr-3">{t("columnCode")}</th>
                         <th className="py-2">{t("columnMessage")}</th>
@@ -613,54 +630,55 @@ export function PosImportFlow({ businessId, settingsHref, inventoryHref }: Props
               <h2 className="text-base font-semibold">{t("commitComplete")}</h2>
               <p className="mt-1 text-sm text-zinc-600">{t("commitCompleteBody")}</p>
             </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="border-b border-zinc-200 pb-3"><div className="text-xs text-zinc-500">{t("committedCount")}</div><div className="text-lg font-semibold">{String(commitCounts.committed ?? commitCounts.inserted ?? commitProcessed)}</div></div>
-              <div className="border-b border-zinc-200 pb-3"><div className="text-xs text-zinc-500">{t("skippedCount")}</div><div className="text-lg font-semibold">{String(commitCounts.skipped ?? 0)}</div></div>
-              <div className="border-b border-zinc-200 pb-3"><div className="text-xs text-zinc-500">{t("warningCount")}</div><div className="text-lg font-semibold">{String(commitCounts.warnings ?? commitWarnings.length ?? 0)}</div></div>
+            <div className="grid gap-3 sm:grid-cols-4">
+              <div className="border-b border-zinc-200 pb-3"><div className="text-xs text-zinc-500">{t("committedCount")}</div><div className="text-lg font-semibold">{String(Number(commitCounts.committed ?? 0))}</div></div>
+              <div className="border-b border-zinc-200 pb-3"><div className="text-xs text-zinc-500">{t("statusDraft")}</div><div className="text-lg font-semibold">{String(Number(commitCounts.draft_incomplete ?? 0))}</div></div>
+              <div className="border-b border-zinc-200 pb-3"><div className="text-xs text-zinc-500">{t("skippedCount")}</div><div className="text-lg font-semibold">{String(Number(commitCounts.skipped ?? 0))}</div></div>
+              <div className="border-b border-zinc-200 pb-3"><div className="text-xs text-zinc-500">{t("statusError")}</div><div className="text-lg font-semibold">{String(Number(commitCounts.error ?? 0))}</div></div>
             </div>
-            {(commitWarnings.length > 0 || commitWarningRowsCount > 0) ? (
+            {(commitWarningsUnavailable || commitWarnings.length > 0 || commitWarningRowsCount > 0) ? (
               <div className="space-y-2">
                 <h3 className="text-sm font-semibold">{t("commitWarningsTitle")}</h3>
-                {commitWarnings.length > 0 ? (
-                  <ul className="list-disc space-y-1 pl-5 text-sm text-zinc-700">
-                    {commitWarnings.map((w) => <li key={w}>{w}</li>)}
-                  </ul>
-                ) : null}
-                {commitWarningRowsCount > 0 ? (
-                  <div className="space-y-2">
-                    <p className="text-sm text-zinc-700">{t("commitWarningsRows")}: {commitWarningRowsCount}</p>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-sm">
-                        <thead>
-                          <tr className="border-b border-zinc-200 text-zinc-500">
-                            <th className="py-2 pr-3">{t("rowLabel")}</th>
-                            <th className="py-2 pr-3">{t("statusWarning")}</th>
-                            <th className="py-2">{t("draftIncompleteFields")}</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {commitWarningRows.map((row, idx) => (
-                            <tr key={`${row.row_number}-${idx}`} className="border-b border-zinc-100 align-top">
-                              <td className="py-2 pr-3">{row.row_number}</td>
-                              <td className="py-2 pr-3">
-                                {row.warnings.map((w) => {
-                                  try {
-                                    // @ts-expect-error dynamic key
-                                    const msg = te(w);
-                                    return <div key={w}>{typeof msg === "string" && msg ? msg : w}</div>;
-                                  } catch {
-                                    return <div key={w}>{w}</div>;
-                                  }
-                                })}
-                              </td>
-                              <td className="py-2">{row.draft_incomplete_fields.join(", ")}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                ) : null}
+                {commitWarningsUnavailable ? (
+                  <p className="text-sm text-amber-700">{t("commitWarningsUnavailableNotice")}</p>
+                ) : (
+                  <>
+                    {commitWarnings.length > 0 ? (
+                      <ul className="list-disc space-y-1 pl-5 text-zinc-700">
+                        {commitWarnings.map((w) => <li key={w}>{formatPosImportWarningCode(te as any, w, t("unknownImportWarning"))}</li>)}
+                      </ul>
+                    ) : null}
+                    {commitWarningRowsCount > 0 ? (
+                      <div className="space-y-2">
+                        <p className="text-sm text-zinc-700">{t("commitWarningsRows")}: {commitWarningRowsCount}</p>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left text-sm">
+                            <thead>
+                              <tr className="border-b border-zinc-200 text-zinc-500">
+                                <th className="py-2 pr-3">{t("rowLabel")}</th>
+                                <th className="py-2 pr-3">{t("statusWarning")}</th>
+                                <th className="py-2">{t("draftIncompleteFields")}</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {commitWarningRows.map((row, idx) => (
+                                <tr key={`${row.row_number}-${idx}`} className="border-b border-zinc-100 align-top">
+                                  <td className="py-2 pr-3">{row.row_number}</td>
+                                  <td className="py-2 pr-3">
+                                    {row.warnings.map((w) => (
+                                      <div key={w}>{formatPosImportWarningCode(te as any, w, t("unknownImportWarning"))}</div>
+                                    ))}
+                                  </td>
+                                  <td className="py-2">{row.draft_incomplete_fields.map(draftFieldLabel).join(", ")}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    ) : null}
+                  </>
+                )}
               </div>
             ) : null}
             <div className="flex flex-wrap gap-3">
@@ -676,9 +694,7 @@ export function PosImportFlow({ businessId, settingsHref, inventoryHref }: Props
             {errorCode === "pos_settings_missing" ? (
               <Link href={settingsHref} className="text-sm font-medium text-orange-700 hover:text-orange-800">{t("goToSettings")}</Link>
             ) : null}
-            {errorCode === "pos_import_file_already_committed" ? (
-              <p className="text-xs text-zinc-500">{te("pos_import_file_already_committed")}</p>
-            ) : null}
+
           </div>
         ) : null}
       </div>

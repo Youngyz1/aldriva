@@ -421,5 +421,7 @@
   "lib/pos/__tests__/csv-export.test.ts",
   "lib/pos/__tests__/import-paging.test.ts",
   "lib/pos/__tests__/import-commit-response.test.ts",
-  "lib/pos/__tests__/import-error-messages.test.ts"
+  "lib/pos/__tests__/import-error-messages.test.ts",
+  "lib/pos/__tests__/import-warning-format.test.ts",
+  "lib/pos/__tests__/import-commit-warning-read.test.ts"
 ]
