@@ -37,5 +37,10 @@ export default async function OrgPosPage({
   const access = await getPosAccess(activeBusiness.id);
   if (!access.canView) return notFound();
 
-  return <PosPlaceholder />;
+  return (
+    <PosPlaceholder
+      settingsHref={`/dashboard/org/${organizerId}/pos/settings?business=${activeBusiness.id}`}
+      importHref={`/dashboard/org/${organizerId}/pos/import?business=${activeBusiness.id}`}
+    />
+  );
 }

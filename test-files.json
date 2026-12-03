@@ -407,5 +407,13 @@
   "app/api/visitor-assistant/__tests__/diagnostics-and-status.test.cjs",
   "app/api/visitor-assistant/__tests__/memory-language-markdown-injection.test.cjs",
   "app/api/admin/visitor-guides/__tests__/visitor-guides-admin.test.cjs",
-  "app/api/admin/visitor-assistant/__tests__/health-route.test.cjs"
+  "app/api/admin/visitor-assistant/__tests__/health-route.test.cjs",
+  "lib/pos/__tests__/import-errors.test.ts",
+  "lib/pos/__tests__/pos-settings.test.ts",
+  "lib/pos/__tests__/import-storage.test.ts",
+  "lib/pos/__tests__/import-retention.test.ts",
+  "lib/pos/__tests__/import-route-helpers.test.ts",
+  "lib/pos/__tests__/csv-inspect-parity.test.ts",
+  "lib/pos/__tests__/csv-export.test.ts",
+  "lib/pos/__tests__/import-paging.test.ts"
 ]

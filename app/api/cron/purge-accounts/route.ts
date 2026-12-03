@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/dashboard-context";
 import { isAuthorizedCronRequest } from "@/lib/cron-auth";
 import { insertSystemEvent } from "@/lib/observability/system-events";
+import { runPosImportRetention } from "@/lib/pos/retention-run";
 
 /**
  * Ends the 14-day account-deletion grace period.
@@ -49,8 +50,17 @@ export async function POST(request: NextRequest) {
     const ids = (due ?? []).map((row) => row.id);
     console.log(`[PurgeAccounts Cron] ${ids.length} account(s) past their grace period.`);
 
+    let posImportRetention: Awaited<ReturnType<typeof runPosImportRetention>> | null = null;
+    try {
+      posImportRetention = await runPosImportRetention({
+        live: process.env.ENABLE_POS_IMPORT_RETENTION_DELETE === "1",
+      });
+    } catch {
+      // POS import retention must never break the existing purge job.
+    }
+
     if (ids.length === 0) {
-      return NextResponse.json({ success: true, purged: 0, failed: 0 });
+      return NextResponse.json({ success: true, purged: 0, failed: 0, posImportRetention });
     }
 
     // Single statement rather than a loop: there is only one write per account
@@ -90,6 +100,7 @@ export async function POST(request: NextRequest) {
       success: purged === ids.length,
       purged,
       failed: ids.length - purged,
+      posImportRetention,
     });
   } catch (err: unknown) {
     console.error("[PurgeAccounts Cron] Fatal error:", err);
