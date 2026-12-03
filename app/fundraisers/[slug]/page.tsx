@@ -569,22 +569,25 @@ export default async function FundraiserPage({
 
         <FundraiserStory description={description} />
 
-        {/* Recent donors */}
-        <section className="min-w-0">
-          <h2 className="text-base font-bold text-zinc-950">Recent donors</h2>
-          <DonorList
-            fundraiserId={fundraiser.id}
-            initialDonations={recentDonors.map((d) => ({
-              // Strip `user_id` at the client boundary (see /api/fundraisers/[id]/donors).
-              id: d.id,
-              donor_name: d.donor_name,
-              amount: d.amount,
-              created_at: d.created_at,
-              profile: d.user_id ? publicProfileById.get(d.user_id) ?? null : null,
-            }))}
-            initialHasMore={donationCount > recentDonors.length}
-          />
-        </section>
+        {/* Recent donors — sample campaigns have no real donor activity, so
+            the list (and its "Load more" fetch) is hidden entirely. */}
+        {!isDemo && (
+          <section className="min-w-0">
+            <h2 className="text-base font-bold text-zinc-950">Recent donors</h2>
+            <DonorList
+              fundraiserId={fundraiser.id}
+              initialDonations={recentDonors.map((d) => ({
+                // Strip `user_id` at the client boundary (see /api/fundraisers/[id]/donors).
+                id: d.id,
+                donor_name: d.donor_name,
+                amount: d.amount,
+                created_at: d.created_at,
+                profile: d.user_id ? publicProfileById.get(d.user_id) ?? null : null,
+              }))}
+              initialHasMore={donationCount > recentDonors.length}
+            />
+          </section>
+        )}
 
         {updates.length > 0 && (
           <section className="min-w-0 border-b border-zinc-200 pb-8">
@@ -737,15 +740,20 @@ export default async function FundraiserPage({
 
         {/* Donation protection — moved out of the top section per the new
             hierarchy; still present, just lower-priority than the campaign
-            story and donor trust signals. */}
-        <div className="flex justify-center sm:justify-start">
-          <DonationProtectedBadge />
-        </div>
+            story and donor trust signals. Hidden on sample campaigns, which
+            take no donations. */}
+        {!isDemo && (
+          <div className="flex justify-center sm:justify-start">
+            <DonationProtectedBadge />
+          </div>
+        )}
 
-        {/* ── Words of Support — always visible ───────────────── */}
-        <div className="min-w-0 border-t border-zinc-200 pt-8">
-          <SupportMessages fundraiserId={fundraiser.id} />
-        </div>
+        {/* ── Words of Support — always visible on genuine campaigns ───── */}
+        {!isDemo && (
+          <div className="min-w-0 border-t border-zinc-200 pt-8">
+            <SupportMessages fundraiserId={fundraiser.id} />
+          </div>
+        )}
       </div>
 
       {/* ── Trust triad ─────────────────────────────────────────────── */}
@@ -765,19 +773,23 @@ export default async function FundraiserPage({
               Send help directly to the people and causes you care about
             </p>
           </div>
-          <div className="text-center sm:text-left">
-            <ShieldCheck className="mx-auto h-8 w-8 text-emerald-400 sm:mx-0" />
-            <h3 className="mt-3 text-lg font-black text-zinc-950">Trusted</h3>
-            <p className="mt-1 text-sm text-zinc-600">
-              Every fundraiser is reviewed —{" "}
-              <Link
-                href="/reviews"
-                className="font-bold text-emerald-600 underline decoration-emerald-600/30 underline-offset-2 hover:decoration-emerald-600"
-              >
-                see what real donors are saying
-              </Link>
-            </p>
-          </div>
+          {/* The review claim is only true for genuine campaigns — sample
+              campaigns are not reviewed, so the whole third item is hidden. */}
+          {!isDemo && (
+            <div className="text-center sm:text-left">
+              <ShieldCheck className="mx-auto h-8 w-8 text-emerald-400 sm:mx-0" />
+              <h3 className="mt-3 text-lg font-black text-zinc-950">Trusted</h3>
+              <p className="mt-1 text-sm text-zinc-600">
+                Every fundraiser is reviewed —{" "}
+                <Link
+                  href="/reviews"
+                  className="font-bold text-emerald-600 underline decoration-emerald-600/30 underline-offset-2 hover:decoration-emerald-600"
+                >
+                  see what real donors are saying
+                </Link>
+              </p>
+            </div>
+          )}
         </div>
       </section>
 

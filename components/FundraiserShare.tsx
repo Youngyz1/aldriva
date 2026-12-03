@@ -4,6 +4,7 @@ import { IconAlertCircle as AlertCircle, IconCheck as Check, IconCopy as Copy } 
 import { FaFacebookF, FaWhatsapp, FaXTwitter, FaLinkedinIn } from "react-icons/fa6";
 import { useState } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { money } from "@/lib/format";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { safeImageSrc } from "@/lib/image-url";
@@ -37,6 +38,7 @@ export default function FundraiserShare({
 }: FundraiserShareProps) {
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const [imgError, setImgError] = useState(false);
+  const tDemo = useTranslations("Demo");
 
   const percentage = calculateFundraisingPercentage(raised, goal);
   const raisedLabel = money(raised);
@@ -107,7 +109,7 @@ export default function FundraiserShare({
                 {donateSlug && (
                   isDemo ? (
                     <span className="inline-flex items-center justify-center shrink-0 rounded-full bg-zinc-600 text-zinc-300 px-2.5 py-0.5 text-[10px] font-extrabold text-center cursor-not-allowed">
-                      Donate now!
+                      {tDemo("sampleCampaign")}
                     </span>
                   ) : (
                     <Link
@@ -173,7 +175,7 @@ export default function FundraiserShare({
             {donateSlug && (
               isDemo ? (
                 <span className="bg-zinc-600 text-zinc-300 font-black shadow-md rotate-[2deg] shrink-0 truncate px-2.5 sm:px-3 py-1.5 text-xs cursor-not-allowed">
-                  Donate now
+                  {tDemo("sampleCampaign")}
                 </span>
               ) : (
                 <Link
