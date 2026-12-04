@@ -39,6 +39,8 @@ import {
 } from "@/components/ui/sheet";
 import HeroFanManager from "./HeroFanManager";
 import { homepageStrings as s } from "./strings";
+import HomepageHeroCardManager from "@/components/admin/homepage/HomepageHeroCardManager";
+import type { HomepageHeroCard } from "@/lib/homepage-hero-cards";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -69,6 +71,8 @@ interface Props {
   initialCategories:   Category[];
   initialTestimonials: Testimonial[];
   initialSponsors:     Sponsor[];
+  initialHeroCards:    HomepageHeroCard[];
+  heroCardsAvailable:  boolean;
   migrationMissing:    boolean;
 }
 
@@ -296,6 +300,8 @@ export default function HomepageCmsTabs({
   initialCategories,
   initialTestimonials,
   initialSponsors,
+  initialHeroCards,
+  heroCardsAvailable,
   migrationMissing,
 }: Props) {
   const searchParams = useSearchParams();
@@ -391,16 +397,6 @@ export default function HomepageCmsTabs({
   async function saveSettings(e: React.FormEvent) {
     e.preventDefault(); setSaving(true); setErr("");
     const rows = [
-      { key: "homepage_hero_image_url",            value: settings.imageUrl },
-      { key: "homepage_hero_title",                value: settings.title },
-      { key: "homepage_hero_subtitle",             value: settings.subtitle },
-      { key: "homepage_hero_eyebrow",              value: settings.subtitle },
-      { key: "homepage_hero_headline_line_1",      value: settings.title },
-      { key: "homepage_hero_headline_line_2",      value: settings.headlineLine2 },
-      { key: "homepage_hero_button_text",          value: settings.buttonText },
-      { key: "homepage_hero_button_href",          value: settings.buttonHref },
-      { key: "homepage_hero_secondary_button_text",value: settings.secondaryButtonText },
-      { key: "homepage_hero_secondary_button_href",value: settings.secondaryButtonHref },
       { key: "homepage_seo_title",                 value: settings.seoTitle },
       { key: "homepage_seo_description",           value: settings.seoDescription },
       { key: "homepage_seo_og_image_url",          value: settings.seoOgImageUrl },
@@ -575,75 +571,11 @@ export default function HomepageCmsTabs({
 
       {/* ══════════════ HERO TAB ══════════════ */}
       {activeTab === "hero" && (
-        <div className="grid gap-6 lg:grid-cols-[1fr_1.1fr]">
-          <form onSubmit={saveSettings} className="space-y-4 border-t border-zinc-200 pt-6">
-            <h2 className="text-base font-black text-zinc-950">Hero Block</h2>
-            <CmsImageField
-              label="Background image"
-              value={settings.imageUrl}
-              onChange={val => setSettings({ ...settings, imageUrl: val })}
-              folder="hero"
-              helpText="Background image for the main homepage hero banner."
-            />
-            <div>
-              <FieldLabel>Eyebrow / subtitle</FieldLabel>
-              <Input value={settings.subtitle} onChange={e => setSettings({...settings, subtitle: e.target.value, eyebrow: e.target.value})} placeholder="EVENTS • FUNDRAISING" />
-            </div>
-            <div>
-              <FieldLabel>Headline line 1 (title)</FieldLabel>
-              <Input value={settings.title} onChange={e => setSettings({...settings, title: e.target.value, headlineLine1: e.target.value})} placeholder="Sell Tickets. Raise Funds." />
-            </div>
-            <div>
-              <FieldLabel>Headline line 2</FieldLabel>
-              <Input value={settings.headlineLine2} onChange={e => setSettings({...settings, headlineLine2: e.target.value})} placeholder="Find Sponsors." />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <FieldLabel>Primary CTA text</FieldLabel>
-                <Input value={settings.buttonText} onChange={e => setSettings({...settings, buttonText: e.target.value})} />
-              </div>
-              <div>
-                <FieldLabel>Primary CTA link</FieldLabel>
-                <Input value={settings.buttonHref} onChange={e => setSettings({...settings, buttonHref: e.target.value})} placeholder="/events" />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <FieldLabel>Secondary CTA text</FieldLabel>
-                <Input value={settings.secondaryButtonText} onChange={e => setSettings({...settings, secondaryButtonText: e.target.value})} />
-              </div>
-              <div>
-                <FieldLabel>Secondary CTA link</FieldLabel>
-                <Input value={settings.secondaryButtonHref} onChange={e => setSettings({...settings, secondaryButtonHref: e.target.value})} placeholder="/dashboard/events/new" />
-              </div>
-            </div>
-            <SaveBtn saving={saving} label="Save Hero Section" />
-          </form>
-
-          {/* Preview */}
-          <div className="space-y-2">
-            <span className="text-xs font-black uppercase tracking-wide text-zinc-400">Live Preview</span>
-            <div
-              className="relative flex min-h-60 items-center overflow-hidden rounded-2xl bg-cover bg-center p-8"
-              style={{ backgroundImage: `url("${settings.imageUrl.replaceAll('"', '')}")` }}
-            >
-              <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/45 to-black/10" />
-              <div className="relative space-y-3">
-                <p className="text-[10px] font-black uppercase tracking-widest text-white">{settings.subtitle}</p>
-                <h2 className="text-3xl font-black leading-tight text-white drop-shadow-lg">
-                  {settings.title}
-                  {settings.headlineLine2 && <><br /><span className="text-violet-300">{settings.headlineLine2}</span></>}
-                </h2>
-                <div className="flex flex-wrap gap-3 pt-1">
-                  <span className="rounded-full bg-white px-5 py-2 text-xs font-black text-zinc-950 shadow">{settings.buttonText}</span>
-                  {settings.secondaryButtonText && (
-                    <span className="rounded-full border border-white px-5 py-2 text-xs font-black text-white">{settings.secondaryButtonText}</span>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <HomepageHeroCardManager
+          initialCards={initialHeroCards}
+          cardsAvailable={heroCardsAvailable}
+          initialShowStatsStrip={initialSettings.showStatsStrip}
+        />
       )}
 
       {/* ══════════════ EVENTS LANDING TAB ══════════════ */}

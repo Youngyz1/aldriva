@@ -7,10 +7,10 @@ export const homepageStrings = {
   eyebrow: "CMS",
   title: "Homepage CMS",
   description:
-    "Hero content · Featured items · Categories · Testimonials · Sponsors · SEO",
+    "Hero cards · Featured items · Categories · Testimonials · Sponsors · SEO",
 
   tabs: {
-    hero: "Homepage Hero",
+    hero: "Hero Cards",
     events_landing: "Events Landing",
     fundraisers_landing: "Fundraisers Landing",
     organizers_landing: "Organizations Landing",

@@ -375,6 +375,130 @@
     opacity: 1;
   }
 }
+
+/* The homepage cards scale from the full hero container so zoom preserves their composition. */
+[data-hero-stage] {
+  height: calc(100svh - 4.0625rem);
+}
+
+[data-hero-stage] [data-hero-card-shell],
+[data-hero-stage] [data-hero-skeleton-card] {
+  width: min(18cqw, 19cqh);
+}
+
+@media (max-width: 650px) {
+  [data-hero-stage] {
+    height: calc(100svh - 3.5625rem);
+  }
+}
+
+[data-hero-stage] [data-hero-bar] {
+  bottom: clamp(4.5rem, 6cqh, 5rem);
+}
+
+@media (max-width: 650px) {
+  [data-hero-stage] [data-hero-card-shell],
+  [data-hero-stage] [data-hero-skeleton-card] {
+    width: min(37cqw, 18cqh);
+  }
+
+  [data-hero-stage] [data-hero-skeleton-card] {
+    left: var(--hero-skeleton-mobile-left);
+    top: var(--hero-skeleton-mobile-top);
+  }
+
+  [data-hero-stage] [data-hero-bar] > div {
+    width: min(100%, 23rem);
+    flex-direction: column;
+    gap: 0.625rem;
+    border-radius: 1.5rem;
+    padding: 0.75rem 1rem;
+  }
+
+  [data-hero-stage] [data-hero-bar] > div > div {
+    width: 100%;
+    justify-content: center;
+  }
+
+  [data-hero-stage] [data-hero-bar] a {
+    flex: 1;
+    white-space: nowrap;
+    padding-inline: 0.75rem;
+    font-size: 0.75rem;
+  }
+
+  [data-hero-stage] [data-hero-bar] {
+    bottom: 4.5rem;
+  }
+
+  body:has(#cookie-accept) [data-hero-stage] [data-hero-bar] {
+    bottom: 13.5rem;
+  }
+}
+
+@media (min-width: 651px) and (max-height: 650px) {
+  [data-hero-stage] [data-hero-card-shell],
+  [data-hero-stage] [data-hero-skeleton-card] {
+    width: min(20cqw, 30cqh);
+  }
+
+  [data-hero-stage] [data-hero-skeleton-card] {
+    left: var(--hero-skeleton-compact-left);
+    top: var(--hero-skeleton-compact-top);
+  }
+
+  [data-hero-stage] [data-hero-bar] {
+    bottom: 5rem;
+  }
+}
+
+body:has(#cookie-accept) [data-hero-stage] [data-hero-bar] {
+  bottom: clamp(5rem, 9cqh, 6rem);
+}
+
+@media (max-width: 650px) {
+  body:has(#cookie-accept) [data-hero-stage] [data-hero-bar] {
+    bottom: 13.5rem;
+  }
+
+  body:has(#cookie-accept) [data-hero-stage] [data-hero-card-shell] {
+    top: var(--hero-cookie-mobile-top) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-hero-stage] [data-hero-card-shell] {
+    left: var(--hero-reduced-left) !important;
+    top: var(--hero-reduced-top) !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  [data-hero-stage] [data-wordmark-wrapper] {
+    top: 0 !important;
+    transform: none !important;
+  }
+
+  [data-aldriva-wordmark] [data-wordmark-letter] {
+    opacity: 1 !important;
+    transform: none !important;
+    translate: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) and (max-width: 650px) {
+  [data-hero-stage] [data-hero-card-shell] {
+    left: var(--hero-reduced-mobile-left) !important;
+    top: var(--hero-reduced-mobile-top) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) and (min-width: 651px) and (max-height: 650px) {
+  [data-hero-stage] [data-hero-card-shell] {
+    left: var(--hero-reduced-compact-left) !important;
+    top: var(--hero-reduced-compact-top) !important;
+  }
+}
 .public-site .shadow-xs { box-shadow: var(--site-card-shadow, var(--ps-card-shadow)); }
 .public-site[data-site-template="restaurant-table-flame"] {
   --site-card-radius: 12px;

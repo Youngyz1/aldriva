@@ -709,3 +709,22 @@ Verification: changed-file ESLint clean; `tsc --noEmit` clean for changed files;
   - (2) Migration 281 is a high-risk shared prerequisite (domain CHECK + inventory movement core/wrapper) and must be owner-approved at DDL/RLS before drafting/applying.
   - (3) External POS normalization work is not discarded; it becomes a later connector layer over Aldriva's native POS/order/inventory contracts.
 
+## DEC-0070 — Platform homepage hero cards are separate from promotions
+
+- **Decision Date**: 2026-12-04
+- **Status**: Table separation and access rules remain active. The original empty-center visual direction is superseded by the later gathered/spread mixed-size hero direction. The link-only card model is proposed but not implemented.
+- **Context**: The homepage is being redesigned as an Aldriva platform homepage. Its hero needs ten scheduled slots that can show media or eligible live events, fundraisers, and businesses. Existing `homepage_promotions` has a different purpose and schema.
+- **Decision**:
+  - Use a new `homepage_hero_cards` table, tentatively migration 297, with fixed slots, bilingual copy/alt text, media, optional video, link, schedule, and active state. Keep DDL and RLS at an owner review gate before touching a database; recheck migration numbering across branches before opening a PR.
+  - Keep `slot` unique, omit `created_by`, and use the existing `public.staff_touch_updated_at()` trigger function from migration 231. No SQL `is_admin()` helper exists; use the active, non-deleted admin profile predicate aligned with migration 134 and `lib/auth.ts:isAdmin()`. Dates only show or hide the hero card; they do not change the linked record's state.
+  - The server card loader uses the service-role client and must filter `is_active`, `starts_at`, and `ends_at` in its query. Validate link/poster/video URLs in both SQL and the admin API.
+  - Until migration 296 lands in staging, event eligibility uses public + approved + not-deleted + upcoming checks without `is_demo`; add the demo exclusion after 296 lands. Fundraisers must be published and not deleted; businesses must be active and not flagged.
+  - Keep the hero shell static and stream cards from a tagged cache with a maximum five-minute TTL; revalidate after admin saves. Keep all existing below-hero sections and TrustBar, but render TrustBar only when `homepage_show_stats_strip` is true (default off; no migration).
+  - Keep ten replaceable card slots, localized EN/FR hero copy, and the installed `motion` package. The current visual direction gathers mixed-size cards around the middle and spreads them on interaction. The audience strip's second door links to `/events` until an `/explore` route exists.
+  - Validate optional video through `lib/video-validation.ts`; accept up to 3 MiB and six seconds, with duration currently checked from browser media metadata. Upload posters with public media purpose `cms`.
+- **Consequences**:
+  - (1) `homepage_promotions` and legacy homepage hero setting keys are left intact.
+  - (2) Hero card management replaces the old homepage hero editor at `/admin/homepage`.
+  - (3) Business records have no `deleted_at` field in the inspected staging schema, so the current eligibility query checks active status and `is_flagged=false` only.
+  - (4) `docs/phases/phase-homepage-platform-hero.md` records code, QA, the link-only follow-up proposal, and the review gate. The proof runner reads the actual migration and is syntax-checked, but has not run. The owner reports manual application of 297 to project `qyodwnefnploexgrbuhr`; the agent did not query or alter any database.
+

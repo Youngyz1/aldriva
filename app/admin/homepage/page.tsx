@@ -16,6 +16,7 @@ import type {
   HomepageTestimonial,
 } from "@/types/homepage-cms";
 import HomepageCmsTabs from "./HomepageCmsTabs";
+import type { HomepageHeroCard } from "@/lib/homepage-hero-cards";
 
 export const metadata = {
   title: "Homepage CMS | Admin",
@@ -139,6 +140,22 @@ export default async function AdminHomepagePage() {
     console.error("Failed to load homepage sponsors:", err);
   }
 
+  // 7. New admin-managed hero ring. The table remains unavailable until the owner applies reviewed migration 297.
+  let heroCards: HomepageHeroCard[] = [];
+  let heroCardsAvailable = false;
+  try {
+    const { data, error } = await (supabase as any)
+      .from("homepage_hero_cards")
+      .select("*")
+      .order("slot", { ascending: true });
+    if (!error) {
+      heroCards = (data ?? []) as HomepageHeroCard[];
+      heroCardsAvailable = true;
+    }
+  } catch (err) {
+    console.error("Failed to load homepage hero cards:", err);
+  }
+
   return (
     <div className="pb-16">
       <HomepageCmsTabs
@@ -148,6 +165,8 @@ export default async function AdminHomepagePage() {
         initialCategories={categories}
         initialTestimonials={testimonials}
         initialSponsors={sponsors}
+        initialHeroCards={heroCards}
+        heroCardsAvailable={heroCardsAvailable}
         migrationMissing={migrationMissing}
       />
     </div>
