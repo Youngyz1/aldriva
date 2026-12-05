@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { createPosRegister } from "@/lib/actions/pos-registers";
 import { toPosErrorMessageKey } from "@/lib/pos/error-key";
+import { getRegisterBranchRule } from "@/lib/pos/register-branch-rule";
 import type { PosRegisterFormOptions } from "@/lib/pos/types";
 
 type Props = {
@@ -27,7 +28,10 @@ export function CreateRegisterForm({ businessId, options }: Props) {
     const def = options.locations.find((l) => l.isDefault);
     return def?.id ?? options.locations[0]?.id ?? "";
   });
-  const [branchId, setBranchId] = useState("");
+  const [branchId, setBranchId] = useState(() => {
+    const def = options.locations.find((l) => l.isDefault) ?? options.locations[0] ?? null;
+    return getRegisterBranchRule(def, options.branches).forcedBranchId;
+  });
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState(false);
 
@@ -38,6 +42,23 @@ export function CreateRegisterForm({ businessId, options }: Props) {
         <p className="text-sm text-zinc-600">{t("registerNoLocations")}</p>
       </div>
     );
+  }
+
+  const selectedLocation = options.locations.find((l) => l.id === defaultLocationId) ?? null;
+  const branchRule = getRegisterBranchRule(selectedLocation, options.branches);
+  const effectiveBranchId = branchRule.disabled
+    ? ""
+    : (branchId === "" || branchRule.allowedBranchIds.includes(branchId))
+      ? branchId
+      : branchRule.forcedBranchId;
+  const visibleBranches = branchRule.allowedBranchIds.length === 0
+    ? []
+    : options.branches.filter((b) => branchRule.allowedBranchIds.includes(b.id));
+
+  function onLocationChange(nextLocationId: string) {
+    setDefaultLocationId(nextLocationId);
+    const nextLocation = options.locations.find((l) => l.id === nextLocationId) ?? null;
+    setBranchId(getRegisterBranchRule(nextLocation, options.branches).forcedBranchId);
   }
 
   function onSubmit(e: React.FormEvent) {
@@ -54,7 +75,7 @@ export function CreateRegisterForm({ businessId, options }: Props) {
       try {
         const result = await createPosRegister({
           businessId,
-          branchId: branchId || null,
+          branchId: effectiveBranchId || null,
           defaultLocationId,
           code,
           name,
@@ -65,9 +86,11 @@ export function CreateRegisterForm({ businessId, options }: Props) {
         }
         setCode("");
         setName("");
-        setBranchId("");
-        const def = options.locations.find((l) => l.isDefault);
-        setDefaultLocationId(def?.id ?? options.locations[0]?.id ?? "");
+        const def = options.locations.find((l) => l.isDefault) ?? options.locations[0] ?? null;
+        const nextDefaultId = def?.id ?? options.locations[0]?.id ?? "";
+        setDefaultLocationId(nextDefaultId);
+        const nextLoc = options.locations.find((l) => l.id === nextDefaultId) ?? null;
+        setBranchId(getRegisterBranchRule(nextLoc, options.branches).forcedBranchId);
         setCreated(true);
         router.refresh();
       } catch {
@@ -112,7 +135,7 @@ export function CreateRegisterForm({ businessId, options }: Props) {
         <Select
           id="pos-register-location"
           value={defaultLocationId}
-          onChange={(e) => setDefaultLocationId(e.target.value)}
+          onChange={(e) => onLocationChange(e.target.value)}
           className="h-12"
         >
           {options.locations.map((location) => (
@@ -127,17 +150,21 @@ export function CreateRegisterForm({ businessId, options }: Props) {
         <Label htmlFor="pos-register-branch">{t("registerBranchLabel")}</Label>
         <Select
           id="pos-register-branch"
-          value={branchId}
+          value={effectiveBranchId}
           onChange={(e) => setBranchId(e.target.value)}
           className="h-12"
+          disabled={branchRule.disabled}
         >
           <option value="">{t("registerNoBranch")}</option>
-          {options.branches.map((branch) => (
+          {visibleBranches.map((branch) => (
             <option key={branch.id} value={branch.id}>
               {branch.label}
             </option>
           ))}
         </Select>
+        {branchRule.showNoBranchHelp ? (
+          <p className="text-xs text-zinc-500">{t("registerBranchNoBranchLocationHelp")}</p>
+        ) : null}
       </div>
 
       {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}

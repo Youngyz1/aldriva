@@ -2347,7 +2347,8 @@
     "registerCreated": "Caisse ajoutée.",
     "registerHomeNote": "L’écran de vente arrivera dans la prochaine mise à jour.",
     "backToRegisters": "Retour aux caisses",
-    "registerCodeHelp": "1 à 8 lettres ou chiffres."
+    "registerCodeHelp": "1 à 8 lettres ou chiffres.",
+    "registerBranchNoBranchLocationHelp": "Cet emplacement de stock n’a pas de succursale, la caisse n’en aura donc pas."
   },
   "Workforce": {
     "wfTitle": "Effectifs",
@@ -2696,7 +2697,11 @@
     "pos_unknown": "Une erreur s’est produite lors de cette action de caisse. Veuillez réessayer.",
     "not_allowed": "Vous n’avez pas la permission d’accéder à cette entreprise.",
     "generic_error": "Une erreur s’est produite. Veuillez réessayer.",
-    "invalid_input": "Certaines informations sont manquantes ou invalides. Veuillez vérifier puis réessayer."
+    "invalid_input": "Certaines informations sont manquantes ou invalides. Veuillez vérifier puis réessayer.",
+    "pos_register_branch_mismatch": "L’emplacement de stock n’appartient pas à la succursale sélectionnée.",
+    "pos_register_business_immutable": "Une caisse ne peut pas être déplacée vers une autre entreprise.",
+    "pos_register_location_archived": "Cet emplacement de stock est archivé. Choisissez-en un autre.",
+    "pos_register_location_invalid": "Cet emplacement de stock n’est pas disponible pour cette entreprise."
   },
   "PosImportErrors": {
     "unknown": "L’importation n’a pas pu être terminée. Vérifiez le fichier et réessayez.",

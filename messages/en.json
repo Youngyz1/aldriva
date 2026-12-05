@@ -2347,7 +2347,8 @@
     "registerCreated": "Register added.",
     "registerHomeNote": "The selling screen arrives in the next update.",
     "backToRegisters": "Back to registers",
-    "registerCodeHelp": "1-8 letters or numbers."
+    "registerCodeHelp": "1-8 letters or numbers.",
+    "registerBranchNoBranchLocationHelp": "This stock location has no branch, so the register has no branch."
   },
   "Workforce": {
     "wfTitle": "Workforce",
@@ -2696,7 +2697,11 @@
     "pos_unknown": "Something went wrong with this POS action. Please try again.",
     "not_allowed": "You do not have permission to access this business.",
     "generic_error": "Something went wrong. Please try again.",
-    "invalid_input": "Some information is missing or not valid. Please check and try again."
+    "invalid_input": "Some information is missing or not valid. Please check and try again.",
+    "pos_register_branch_mismatch": "The stock location does not belong to the selected branch.",
+    "pos_register_business_immutable": "A register cannot be moved to another business.",
+    "pos_register_location_archived": "This stock location is archived. Choose another one.",
+    "pos_register_location_invalid": "This stock location is not available for this business."
   },
   "PosImportErrors": {
     "unknown": "The import could not be completed. Please check the file and try again.",
