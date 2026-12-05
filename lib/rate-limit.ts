@@ -318,6 +318,8 @@ export const RATE_LIMITS = {
     limit: positiveIntegerEnv("VISITOR_ASSISTANT_IP_DAILY_LIMIT", 100),
     windowSeconds: positiveIntegerEnv("VISITOR_ASSISTANT_IP_DAILY_WINDOW_SECONDS", 86400),
   },
+  /** Homepage promotion requests: five submissions per authenticated user per rolling day. */
+  homepageHeroRequest: { limit: 5, windowSeconds: 86400 },
 } as const;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

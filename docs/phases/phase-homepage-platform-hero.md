@@ -4,6 +4,27 @@ Date: 2026-12-04
 
 Status: Part A is implemented in the uncommitted `codex/homepage-hero` worktree. Part B is an audit and follow-up DDL draft only; it is not implemented. The owner reports migration 297 was applied manually to project `qyodwnefnploexgrbuhr`; this was not independently verified. No direct database tool or SQL command was used. The latest local screenshots loaded the normal homepage route and its card query; the configured backend target was not independently revalidated for that capture. Nothing was committed, pushed, or opened as a PR.
 
+## Promotion requests — 2026-12-05
+
+- Added signed-in EN/FR submissions on public `/advertise`; link validation uses the hero normalizer without fetching. Pending duplicates and five-per-user-per-day limits are enforced; own status is shown after submission.
+- Added in-app alerts for active admins and an admin Requests tab with a pending badge, newest-first list, open-slot approval through the existing hero-save flow, and optional decline reason.
+- Simplified the public form and migration schema to link-only; legacy extra payload fields are ignored.
+- Migration 308, rollback, and Supabase forward mirror are drafted. SQL was not applied. Focused rules tests pass (4/4), `tsc --noEmit` passes, and changed-file ESLint has no errors (three existing CMS `<img>` warnings). Browser review was unavailable because local browser access is unavailable to this chat.
+
+## Homepage follow-up — 2026-12-05
+
+- Removed the drum hint, Featured This Week, Fundraising, testimonials, and sponsors only from the public homepage rendering. Component files and admin preview hint remain.
+- Used Next 16 `io()` within the card loader, already rendered under Suspense, before request-time schedule filtering. The cached base query no longer reads the clock. Page and linked-record checks run post-response; clear negatives hide cards, failures keep them visible, and only clear results are cached.
+- Added schedule-boundary tests. TypeScript, changed-file ESLint, and focused hero tests pass. Browser layout review is unavailable in this environment.
+
+## Homepage rebuild addendum — 2026-12-05
+
+This addendum supersedes the earlier status above for the current homepage work. The link-only hero card work and migration 307 draft are checkpointed at `406cc57a2097a438c454a7df737aa030c7c5936f`; the following homepage edits are uncommitted.
+
+- Removed the Discover events section, public audience links, category strip, and stats strip from the homepage render; retained the drum, heading and description, Featured This Week, Fundraising, testimonials, sponsors, and marketing footer.
+- Moved the CTA bar below the hero heading and description while leaving the explore hint directly under the drum. Drum input, animation, and rotation code was not changed; the CSS fallback height now reserves space for the hint, and bottom clearance follows the CTA bar for cookie/help overlays.
+- Added a public bilingual `/advertise` page, localized metadata, and English/French sitemap URLs. TypeScript and changed-file ESLint pass. Browser verification is unavailable because local socket access and the browser tool were unavailable. No SQL, dependency, push, PR, or later commit changes.
+
 ## Visual follow-up — 2026-12-04
 
 - Reworked the gathered/spread desktop coordinates into a centered ring, added a staggered phone arrangement, enabled mixed aspect ratios at all sizes, enlarged the wordmark, and changed focus enlargement to 25%. The root layout no longer renders the global wordmark fallback. Existing bar, link, touch, keyboard, and reduced-motion handlers remain in place.
@@ -151,7 +172,7 @@ Focused ESLint and tsc --noEmit pass. Browser access was unavailable and localho
 
 ## Current stop/review gate
 
-The link-only implementation remains uncommitted. Migration 307 and its rollback/mirror are authored but not applied; no production access, commit, push, or PR occurred. Cross-ref migration scan found 306 highest before this assignment; the next free number is 308.
+The link-only implementation remains uncommitted. Migrations 307 and 308 and their rollbacks/mirrors are authored but not applied; no production access, commit, push, or PR occurred. Cross-ref migration scan found 306 highest before assigning 307 and 308; the next free number is 309.
 
 ### Link-only build verification — 2026-12-05
 

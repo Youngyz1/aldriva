@@ -3,6 +3,26 @@
 > **Status**: Verified Historical Record  
 > **Format**: Chronological reverse order (Newest first)
 
+## [2026-12-05] - Homepage promotion requests
+
+- Added a bilingual signed-in request form to public `/advertise`, per-user submission limits, duplicate-pending protection, and user-visible request status.
+- Added active-admin in-app notifications and an admin Requests tab with pending badge, newest-first requests, open-slot approval through the existing hero save flow, and decline reasons.
+- Simplified the public form and request schema to link-only; legacy extra payload fields are ignored.
+- Drafted migration 308, rollback, and byte-identical Supabase forward mirror. SQL was not applied. Validation/rules tests pass (4/4), `tsc --noEmit` passes, and changed-file ESLint has no errors (three existing CMS `<img>` warnings). Browser review was unavailable because local browser access is unavailable to this chat.
+
+## [2026-12-05] - Homepage hero cleanup
+
+- Removed the homepage drum hint, Featured This Week, Fundraising, testimonials, and sponsors from the rendered homepage while retaining their component files and the preview hint.
+- Moved hero-card schedule filtering out of the cached base query and into a request-time scope after Next 16 `io()`. Live checks keep cards visible on errors; added time-boundary coverage.
+- TypeScript, changed-file ESLint, and focused hero tests pass. Browser review was unavailable.
+
+## [2026-12-05] - Homepage rebuild and advertise page
+
+- Removed the Discover events block, public audience links, category strip, and homepage stats strip while keeping Featured This Week, Fundraising, testimonials, sponsors, and the marketing footer.
+- Moved the homepage CTA bar below its heading and description, kept the explore hint under the drum, and moved cookie/help clearance to the bar's flow spacing without changing drum interactions.
+- Added public English/French `/advertise` copy, metadata, local community imagery, signup/support links, a pricing placeholder, and sitemap entries.
+- `tsc --noEmit` and changed-file ESLint pass. Browser review was unavailable in the local environment. No dependencies, database, SQL, or later commit were changed.
+
 ## [2026-12-05] - Link-only homepage hero cards
 
 - Replaced the `/admin/homepage` card editor with 30 link-only slots. Each slot previews saved share metadata and exposes Save, Refresh, and Clear.

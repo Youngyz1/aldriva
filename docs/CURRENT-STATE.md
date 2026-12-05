@@ -1,9 +1,28 @@
 ﻿# Aldriva - Current Implementation State & Living Status
 
+## 2026-12-05 — Homepage promotion requests
+
+- Added the signed-in EN/FR promote request form to public `/advertise`; guests still see the page and a sign-up/login prompt. Submission validates and normalizes link shape without fetching it, enforces a five-per-user rolling day limit and pending duplicate rule, and returns status.
+- Simplified submissions and migration 308 to store only the link; the server ignores extra payload fields.
+- Added the admin Requests tab, newest-first list, pending count badge, admin notification, open-slot approval through the existing hero save flow, and decline reason.
+- Drafted migration 308, rollback, and timestamped Supabase forward mirror. SQL remains unapplied. Focused tests pass (4/4), `tsc --noEmit` passes, and ESLint reports no errors (three existing `<img>` warnings in the CMS tabs). Browser review was unavailable because local browser access is unavailable to this chat.
+
+## 2026-12-05 — Homepage follow-up
+
+- Removed the homepage hint, Featured This Week, Fundraising, testimonials, and sponsors from the render; their component files and preview hint remain. The homepage now renders the drum, heading/description, black bar, and marketing footer only.
+- Moved time filtering after Next 16 `io()` in the Suspense-wrapped hero-card loader; cached base cards remain stable, both page and linked-record checks run post-response, and only clear results are cached. Unchecked or errored cards stay visible. Added schedule boundary coverage.
+- `tsc --noEmit`, changed-file ESLint, and the two focused hero test files pass. Browser layout review remains unavailable; local socket access is restricted. No commit or push.
+
+## 2026-12-05 — Homepage rebuild
+
+- **Status:** Implemented after checkpoint `406cc57a2097a438c454a7df737aa030c7c5936f`; TypeScript and changed-file ESLint pass. Browser review is unverified because the environment denied localhost socket access and its browser tool reported local browser access unavailable.
+- **Homepage:** Removed the Discover events section, public audience links, category strip, and stats strip. Kept the drum, heading and description, Featured This Week, Fundraising, testimonials, sponsors, and footer. Moved the CTA bar below the heading and left the explore hint under the drum; drum interaction code is unchanged.
+- **Advertise:** Added a public EN/FR `/advertise` page with localized metadata, existing community imagery, sign-up and support links, a pricing placeholder, and both language URLs in the sitemap. Rebuild edits remain uncommitted; no later commit, push, PR, SQL, or dependency installation.
+
 ## 2026-12-05 — Link-only homepage hero cards
 
 - **Status: code implementation is complete in the uncommitted `codex/homepage-hero` worktree; browser verification is unverified.** The admin has 30 link-only slots with server-side preview, Save, Refresh, and Clear. Save imports a validated share image into CMS media storage, derives EN/FR titles and alt text, and saves optional validated silent/direct video metadata. Outside videos must be copied to storage (maximum 5 MB) or the card keeps its picture. Aldriva links are hidden if the route is no longer public. Existing drum geometry and motion are preserved.
-- **Database:** migration 307 expands the existing slot constraint from 1–10 to 1–30; its fail-closed rollback and timestamped Supabase mirror are authored. SQL is not applied. The three obsolete draft files under `db/drafts/` were removed as requested. Cross-ref scan found 306 highest before assigning 307; next free is 308.
+- **Database:** migration 307 expands the existing slot constraint from 1–10 to 1–30; migration 308 adds homepage hero promotion requests and the notification type. Both are draft only with rollback/mirror artifacts as applicable; SQL is not applied. The three obsolete draft files under `db/drafts/` were removed as requested. Cross-ref scan found 306 highest before assigning 307 and 308; next free is 309.
 - **Verification:** focused link safety, hero eligibility, and video magic-byte tests pass 18/18; changed-file ESLint and `tsc --noEmit` pass. Browser preview/admin flow was not checked in this run; the user's dev server was not started or stopped. No production access, SQL application, commit, push, or PR occurred.
 
 ## 2026-12-04 — Platform homepage hero worktree (historical; updated by the 2026-12-05 link-only build above)

@@ -1,5 +1,6 @@
 [
   "lib/__tests__/homepage-hero-card-eligibility.test.cjs",
+  "lib/__tests__/homepage-hero-requests.test.cjs",
   "lib/__tests__/homepage-hero-link-safety.test.cjs",
   "lib/__tests__/invitation-local-draft-image-validation.test.cjs",
   "lib/__tests__/evergreen-map-embed.test.cjs",

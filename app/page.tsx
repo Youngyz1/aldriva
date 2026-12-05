@@ -7,7 +7,6 @@ import { HOMEPAGE_HERO_SETTING_KEYS, getHomepageHeroSettings } from "@/lib/homep
 import { MarketingSection } from "@/components/footers";
 import { HomepageHeroShell } from "@/components/homepage/HomepageHero";
 import HomepageHeroCards from "@/app/HomepageHeroCards";
-import HomepageBelowHero from "@/app/HomepageBelowHero";
 
 const siteUrl = getSiteUrl();
 
@@ -47,15 +46,12 @@ export async function generateMetadata(): Promise<Metadata> {
 export default function HomePage() {
   return (
     <MarketingSection>
-      <main className="min-h-screen bg-white text-zinc-950">
+      <main className="bg-white text-zinc-950">
         <HomepageHeroShell>
           <Suspense fallback={null}>
             <HomepageHeroCards />
           </Suspense>
         </HomepageHeroShell>
-        <Suspense fallback={<div aria-hidden="true" className="min-h-[40vh]" />}>
-          <HomepageBelowHero />
-        </Suspense>
       </main>
     </MarketingSection>
   );

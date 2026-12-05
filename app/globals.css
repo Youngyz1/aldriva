@@ -378,8 +378,12 @@
 
 /* The homepage drum. Positions come from HomepageHero; nothing may leave the stage. */
 [data-hero-stage] {
-  height: calc(100svh - 4.0625rem - 7rem);
+  height: calc(100svh - 4.0625rem - 3rem);
   overflow: clip;
+}
+
+[data-homepage-hero] [data-hero-stage] {
+  height: calc(100svh - 4.0625rem);
 }
 
 [data-hero-stage] [data-hero-drum] {
@@ -500,16 +504,33 @@
   display: none;
 }
 
+[data-hero-cta] {
+  padding-bottom: 6rem;
+}
+
+body:has(#cookie-accept) [data-hero-cta] {
+  padding-bottom: 10rem;
+}
+
+[data-homepage-hero] [data-hero-cta],
+body:has(#cookie-accept) [data-homepage-hero] [data-hero-cta] {
+  padding-bottom: 0;
+}
+
 @media (max-width: 650px) {
   [data-hero-actions] {
+    padding-bottom: 0;
+  }
+
+  [data-hero-cta] {
     padding-bottom: 5.5rem;
   }
 
-  body:has(#cookie-accept) [data-hero-actions] {
+  body:has(#cookie-accept) [data-hero-cta] {
     padding-bottom: 13.5rem;
   }
 
-  [data-hero-actions] [data-hero-bar] > div {
+  [data-hero-cta] [data-hero-bar] > div {
     width: min(100%, 23rem);
     flex-direction: column;
     gap: 0.625rem;
@@ -517,12 +538,12 @@
     padding: 0.75rem 1rem;
   }
 
-  [data-hero-actions] [data-hero-bar] > div > div {
+  [data-hero-cta] [data-hero-bar] > div > div {
     width: 100%;
     justify-content: center;
   }
 
-  [data-hero-actions] [data-hero-bar] a {
+  [data-hero-cta] [data-hero-bar] a {
     flex: 1;
     white-space: nowrap;
     padding-inline: 0.75rem;

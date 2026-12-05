@@ -92,15 +92,33 @@ export function HomepageHeroShell({ children, preview = false }: { children: Rea
 
   return (
     <HeroContext.Provider value={context}>
-      <section className="bg-white" aria-labelledby="homepage-hero-title">
+      <section data-homepage-hero={!preview ? "true" : undefined} className="bg-white" aria-labelledby="homepage-hero-title">
         <div data-hero-stage data-hero-empty={!hasDrum ? "true" : undefined} className="relative isolate w-full">
           {children}
         </div>
-        <div data-hero-actions className="relative z-40 flex flex-col items-center gap-2 px-3 py-2">
-          <p data-hero-hint data-hero-turned={turned ? "true" : undefined} className="pointer-events-none text-center text-xs font-medium text-zinc-600">
-            <span className="hidden min-[651px]:inline">{t("platformHeroDragHint")}</span>
-            <span className="min-[651px]:hidden">{t("platformHeroSwipeHint")}</span>
+        <div
+          data-hero-actions
+          aria-hidden={!preview ? true : undefined}
+          className={preview ? "relative z-40 flex flex-col items-center gap-2 px-3 py-2" : "h-0 overflow-hidden"}
+        >
+          {preview && (
+            <p data-hero-hint data-hero-turned={turned ? "true" : undefined} className="pointer-events-none text-center text-xs font-medium text-zinc-600">
+              <span className="hidden min-[651px]:inline">{t("platformHeroDragHint")}</span>
+              <span className="min-[651px]:hidden">{t("platformHeroSwipeHint")}</span>
+            </p>
+          )}
+        </div>
+
+        <div data-hero-copy className="mx-auto max-w-4xl px-4 pb-2 pt-12 text-center sm:px-6 sm:pb-2 sm:pt-16">
+          <h1 id="homepage-hero-title" className="text-balance text-3xl font-semibold leading-[1.08] tracking-tight text-zinc-950 sm:text-5xl lg:text-5xl max-[650px]:text-[2rem]">
+            {t("platformHeroLead")} <span className="text-[var(--primary)]">{t("platformHeroAccent")}</span>
+          </h1>
+          <p className="mx-auto mt-2 max-w-2xl text-pretty text-sm leading-6 text-zinc-600 sm:mt-3 sm:text-base sm:leading-7 max-[650px]:mt-1 max-[650px]:text-[0.875rem] max-[650px]:leading-5">
+            {t("platformHeroDescription")}
           </p>
+        </div>
+
+        <div data-hero-cta className="relative z-40 flex justify-center px-3 pt-1">
           <div data-hero-bar className="pointer-events-none flex w-full justify-center px-3">
             <div className="pointer-events-auto flex max-w-[min(100%,56rem)] items-center justify-center gap-3 rounded-full bg-zinc-950 px-4 py-3 text-white sm:gap-4 sm:px-6">
               <p className="max-w-[34rem] text-center text-xs font-medium leading-tight sm:text-sm">{t("platformHeroBarLine")}</p>
@@ -115,25 +133,18 @@ export function HomepageHeroShell({ children, preview = false }: { children: Rea
             </div>
           </div>
         </div>
-
-        <div data-hero-copy className="mx-auto max-w-4xl px-4 pb-8 pt-12 text-center sm:px-6 sm:pb-12 sm:pt-16">
-          <h1 id="homepage-hero-title" className="text-balance text-3xl font-semibold leading-[1.08] tracking-tight text-zinc-950 sm:text-5xl lg:text-5xl max-[650px]:text-[2rem]">
-            {t("platformHeroLead")} <span className="text-[var(--primary)]">{t("platformHeroAccent")}</span>
-          </h1>
-          <p className="mx-auto mt-2 max-w-2xl text-pretty text-sm leading-6 text-zinc-600 sm:mt-3 sm:text-base sm:leading-7 max-[650px]:mt-1 max-[650px]:text-[0.875rem] max-[650px]:leading-5">
-            {t("platformHeroDescription")}
-          </p>
-        </div>
       </section>
 
-      <nav aria-label={t("audienceLabel")} className="mx-auto grid max-w-6xl gap-3 px-3 pb-6 sm:grid-cols-2 sm:px-6 lg:px-8">
-        <Link href="/signup" className="flex min-h-14 items-center justify-between rounded-xl border border-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-800 transition hover:border-[var(--primary)] hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]">
-          <span>{t("audienceBusiness")}</span><span aria-hidden="true" className="text-lg text-[var(--primary)]">→</span>
-        </Link>
-        <Link href="/events" className="flex min-h-14 items-center justify-between rounded-xl border border-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-800 transition hover:border-[var(--primary)] hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]">
-          <span>{t("audienceDiscover")}</span><span aria-hidden="true" className="text-lg text-[var(--primary)]">→</span>
-        </Link>
-      </nav>
+      {preview && (
+        <nav aria-label={t("audienceLabel")} className="mx-auto grid max-w-6xl gap-3 px-3 pb-6 sm:grid-cols-2 sm:px-6 lg:px-8">
+          <Link href="/signup" className="flex min-h-14 items-center justify-between rounded-xl border border-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-800 transition hover:border-[var(--primary)] hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]">
+            <span>{t("audienceBusiness")}</span><span aria-hidden="true" className="text-lg text-[var(--primary)]">→</span>
+          </Link>
+          <Link href="/events" className="flex min-h-14 items-center justify-between rounded-xl border border-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-800 transition hover:border-[var(--primary)] hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]">
+            <span>{t("audienceDiscover")}</span><span aria-hidden="true" className="text-lg text-[var(--primary)]">→</span>
+          </Link>
+        </nav>
+      )}
       {preview && <p className="mx-auto max-w-6xl px-3 pb-3 text-xs text-zinc-500">Admin preview · card links are not followed</p>}
     </HeroContext.Provider>
   );

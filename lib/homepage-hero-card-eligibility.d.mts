@@ -15,6 +15,11 @@ export type HeroCardLiveRecord = {
   event_date?: string | null;
 } | null;
 
+export function isHomepageHeroCardScheduled(
+  card: Pick<HeroCardEligibilityInput, "is_active" | "starts_at" | "ends_at">,
+  now?: Date
+): boolean;
+
 export function isHomepageHeroCardEligible(
   card: HeroCardEligibilityInput,
   liveRecord: HeroCardLiveRecord,

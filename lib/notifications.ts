@@ -21,7 +21,8 @@ export type NotificationType =
   | "product_update"
   | "product_refund"
   | "order_placed"
-  | "reservation_placed";
+  | "reservation_placed"
+  | "homepage_hero_request";
 
 export type NotificationRelatedType = "fundraiser" | "comment" | "event" | "profile" | "organizer" | "product" | "order" | "reservation";
 
