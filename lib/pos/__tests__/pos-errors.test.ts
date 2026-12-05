@@ -28,9 +28,9 @@ function extractHintRowsFromForwardSqlFiles(migrations: string[]): HintRow[] {
 }
 
 
-test("POS_ERROR_HINTS has exactly 33 unique entries", () => {
-  assert.equal(POS_ERROR_HINTS.length, 33);
-  assert.equal(new Set(POS_ERROR_HINTS).size, 33);
+test("POS_ERROR_HINTS has exactly 34 unique entries", () => {
+  assert.equal(POS_ERROR_HINTS.length, 34);
+  assert.equal(new Set(POS_ERROR_HINTS).size, 34);
 });
 
 test("every POS_ERROR_HINTS entry maps to code=messageKey=hint", () => {
@@ -77,8 +77,13 @@ test("SQL forward 300-306 hints are reported and required RPC hints are covered"
     "pos_shift_identity_immutable",
     "pos_shift_immutable",
   ];
+  // Hints raised outside migrations 300-306 that are intentionally mapped in POS_ERROR_HINTS.
+  // permission_escalation_denied: db/migration_241_escalation_guard.sql:103,110,117 trigger staff_guard_permission_escalation(); surfaces when a caller grants a role permission they do not hold (e.g. pos_ensure_cashier_role inserts into staff_role_permissions).
+  const knownOutside300To306Hints = [
+    "permission_escalation_denied",
+  ];
   assert.deepEqual(missingInCode, knownUnmappedTriggerHints, "unexpected unmapped hints in 300-306");
-  assert.deepEqual(extraInCode, [], "hints in POS_ERROR_HINTS not found in 300-306 forward SQL");
+  assert.deepEqual(extraInCode, knownOutside300To306Hints, "unexpected hints in POS_ERROR_HINTS not found in 300-306 forward SQL");
 });
 
 test("unknown/missing hint maps to pos_unknown without leaking SQL text", () => {

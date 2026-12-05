@@ -2359,7 +2359,16 @@
     "registerHomeNote": "The selling screen arrives in the next update.",
     "backToRegisters": "Back to registers",
     "registerCodeHelp": "1-8 letters or numbers.",
-    "registerBranchNoBranchLocationHelp": "This stock location has no branch, so the register has no branch."
+    "registerBranchNoBranchLocationHelp": "This stock location has no branch, so the register has no branch.",
+    "ensureCashierRole": "Set up Cashier role",
+    "ensuringCashierRole": "Setting up...",
+    "cashierRoleCreated": "Cashier role created.",
+    "cashierRoleAlreadySetUp": "The Cashier role is already set up.",
+    "cashierRoleUpdated": "Cashier role updated.",
+    "cashierRoleInactiveWarning": "The Cashier role is inactive. Activate it from the Roles page.",
+    "cashierRoleExtraPermissions": "The Cashier role has extra permissions: {keys}.",
+    "cashierRoleAssignHelp": "Next, assign the Cashier role to a staff member from the",
+    "cashierRoleStaffPageLink": "Staff page"
   },
   "Workforce": {
     "wfTitle": "Workforce",
@@ -2712,7 +2721,8 @@
     "pos_register_branch_mismatch": "The stock location does not belong to the selected branch.",
     "pos_register_business_immutable": "A register cannot be moved to another business.",
     "pos_register_location_archived": "This stock location is archived. Choose another one.",
-    "pos_register_location_invalid": "This stock location is not available for this business."
+    "pos_register_location_invalid": "This stock location is not available for this business.",
+    "permission_escalation_denied": "You can only set up the Cashier role if you already hold its permissions yourself."
   },
   "PosImportErrors": {
     "unknown": "The import could not be completed. Please check the file and try again.",

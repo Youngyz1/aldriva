@@ -2359,7 +2359,16 @@
     "registerHomeNote": "L’écran de vente arrivera dans la prochaine mise à jour.",
     "backToRegisters": "Retour aux caisses",
     "registerCodeHelp": "1 à 8 lettres ou chiffres.",
-    "registerBranchNoBranchLocationHelp": "Cet emplacement de stock n’a pas de succursale, la caisse n’en aura donc pas."
+    "registerBranchNoBranchLocationHelp": "Cet emplacement de stock n’a pas de succursale, la caisse n’en aura donc pas.",
+    "ensureCashierRole": "Configurer le rôle Caissier",
+    "ensuringCashierRole": "Configuration...",
+    "cashierRoleCreated": "Rôle Caissier créé.",
+    "cashierRoleAlreadySetUp": "Le rôle Caissier est déjà configuré.",
+    "cashierRoleUpdated": "Rôle Caissier mis à jour.",
+    "cashierRoleInactiveWarning": "Le rôle Caissier est inactif. Activez-le depuis la page Rôles.",
+    "cashierRoleExtraPermissions": "Le rôle Caissier a des autorisations supplémentaires : {keys}.",
+    "cashierRoleAssignHelp": "Ensuite, attribuez le rôle Caissier à un membre du personnel depuis la",
+    "cashierRoleStaffPageLink": "page Personnel"
   },
   "Workforce": {
     "wfTitle": "Effectifs",
@@ -2712,7 +2721,8 @@
     "pos_register_branch_mismatch": "L’emplacement de stock n’appartient pas à la succursale sélectionnée.",
     "pos_register_business_immutable": "Une caisse ne peut pas être déplacée vers une autre entreprise.",
     "pos_register_location_archived": "Cet emplacement de stock est archivé. Choisissez-en un autre.",
-    "pos_register_location_invalid": "Cet emplacement de stock n’est pas disponible pour cette entreprise."
+    "pos_register_location_invalid": "Cet emplacement de stock n’est pas disponible pour cette entreprise.",
+    "permission_escalation_denied": "Vous ne pouvez configurer le rôle Caissier que si vous détenez déjà vous-même ses autorisations."
   },
   "PosImportErrors": {
     "unknown": "L’importation n’a pas pu être terminée. Vérifiez le fichier et réessayez.",

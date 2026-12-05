@@ -1,6 +1,7 @@
 import type { PosStockShortItem } from "./types";
 
 export const POS_ERROR_HINTS = [
+  "permission_escalation_denied",
   "pos_amount_too_large",
   "pos_bad_currency",
   "pos_bad_input",
