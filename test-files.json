@@ -432,6 +432,7 @@
   "lib/pos/__tests__/pos-normalize.test.ts",
   "lib/pos/__tests__/pos-input.test.ts",
   "lib/pos/__tests__/pos-register-branch-rule.test.ts",
+  "lib/pos/__tests__/pos-cashier-role.test.ts",
   "lib/pos/__tests__/pos-open-shift-input.test.ts",
   "lib/pos/__tests__/pos-error-key.test.ts",
   "lib/pos/__tests__/pos-picker-source.test.ts"

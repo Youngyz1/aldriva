@@ -5,9 +5,10 @@ import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { isOrganizerDashboardBusiness } from "@/lib/organizer-dashboard-classifier";
 import { resolveActiveBusiness, getActiveBusinessCookieName } from "@/lib/active-business";
 import { assertCanAccessBusinessStaffArea } from "@/lib/entity-authz";
-import { getPosAccess } from "@/lib/staff/pos-access-server";
+import { getPosAccess, getPosPermissions } from "@/lib/staff/pos-access-server";
 import { getPosSettings } from "@/lib/actions/pos-settings";
 import { PosSettingsForm } from "@/components/pos/PosSettingsForm";
+import { EnsureCashierRoleButton } from "@/components/pos/EnsureCashierRoleButton";
 
 export default async function OrgPosSettingsPage({
   params,
@@ -36,14 +37,23 @@ export default async function OrgPosSettingsPage({
   const access = await getPosAccess(activeBusiness.id);
   if (!access.canView) return notFound();
 
+  const permissions = await getPosPermissions(activeBusiness.id);
   const settingsResult = await getPosSettings(activeBusiness.id);
   const initialSettings = settingsResult.success ? settingsResult.data : null;
 
   return (
-    <PosSettingsForm
-      businessId={activeBusiness.id}
-      backHref={`/dashboard/org/${organizerId}/pos?business=${activeBusiness.id}`}
-      initialSettings={initialSettings}
-    />
+    <div className="space-y-8">
+      <PosSettingsForm
+        businessId={activeBusiness.id}
+        backHref={`/dashboard/org/${organizerId}/pos?business=${activeBusiness.id}`}
+        initialSettings={initialSettings}
+      />
+      {permissions.canManage ? (
+        <EnsureCashierRoleButton
+          businessId={activeBusiness.id}
+          staffHref={`/dashboard/org/${organizerId}/staff`}
+        />
+      ) : null}
+    </div>
   );
 }
