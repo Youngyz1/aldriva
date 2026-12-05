@@ -6,28 +6,31 @@ import test from "node:test";
 import { mock } from "node:test";
 import { POS_ERROR_HINTS, POS_EXTRA_ERROR_KEYS, logPosError, mapPosError, parsePosStockShortDetail } from "../errors.ts";
 
-function extractHintsFromForwardSqlFiles(): string[] {
+type HintRow = { hint: string; migration: string; file: string; line: number; text: string };
+
+function extractHintRowsFromForwardSqlFiles(migrations: string[]): HintRow[] {
   const root = process.cwd();
-  const files = ["302", "303", "304", "305", "306"].map((n) => {
+  const rows: HintRow[] = [];
+  for (const n of migrations) {
     const matches = fs.readdirSync(path.join(root, "db"))
       .filter((f) => f.startsWith(`migration_${n}_`) && f.endsWith(".sql"))
       .filter((f) => !f.endsWith("_rollback.sql") && !f.endsWith("_verification.sql") && !f.endsWith("_verify.sql"));
     assert.equal(matches.length, 1, `expected one forward migration for ${n}, got ${matches.join(", ")}`);
-    return path.join(root, "db", matches[0]);
-  });
-  const hints = new Set<string>();
-  for (const file of files) {
-    const sql = fs.readFileSync(file, "utf8");
-    for (const m of sql.matchAll(/HINT\s*=\s*'(pos_[^']+)'/g)) {
-      hints.add(m[1]);
-    }
+    const file = path.join(root, "db", matches[0]);
+    const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
+    lines.forEach((line, i) => {
+      for (const m of line.matchAll(/HINT\s*=\s*'(pos_[^']+)'/g)) {
+        rows.push({ hint: m[1], migration: n, file: matches[0], line: i + 1, text: line.trim() });
+      }
+    });
   }
-  return [...hints].sort();
+  return rows;
 }
 
-test("POS_ERROR_HINTS has exactly 29 unique entries", () => {
-  assert.equal(POS_ERROR_HINTS.length, 29);
-  assert.equal(new Set(POS_ERROR_HINTS).size, 29);
+
+test("POS_ERROR_HINTS has exactly 33 unique entries", () => {
+  assert.equal(POS_ERROR_HINTS.length, 33);
+  assert.equal(new Set(POS_ERROR_HINTS).size, 33);
 });
 
 test("every POS_ERROR_HINTS entry maps to code=messageKey=hint", () => {
@@ -37,20 +40,45 @@ test("every POS_ERROR_HINTS entry maps to code=messageKey=hint", () => {
   }
 });
 
-test("SQL forward 302-306 hints are covered and set difference is reported", () => {
-  const fromSql = extractHintsFromForwardSqlFiles();
+test("SQL forward 300-306 hints are reported and required RPC hints are covered", () => {
+  const rows = extractHintRowsFromForwardSqlFiles(["300", "301", "302", "303", "304", "305", "306"]);
+  const fromSql = [...new Set(rows.map((r) => r.hint))].sort();
   const known = new Set<string>(POS_ERROR_HINTS);
-  const sqlSet = new Set(fromSql);
-  const missingInCode = fromSql.filter((h) => !known.has(h));
-  const extraInCode = [...POS_ERROR_HINTS].filter((h) => !sqlSet.has(h)).sort();
-  console.log("POS_HINTS_FROM_SQL=" + JSON.stringify(fromSql));
+  const missingRows = rows.filter((r) => !known.has(r.hint));
+  const missingInCode = [...new Set(missingRows.map((r) => r.hint))].sort();
+  const extraInCode = [...POS_ERROR_HINTS].filter((h) => !fromSql.includes(h)).sort();
+
+  console.log("POS_HINTS_FROM_SQL_300_306=" + JSON.stringify(fromSql));
   console.log("POS_HINTS_IN_CODE=" + JSON.stringify([...POS_ERROR_HINTS].sort()));
   console.log("MISSING_IN_CODE=" + JSON.stringify(missingInCode));
+  console.log("MISSING_ROWS=" + JSON.stringify(missingRows));
   console.log("EXTRA_IN_CODE=" + JSON.stringify(extraInCode));
-  assert.deepEqual(missingInCode, [], "hints in SQL missing from POS_ERROR_HINTS");
-  // Report equality; fail if not equal so drift is visible.
-  assert.deepEqual(extraInCode, [], "hints in POS_ERROR_HINTS not found in 302-306 forward SQL");
-  assert.deepEqual([...sqlSet].sort(), [...known].sort());
+
+  // The 4 register-guard hints must be mapped (they surface via pos_create_register / register writes).
+  for (const required of [
+    "pos_register_branch_mismatch",
+    "pos_register_business_immutable",
+    "pos_register_location_archived",
+    "pos_register_location_invalid",
+  ]) {
+    assert.equal(known.has(required), true, `missing required mapped hint: ${required}`);
+  }
+
+  // Known trigger-only hints not mapped yet (reported, not silently mapped).
+  // pos_currency_locked: migration_301_pos_sales.sql:243 trigger pos_settings_currency_lock(); surfaces on pos_settings currency UPDATE (e.g. savePosSettings table update) when sales/shifts exist.
+  // pos_shift_immutable: migration_300_pos_registers_shifts.sql:151,156 trigger pos_shift_guard(); surfaces on direct pos_shifts DELETE/UPDATE of closed shifts (not raised by 302 open/close happy path).
+  // pos_shift_identity_immutable: migration_300_pos_registers_shifts.sql:162 trigger pos_shift_guard(); surfaces on direct pos_shifts identity-column UPDATE.
+  // pos_sale_immutable: migration_301_pos_sales.sql:159,172,191,204,218,223,228 triggers pos_sales/_items/_payments guards; surfaces on direct DELETE/UPDATE of financial rows (future void/refund RPCs may interact; 303 inserts only).
+  // pos_sale_status_transition: migration_301_pos_sales.sql:177 trigger pos_sales_guard(); surfaces on direct pos_sales status UPDATE or future refund/void RPCs.
+  const knownUnmappedTriggerHints = [
+    "pos_currency_locked",
+    "pos_sale_immutable",
+    "pos_sale_status_transition",
+    "pos_shift_identity_immutable",
+    "pos_shift_immutable",
+  ];
+  assert.deepEqual(missingInCode, knownUnmappedTriggerHints, "unexpected unmapped hints in 300-306");
+  assert.deepEqual(extraInCode, [], "hints in POS_ERROR_HINTS not found in 300-306 forward SQL");
 });
 
 test("unknown/missing hint maps to pos_unknown without leaking SQL text", () => {
