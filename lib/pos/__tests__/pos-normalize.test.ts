@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  mapBranchOption,
   mapCatalogResult,
   mapCloseShiftResult,
+  mapLocationOption,
   mapOpenShiftResult,
   mapRegisterRow,
   mapSaleResult,
@@ -150,4 +152,27 @@ test("mappers return null for malformed shapes", () => {
   assert.deepEqual(forceClosed, { id: "s1", status: "force_closed", closedAt: "2026-01-01T01:00:00Z", replayed: false, expectedCashMinor: "1500" });
   assert.equal(mapSaleResult({ id: "x", line_count: "2" }), null);
   assert.equal(mapCatalogResult({ currency: "HTG", exponent: "2", location_id: null, location_active: true, has_more: false, items: [{}] }), null);
+});
+
+test("mapLocationOption maps valid rows and rejects malformed rows", () => {
+  assert.deepEqual(
+    mapLocationOption({ id: "loc1", name: "Main", branch_id: "br1", is_default: true }),
+    { id: "loc1", name: "Main", branchId: "br1", isDefault: true },
+  );
+  assert.deepEqual(
+    mapLocationOption({ id: "loc2", name: "Warehouse", branch_id: null, is_default: false }),
+    { id: "loc2", name: "Warehouse", branchId: null, isDefault: false },
+  );
+  assert.equal(mapLocationOption({ id: "loc1", name: "Main", branch_id: null }), null);
+  assert.equal(mapLocationOption({ id: "loc1", branch_id: null, is_default: true }), null);
+  assert.equal(mapLocationOption(null), null);
+  assert.equal(mapLocationOption("x"), null);
+});
+
+test("mapBranchOption maps valid rows and rejects malformed rows", () => {
+  assert.deepEqual(mapBranchOption({ id: "b1", label: "Downtown" }), { id: "b1", label: "Downtown" });
+  assert.equal(mapBranchOption({ id: "b1" }), null);
+  assert.equal(mapBranchOption({ label: "Downtown" }), null);
+  assert.equal(mapBranchOption(null), null);
+  assert.equal(mapBranchOption({}), null);
 });

@@ -2,9 +2,10 @@ import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { assertCanAccessBusinessStaffArea } from "@/lib/entity-authz";
 import { getPosAccess } from "@/lib/staff/pos-access-server";
-import { PosPlaceholder } from "@/components/pos/PosPlaceholder";
+import { loadPosPickerData } from "@/lib/pos/picker-data";
+import { PosRegisterPicker } from "@/components/pos/PosRegisterPicker";
 
-// Business-scoped POS route (placeholder). Admission matches the Roles page;
+// Business-scoped POS route. Admission matches the Roles page;
 // the only view rule is the POS view permission returned by getPosAccess.
 export default async function BusinessPosPage({
   params,
@@ -21,10 +22,22 @@ export default async function BusinessPosPage({
   const access = await getPosAccess(id);
   if (!access.canView) return notFound();
 
+  const data = await loadPosPickerData(id);
+
   return (
-    <PosPlaceholder
+    <PosRegisterPicker
+      businessId={id}
+      currency={data.settings?.currency ?? null}
+      settingsReady={data.settings !== null}
+      registers={data.registers}
+      openShifts={data.openShifts}
+      permissions={data.permissions}
+      formOptions={data.formOptions}
+      loadErrorKey={data.loadErrorKey}
       settingsHref={`/dashboard/businesses/${id}/pos/settings`}
       importHref={`/dashboard/businesses/${id}/pos/import`}
+      registerBasePath={`/dashboard/businesses/${id}/pos/register`}
+      registerQuery=""
     />
   );
 }

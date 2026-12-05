@@ -123,3 +123,6 @@ export type PosSaleLineInput =
 export type PosSalePaymentInput =
   | { method: "cash"; tenderedMinor: string }
   | { method: "card_external" };
+export type PosLocationOption = { id: string; name: string; branchId: string | null; isDefault: boolean };
+export type PosBranchOption = { id: string; label: string };
+export type PosRegisterFormOptions = { locations: PosLocationOption[]; branches: PosBranchOption[] };

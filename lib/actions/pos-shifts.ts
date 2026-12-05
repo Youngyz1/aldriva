@@ -49,6 +49,45 @@ export async function getMyOpenPosShift(input: {
   return posOk(mapped);
 }
 
+export async function listMyOpenPosShifts(input: {
+  businessId: string;
+}): Promise<PosActionResult<PosShift[]>> {
+  if (!isUuid(input.businessId)) return posFail("invalid_input");
+  const auth = await assertCanAccessBusinessStaffArea(input.businessId);
+  if (!auth.ok) return posFail("not_allowed");
+
+  const supabase = await createSupabaseServer();
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError || !userData.user) return posFail("not_allowed");
+
+  const { data, error } = await supabase
+    .from("pos_shifts")
+    .select("id, business_id, register_id, branch_id, cashier_user_id, staff_member_id, status, currency, opening_float_minor::text, opened_at, closed_at")
+    .eq("business_id", input.businessId)
+    .eq("status", "open")
+    .eq("cashier_user_id", userData.user.id)
+    .order("opened_at", { ascending: false })
+    .limit(50);
+
+  if (error) {
+    const mapped = mapPosError(error);
+    if (mapped.code === "pos_unknown") logPosError("listMyOpenPosShifts", error);
+    return { success: false, error: mapped.code, code: mapped.code, messageKey: mapped.messageKey, stockShort: mapped.stockShort };
+  }
+
+  const rows = Array.isArray(data) ? data : [];
+  const out: PosShift[] = [];
+  for (const row of rows) {
+    const mapped = mapShiftRow(row);
+    if (!mapped) {
+      console.error("[listMyOpenPosShifts] code=invalid_shape hint=none");
+      return posFail("generic_error");
+    }
+    out.push(mapped);
+  }
+  return posOk(out);
+}
+
 export async function openPosShift(input: {
   businessId: string;
   registerId: string;
@@ -138,4 +177,3 @@ export async function closePosShift(input: {
   revalidatePath(`/dashboard/businesses/${input.businessId}/pos`);
   return posOk(mapped);
 }
-
