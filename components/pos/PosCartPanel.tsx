@@ -1,0 +1,140 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { formatMinorForDisplay } from "@/lib/pos/open-shift-input";
+import { normalizeQuantityInput } from "@/lib/pos/cart-math";
+import {
+  MAX_CART_LINES,
+  previewCart,
+  type Cart,
+  type CartAction,
+  type SellSettings,
+} from "@/lib/pos/cart";
+
+type Props = {
+  cart: Cart;
+  settings: SellSettings;
+  dispatch: (action: CartAction) => void;
+};
+
+export function PosCartPanel({ cart, settings, dispatch }: Props) {
+  const t = useTranslations("Pos");
+  const preview = previewCart(cart, settings);
+  const taxLabel = settings.taxLabel?.trim() ? settings.taxLabel.trim() : t("taxDefaultLabel");
+  const taxRowLabel = settings.pricesIncludeTax
+    ? t("cartTaxIncluded", { label: taxLabel })
+    : t("cartTax", { label: taxLabel });
+
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-base font-semibold text-zinc-900">{t("cartTitle")}</h2>
+      </div>
+
+      {cart.lines.length >= MAX_CART_LINES ? (
+        <p className="text-sm text-amber-700" role="status">{t("cartFull")}</p>
+      ) : null}
+
+      {cart.lines.length === 0 ? (
+        <p className="text-sm text-zinc-500">{t("cartEmpty")}</p>
+      ) : (
+        <ul className="divide-y divide-zinc-200 border-y border-zinc-200">
+          {cart.lines.map((line) => {
+            const linePreview = preview.lines.find((l) => l.lineId === line.lineId);
+            const qtyOk = normalizeQuantityInput(line.quantity).ok;
+            const lineTotalText = linePreview
+              ? formatMinorForDisplay(linePreview.totalMinor, settings.currency)
+              : null;
+            return (
+              <li key={line.lineId} className="space-y-3 py-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-zinc-900">{line.name}</p>
+                    <p className="text-xs text-zinc-500">
+                      {[line.sku, line.unit].filter(Boolean).join(" · ") || "—"}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="h-12 shrink-0 px-3"
+                    onClick={() => dispatch({ type: "REMOVE_LINE", lineId: line.lineId })}
+                  >
+                    {t("cartRemoveLine")}
+                  </Button>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                  <div className="space-y-2">
+                    <Label htmlFor={`qty-${line.lineId}`}>{t("cartQtyLabel")}</Label>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-12 w-12 shrink-0 px-0"
+                        aria-label={t("cartQtyDecrease")}
+                        onClick={() => dispatch({ type: "STEP_QTY", lineId: line.lineId, delta: -1 })}
+                      >
+                        -
+                      </Button>
+                      <Input
+                        id={`qty-${line.lineId}`}
+                        value={line.quantity}
+                        onChange={(e) => dispatch({ type: "SET_QTY", lineId: line.lineId, quantity: e.target.value })}
+                        inputMode="decimal"
+                        autoComplete="off"
+                        className="h-12"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-12 w-12 shrink-0 px-0"
+                        aria-label={t("cartQtyIncrease")}
+                        onClick={() => dispatch({ type: "STEP_QTY", lineId: line.lineId, delta: 1 })}
+                      >
+                        +
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="text-sm text-zinc-900 sm:text-right">
+                    <p className="text-xs text-zinc-500">{t("cartLineTotal")}</p>
+                    <p className="font-medium">{lineTotalText ?? "—"}</p>
+                  </div>
+                </div>
+
+                {!qtyOk ? <p className="text-sm text-red-600" role="alert">{t("cartQtyInvalid")}</p> : null}
+                {linePreview?.stockWarning ? (
+                  <p className="text-sm text-amber-700" role="status">
+                    {t("cartStockWarning", {
+                      requested: linePreview.stockWarning.requested,
+                      available: linePreview.stockWarning.available,
+                    })}
+                  </p>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <div className="space-y-2 border-t border-zinc-200 pt-4 text-sm">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-zinc-600">{t("cartSubtotal")}</span>
+          <span className="text-zinc-900">{formatMinorForDisplay(preview.subtotalMinor, settings.currency) ?? "—"}</span>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-zinc-600">{taxRowLabel}</span>
+          <span className="text-zinc-900">{formatMinorForDisplay(preview.taxTotalMinor, settings.currency) ?? "—"}</span>
+        </div>
+        <div className="flex items-center justify-between gap-3 font-semibold">
+          <span className="text-zinc-900">{t("cartTotal")}</span>
+          <span className="text-zinc-900">{formatMinorForDisplay(preview.totalMinor, settings.currency) ?? "—"}</span>
+        </div>
+        <p className="text-xs text-zinc-500">{t("cartEstimateNote")}</p>
+      </div>
+    </section>
+  );
+}
