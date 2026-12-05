@@ -132,3 +132,4 @@ migration_300_pos_registers_shifts.sql
 migration_301_pos_sales.sql
 migration_304_pos_policy_fixes.sql
 migration_302_pos_register_shift_functions.sql
+migration_303_pos_create_sale.sql
