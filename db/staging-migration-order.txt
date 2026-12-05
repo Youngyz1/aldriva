@@ -134,3 +134,4 @@ migration_304_pos_policy_fixes.sql
 migration_302_pos_register_shift_functions.sql
 migration_303_pos_create_sale.sql
 migration_305_pos_ensure_cashier_role.sql
+migration_306_pos_sellable_catalog.sql
