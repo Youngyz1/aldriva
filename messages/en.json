@@ -844,6 +844,8 @@
     "platformHeroAccent": "build, manage and grow.",
     "platformHeroDescription": "One platform for your business, events, sales, services and fundraising, set up around how you work.",
     "platformHeroBarLine": "Aldriva. Build, manage and grow in one place.",
+    "platformHeroDragHint": "Drag to explore",
+    "platformHeroSwipeHint": "Swipe to explore",
     "platformHeroGetStarted": "Get Started",
     "platformHeroExplore": "Explore Aldriva",
     "audienceLabel": "Choose your path",

@@ -5,8 +5,7 @@ import { getSiteUrl } from "@/lib/site-url";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { HOMEPAGE_HERO_SETTING_KEYS, getHomepageHeroSettings } from "@/lib/homepage-hero";
 import { MarketingSection } from "@/components/footers";
-import { HomepageHeroRingSkeleton, HomepageHeroShell } from "@/components/homepage/HomepageHero";
-import { AldrivaWordmark } from "@/components/homepage/AldrivaWordmark";
+import { HomepageHeroShell } from "@/components/homepage/HomepageHero";
 import HomepageHeroCards from "@/app/HomepageHeroCards";
 import HomepageBelowHero from "@/app/HomepageBelowHero";
 
@@ -49,8 +48,8 @@ export default function HomePage() {
   return (
     <MarketingSection>
       <main className="min-h-screen bg-white text-zinc-950">
-        <HomepageHeroShell wordmark={<AldrivaWordmark />}>
-          <Suspense fallback={<HomepageHeroRingSkeleton />}>
+        <HomepageHeroShell>
+          <Suspense fallback={null}>
             <HomepageHeroCards />
           </Suspense>
         </HomepageHeroShell>

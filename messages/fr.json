@@ -844,6 +844,8 @@
     "platformHeroAccent": "créer, gérer et développer.",
     "platformHeroDescription": "Une seule plateforme pour votre activité, vos événements, vos ventes, vos services et vos collectes de fonds, configurée selon votre façon de travailler.",
     "platformHeroBarLine": "Aldriva. Créez, gérez et développez au même endroit.",
+    "platformHeroDragHint": "Glissez pour explorer",
+    "platformHeroSwipeHint": "Balayez pour explorer",
     "platformHeroGetStarted": "Commencer",
     "platformHeroExplore": "Découvrir Aldriva",
     "audienceLabel": "Choisissez votre parcours",
