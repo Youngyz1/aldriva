@@ -21,4 +21,10 @@ export function isHomepageHeroCardEligible(
   now?: Date
 ): boolean;
 
+export function checkAldrivaHeroPagePublicResult(
+  check: () => Promise<boolean | null>
+): Promise<boolean | null>;
+
+export function shouldHideAldrivaHeroCard(publicResult: boolean | null): boolean;
+
 export function isValidHomepageHeroUrl(value: unknown): boolean;

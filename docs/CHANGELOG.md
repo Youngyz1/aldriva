@@ -3,6 +3,20 @@
 > **Status**: Verified Historical Record  
 > **Format**: Chronological reverse order (Newest first)
 
+## [2026-12-05] - Link-only homepage hero cards
+
+- Replaced the `/admin/homepage` card editor with 30 link-only slots. Each slot previews saved share metadata and exposes Save, Refresh, and Clear.
+- Added bounded safe-link reading, imported validated share images through the current CMS media driver, and added optional muted front-facing MP4/WebM playback with reduced-motion and data-saver handling.
+- Outside videos now play only from configured Aldriva/media storage or after a successful copy of a file up to 5 MB; larger files and copy failures leave the card on its picture. Removed the all-HTTPS media CSP allowance.
+- Authored migration 307, rollback, and byte-identical Supabase mirror to expand only the slot check to 1–30. Deleted the three superseded migration drafts as requested; SQL was not applied.
+- Focused link safety, hero eligibility, and video magic-byte tests pass 18/18; changed-file ESLint and `tsc --noEmit` pass. Browser verification remains unverified.
+
+## [2026-12-05] - Link-driven homepage hero Stage 1 audit
+
+- Fixed the active card name panel so its title gets full width and never breaks normal words; reserved phone space for the Help launcher with the cookie banner open or closed. These CSS changes are uncommitted and browser verification is unavailable.
+- Audited hero media and Open Graph sources across public route types; documented the business hero-field proposal and video playback policy. Drafted migration 307, rollback, and separate guarded sample-row deletion; no SQL or database access was used.
+- Focused ESLint and TypeScript checks pass. Stage 2 remains unstarted.
+
 ## [2026-12-04] - Platform homepage hero and admin card ring (local draft)
 
 - **Visual follow-up:** tightened the desktop cards into a centered mixed-shape ring, created a staggered phone layout, enlarged the ALDRIVA mark, raised focused cards by 25%, and removed the root global loading wordmark. Changed-file ESLint passes; TypeScript reports two missing AWS SDK modules outside the hero. Browser screenshots/recordings are pending because the local dev server was unreachable from the available browser tools.

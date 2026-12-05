@@ -121,6 +121,41 @@ SHA-256:
 - Production `next build --webpack` completed in the disposable QA copy and generated 454 routes. That copy alone had `typescript.ignoreBuildErrors: true` to bypass pre-existing Next route-export validation errors outside the homepage. The source worktree's `tsc --noEmit` passed. Build emitted the existing `libheif-js` critical-dependency warning, Next's `cacheComponents`/`partialPrefetching` advisory, and request-data prerender interruptions in two unrelated rentals inspection handlers.
 - Previous full test comparison (before the final visual-only changes): clean `origin/staging` had 40 failing tests; this branch had the same 40 failures and three additional homepage tests passed. No full test-suite rerun was done in this turn.
 
-## Stop/review gate
+## Link-driven hero Stage 1 audit — historical; superseded 2026-12-05
 
-Part A screenshots and recording are ready for review. Part B remains audit plus un-applied DDL draft. Do not apply SQL or access project `hkvjdtbhiycqqhgelymr`. No commit, push, or PR was created. Before a PR, verify the next migration number across all branches and replace the provisional 298 reference if needed.
+The Stage 1 audit and CSS work are retained here as history. The owner later replaced that plan with the link-only build in DEC-0072; the historical recommendations below do not constrain the approved implementation.
+
+| Page type | Hero source and display | OG image | Gap and smallest fix |
+|---|---|---|---|
+| Events | events.banner; page displays it or FALLBACK_EVENT_IMAGE. No video field. | Uses banner only, so it differs when fallback is displayed. | Align metadata with the same image; reject records without real media; keep public/approved/upcoming checks. |
+| Fundraisers | First slide uses image_url or banner. No video. | Generated campaign image includes the cover and live data; same cover source, different image. | Use selected cover for metadata too; require real cover. |
+| Business profiles | businesses.logo is a compact profile mark, not a hero; no hero image/video field. | Uses logo when present. | Add nullable hero_image_url and hero_video_url, edit-screen upload/preview, render a hero with logo fallback, and use that source for OG. |
+| Business websites/custom pages | HeroBlock supports backgroundImage, images, and videoUrl; BlockRenderer renders supported image/video variants. | Page/site seo_og_image takes precedence instead of hero media. No verified custom-domain mapping was found. | Derive OG from displayed hero as fallback; add verified host mapping and normalize domains to canonical /site paths. |
+| Services | Virtual service page displays hero_image_url or image_url; no video. | Virtual metadata has no service image. | Set OG from the displayed image; require an active public service. |
+| Rentals | No standalone public rental hero route found; rentals appear in custom-site booking configuration and lookup/transaction routes. | No rental hero OG source. | Exclude lookup/token routes; only use a published site page with real hero media. |
+| Marketplace products | Product page displays cover_image_url or first image; no video. | Same cover/first image. | Already aligned when media exists; reject missing media and preserve public gates. |
+| Storefront products | Custom-site product page displays gallery media; no video hero. | No product-specific hero image found. | Add metadata from the same displayed image; require a published site/product. |
+| Articles | Displays cover_image_url or a static Unsplash fallback; no video. | Uses only cover_image_url, so fallback display differs. | Align metadata, but reject articles without Aldriva-recorded hero media. |
+| Organizations | Profile header shows photo as an avatar, not a wide hero; no video. | Uses photo or banner, so banner may be in OG but absent from the page hero. | Display the selected banner as the hero and use it for OG, or align both to photo. |
+| General pages (/events, /reviews) | No singular hero media. | Generic Aldriva image, not a page hero. | Keep ineligible until the page has and displays hero media. |
+
+For YouTube/Vimeo, do not play watch-page URLs or fetch arbitrary hosts. Use the page's image when available; otherwise derive a still from a validated provider video ID. For Aldriva direct video, play muted/looping/inline only on front-facing cards, cap at three desktop and one phone card, and show stills elsewhere. Reduced-motion and data-saver users get stills only. Prefer a page-provided image/poster; for video-only pages validate a paused first-frame still in Stage 2.
+
+Businesses have no current hero field. Proposal: nullable hero_image_url and hero_video_url on businesses, upload/preview controls in the business edit screen, image/video at the top of the public profile, current logo as fallback, and OG from the displayed hero. Derive title and alt text from the localized page/business name.
+
+The Stage 1 draft design and separate sample-row deletion file were superseded by the owner-authorized DEC-0072 build and deleted. A cross-ref scan found migration 306 highest, so migration 307 now only expands the existing slot constraint to 1–30; its rollback and mirror are recorded below. No database was queried or changed, and no migration was applied. The existing table's RLS and access rules remain unchanged.
+
+The owner-authorized build replaces the planned Stage 2 resolver with saved share previews for Aldriva paths and outside HTTPS links. It uses the existing card table, server-side SSRF controls, current CMS storage driver, page-public checks, and optional bounded direct-video playback. No per-business hero fields, page-wide OG changes, SQL application, or drum geometry redesign are part of DEC-0072.
+
+Focused ESLint and tsc --noEmit pass. Browser access was unavailable and localhost:3000 was blocked by the environment; Stage 1 CSS has not been visually verified.
+
+## Current stop/review gate
+
+The link-only implementation remains uncommitted. Migration 307 and its rollback/mirror are authored but not applied; no production access, commit, push, or PR occurred. Cross-ref migration scan found 306 highest before this assignment; the next free number is 308.
+
+### Link-only build verification — 2026-12-05
+
+- The 30-slot admin editor, safe preview/save resolver, CMS image import, page-public check, and bounded front-facing video playback are implemented. Existing drum geometry, labels, interaction, and bar are unchanged by this link-driven work.
+- Outside videos are copied into the `videos` bucket only when at most 5 MB; larger videos or copy failures leave the card on its picture. The CSP remains limited to configured media origins.
+- `node --test` for link safety, card eligibility, and video signature tests passes 18/18. Changed-file ESLint and `tsc --noEmit --pretty false` pass. `test-files.json` includes the new safety suite and parses as valid JSON.
+- The migration mirror was authored but no SQL was applied. Browser visual and signed-in admin workflow were not checked in this run; the user's dev server was not started or stopped.

@@ -440,9 +440,16 @@
   display: flex;
 }
 
+[data-hero-card-shell][data-hero-active="true"] [data-hero-label] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+
 [data-hero-label-text] {
   display: block;
   min-width: 0;
+  width: 100%;
   flex: 1;
 }
 
@@ -451,7 +458,9 @@
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
+  text-overflow: ellipsis;
   font-size: 11px;
   font-weight: 600;
   line-height: 1.25;
@@ -474,6 +483,7 @@
   width: 22px;
   height: 22px;
   flex: none;
+  justify-self: end;
   place-items: center;
   border-radius: 999px;
   background: var(--primary);
@@ -491,6 +501,14 @@
 }
 
 @media (max-width: 650px) {
+  [data-hero-actions] {
+    padding-bottom: 5.5rem;
+  }
+
+  body:has(#cookie-accept) [data-hero-actions] {
+    padding-bottom: 13.5rem;
+  }
+
   [data-hero-actions] [data-hero-bar] > div {
     width: min(100%, 23rem);
     flex-direction: column;

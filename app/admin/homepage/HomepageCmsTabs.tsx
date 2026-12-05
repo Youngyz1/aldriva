@@ -574,7 +574,6 @@ export default function HomepageCmsTabs({
         <HomepageHeroCardManager
           initialCards={initialHeroCards}
           cardsAvailable={heroCardsAvailable}
-          initialShowStatsStrip={initialSettings.showStatsStrip}
         />
       )}
 

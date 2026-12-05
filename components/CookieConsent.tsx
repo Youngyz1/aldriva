@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { IconCookie as Cookie } from "@tabler/icons-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "motion/react";
 import { isKitchenPrivatePath } from "@/lib/kitchen/worker-validation";
 import { isGuestScannerPath } from "@/components/ChromeGate";
 
@@ -70,14 +70,14 @@ export default function CookieConsent() {
             }
           >
             <div className="flex items-start gap-3">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange-100 text-orange-600 dark:bg-orange-950/50 dark:text-orange-400">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-[var(--primary)] dark:bg-zinc-800">
                 <Cookie className="h-4 w-4" />
               </div>
               <p className="text-sm leading-4 text-zinc-600 dark:text-zinc-400">
                 {t("cookieBannerDescription")} {" "}
                 <Link
                   href="/cookies"
-                  className="font-semibold text-orange-600 underline hover:text-orange-700 dark:text-orange-400"
+                  className="font-semibold text-[var(--primary)] underline hover:opacity-80"
                 >
                   {t("cookies")}
                 </Link>
@@ -99,7 +99,7 @@ export default function CookieConsent() {
               <button
                 id="cookie-accept"
                 onClick={() => dismiss("accepted")}
-                className="rounded-full bg-orange-600 px-4 py-1.5 text-sm font-black text-white shadow-sm transition-all hover:scale-[1.02] hover:bg-orange-700 active:scale-[0.98]"
+                className="rounded-full bg-[var(--primary)] px-4 py-1.5 text-sm font-black text-white shadow-sm transition-all hover:scale-[1.02] hover:opacity-90 active:scale-[0.98]"
               >
                 {t("cookieBannerAccept")}
               </button>
