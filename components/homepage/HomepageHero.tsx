@@ -15,8 +15,15 @@ type HeroContextValue = {
 const HeroContext = createContext<HeroContextValue | null>(null);
 const ignoreBoolean: (value: boolean) => void = () => {};
 const ROWS = 3;
-const DESKTOP_COLUMNS = 24;
-const PHONE_COLUMNS = 8;
+const INITIAL_COLUMNS = 24;
+
+function cardType(url: string, locale: string) {
+  const fr = locale === "fr";
+  if (url.startsWith("/events/")) return fr ? "Événement" : "Event";
+  if (url.startsWith("/fundraisers/")) return fr ? "Collecte" : "Fundraiser";
+  if (url.startsWith("/businesses/")) return fr ? "Entreprise" : "Business";
+  return null;
+}
 
 type DrumSlot = { index: number; row: number; column: number; card: HomepageHeroCard; canonical: boolean };
 type Gesture = {
@@ -44,13 +51,23 @@ function usePrefersReducedMotion() {
   return reducedMotion;
 }
 
+function measureDrum(width: number, height: number) {
+  const phone = width <= 650;
+  const rowGap = phone ? 10 : 14;
+  const columnGap = phone ? 10 : 24;
+  const fitHeight = (height - 16 - rowGap * (ROWS - 1)) / ROWS;
+  const cardHeight = Math.min(fitHeight, phone ? (width * 0.38) / 0.75 : 280);
+  const radius = width * (phone ? 0.57 : 0.52);
+  return { cardWidth: cardHeight * 0.75, cardHeight, rowGap, columnGap, radius };
+}
+
 function createDrumSlots(cards: HomepageHeroCard[], columns: number): DrumSlot[] {
   const seen = new Set<string>();
   return Array.from({ length: ROWS * columns }, (_, index) => {
     const row = Math.floor(index / columns);
     const column = index % columns;
     const repeatsAtSeam = cards.length > 1 && columns % cards.length === 1 && column === columns - 1;
-    const cardIndex = repeatsAtSeam ? (1 + row * 3) % cards.length : (column + row * 3) % cards.length;
+    const cardIndex = repeatsAtSeam ? ((cards.length >= 7 ? 5 : 1) + row * 3) % cards.length : (column + row * 3) % cards.length;
     const card = cards[cardIndex];
     const canonical = !seen.has(card.id);
     seen.add(card.id);
@@ -67,13 +84,15 @@ export function HomepageHeroShell({ children, preview = false }: { children: Rea
   return (
     <HeroContext.Provider value={context}>
       <section className="bg-white" aria-labelledby="homepage-hero-title">
-        <div data-hero-stage data-hero-empty={!hasDrum ? "true" : undefined} className="relative isolate w-full [container-type:size]">
+        <div data-hero-stage data-hero-empty={!hasDrum ? "true" : undefined} className="relative isolate w-full">
           {children}
-          <p data-hero-hint data-hero-turned={turned ? "true" : undefined} className="pointer-events-none absolute inset-x-0 bottom-5 z-20 text-center text-xs font-medium text-zinc-600">
+        </div>
+        <div data-hero-actions className="relative z-40 flex flex-col items-center gap-2 px-3 py-2">
+          <p data-hero-hint data-hero-turned={turned ? "true" : undefined} className="pointer-events-none text-center text-xs font-medium text-zinc-600">
             <span className="hidden min-[651px]:inline">{t("platformHeroDragHint")}</span>
             <span className="min-[651px]:hidden">{t("platformHeroSwipeHint")}</span>
           </p>
-          <div data-hero-bar className="pointer-events-none absolute inset-x-0 z-40 flex justify-center px-3">
+          <div data-hero-bar className="pointer-events-none flex w-full justify-center px-3">
             <div className="pointer-events-auto flex max-w-[min(100%,56rem)] items-center justify-center gap-3 rounded-full bg-zinc-950 px-4 py-3 text-white sm:gap-4 sm:px-6">
               <p className="max-w-[34rem] text-center text-xs font-medium leading-tight sm:text-sm">{t("platformHeroBarLine")}</p>
               <div className="flex shrink-0 items-center gap-2">
@@ -119,7 +138,7 @@ export function HeroCardRing({ cards }: { cards: HomepageHeroCard[] }) {
   const setHasDrum = context?.setHasDrum ?? ignoreBoolean;
   const setTurned = context?.setTurned ?? ignoreBoolean;
   const shownCards = useMemo(() => cards.slice(0, 10), [cards]);
-  const [columns, setColumns] = useState(DESKTOP_COLUMNS);
+  const [columns, setColumns] = useState(INITIAL_COLUMNS);
   const slots = useMemo(() => shownCards.length >= 3 ? createDrumSlots(shownCards, columns) : [], [shownCards, columns]);
   const [activeSlot, setActiveSlot] = useState<number | null>(null);
   const [videoReadySlot, setVideoReadySlot] = useState<number | null>(null);
@@ -148,47 +167,30 @@ export function HeroCardRing({ cards }: { cards: HomepageHeroCard[] }) {
   const renderDrum = useCallback(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    const bounds = stage.getBoundingClientRect();
-    if (bounds.width === 0 || bounds.height === 0) return;
-    const mobile = window.matchMedia("(max-width: 650px)").matches;
-    const compact = window.matchMedia("(min-width: 651px) and (max-height: 650px)").matches;
+    const width = stage.clientWidth;
+    const height = stage.clientHeight;
+    if (width === 0 || height === 0) return;
+    const { cardWidth, cardHeight, rowGap, radius } = measureDrum(width, height);
     const slotAngle = (Math.PI * 2) / columns;
-    const cardWidth = nodesRef.current.get(0)?.offsetWidth ?? bounds.width * (mobile ? 0.27 : 0.132);
-    const radius = mobile ? (cardWidth + 8) / Math.sin(slotAngle) : bounds.width * 0.46;
-    const parentBounds = stage.parentElement?.getBoundingClientRect() ?? bounds;
-    const bar = stage.parentElement?.querySelector<HTMLElement>("[data-hero-bar]");
-    const barTop = bar ? bar.getBoundingClientRect().top - parentBounds.top : parentBounds.height;
-    const focusedRow = activeSlotRef.current === null ? -1 : Math.floor(activeSlotRef.current / columns);
-    const baseCardHeight = nodesRef.current.get(0)?.offsetHeight ?? cardWidth * 4 / 3;
-    const rowHeights = Array.from({ length: ROWS }, (_, row) => baseCardHeight * (row === focusedRow && !mobile ? 1.25 : 1));
-    const rowGap = mobile || compact ? 8 : 16;
-    const desiredHeight = rowHeights.reduce((sum, height) => sum + height, 0) + rowGap * (ROWS - 1);
-    const verticalFit = Math.min(1, Math.max(0.1, (barTop - 8) / desiredHeight));
-    const fittedHeights = rowHeights.map((height) => height * verticalFit);
-    const fittedGap = rowGap * verticalFit;
-    const contentHeight = fittedHeights.reduce((sum, height) => sum + height, 0) + fittedGap * (ROWS - 1);
-    let rowTop = Math.max(4, (barTop - contentHeight) / 2);
-    const rowCenters = fittedHeights.map((height) => {
-      const center = rowTop + height / 2;
-      rowTop += height + fittedGap;
-      return center;
-    });
+    const top = (height - (cardHeight * ROWS + rowGap * (ROWS - 1))) / 2;
 
     for (const slot of slots) {
       const node = nodesRef.current.get(slot.index);
       if (!node) continue;
       const theta = slot.column * slotAngle + angleRef.current;
       const face = Math.cos(theta);
-      const x = Math.sin(theta) * radius;
-      const z = face * radius;
-      const scale = 0.72 + ((face + 1) / 2) * 0.28;
-      const isActive = activeSlotRef.current === slot.index;
-      const focusedScale = scale * (isActive && !mobile ? 1.25 : 1) * verticalFit;
-      node.style.transform = `translate3d(${bounds.width / 2 + x}px, ${rowCenters[slot.row]}px, ${z}px) translate(-50%, -50%) rotateY(${theta}rad) scale(${focusedScale})`;
-      node.style.opacity = `${0.17 + ((face + 1) / 2) * 0.83}`;
-      node.style.zIndex = `${Math.round((face + 1) * 50) + slot.row}`;
-      node.style.pointerEvents = face > 0.04 ? "auto" : "none";
-      node.dataset.heroFacing = face > 0.04 ? "true" : "false";
+      const front = face > 0.04;
+      const x = width / 2 + Math.sin(theta) * radius - cardWidth / 2;
+      const y = top + slot.row * (cardHeight + rowGap);
+      const scale = 0.84 + Math.max(0, face) * 0.16;
+      node.style.width = `${cardWidth}px`;
+      node.style.height = `${cardHeight}px`;
+      node.style.transform = `translate(${x}px, ${y}px) perspective(900px) rotateY(${Math.sin(theta) * 55}deg) scale(${scale})`;
+      node.style.opacity = front ? `${0.45 + face * 0.55}` : "0";
+      node.style.zIndex = activeSlotRef.current === slot.index ? "200" : `${Math.round((face + 1) * 50)}`;
+      node.style.pointerEvents = front ? "auto" : "none";
+      node.dataset.heroFacing = front ? "true" : "false";
+      node.dataset.heroNamed = face > 0.6 ? "true" : "false";
     }
   }, [columns, slots]);
 
@@ -262,28 +264,20 @@ export function HeroCardRing({ cards }: { cards: HomepageHeroCard[] }) {
   useLayoutEffect(() => {
     const updateLayout = () => {
       const stage = stageRef.current;
-      if (!stage) return;
-      if (window.matchMedia("(max-width: 650px)").matches) {
-        setColumns(PHONE_COLUMNS);
-      } else {
-        const compact = window.matchMedia("(min-width: 651px) and (max-height: 650px)").matches;
-        const cardWidth = nodesRef.current.get(0)?.offsetWidth ?? Math.min(stage.clientWidth * 0.132, stage.clientHeight * (compact ? 0.14 : 0.17));
-        const radius = stage.clientWidth * 0.46;
-        let bestColumns = DESKTOP_COLUMNS;
-        let bestScore = Number.POSITIVE_INFINITY;
-        for (let candidate = 12; candidate <= 60; candidate += 1) {
-          const gap = radius * Math.sin((Math.PI * 2) / candidate) - cardWidth;
-          const score = gap < 16 ? 16 - gap : gap > 32 ? gap - 32 : Math.abs(gap - 24);
-          if (score < bestScore) { bestScore = score; bestColumns = candidate; }
-        }
-        setColumns(bestColumns);
-      }
+      const stageBox = stage?.parentElement;
+      if (!stage || !stageBox) return;
+      const actions = stageBox.nextElementSibling as HTMLElement | null;
+      const stageTop = stageBox.getBoundingClientRect().top + window.scrollY;
+      const available = window.innerHeight - stageTop - (actions?.offsetHeight ?? 0);
+      stageBox.style.height = `${preview ? 420 : Math.max(360, available)}px`;
+      const { cardWidth, columnGap, radius } = measureDrum(stage.clientWidth, stage.clientHeight);
+      setColumns(Math.max(8, Math.round((Math.PI * 2 * radius) / (cardWidth + columnGap))));
       renderDrum();
     };
     updateLayout();
     window.addEventListener("resize", updateLayout);
     return () => window.removeEventListener("resize", updateLayout);
-  }, [renderDrum]);
+  }, [preview, renderDrum]);
 
   const handleWheel = useCallback((event: WheelEvent) => {
     const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? window.innerWidth : 1;
@@ -293,7 +287,7 @@ export function HeroCardRing({ cards }: { cards: HomepageHeroCard[] }) {
     event.preventDefault();
     event.stopPropagation();
     stopMotion();
-    const stageWidth = stageRef.current?.clientWidth ?? window.innerWidth;
+    const stageWidth = stageRef.current?.getBoundingClientRect().width ?? window.innerWidth;
     const angularDelta = (deltaX / stageWidth) * Math.PI * 2 * (5 / 6);
     const now = performance.now();
     const elapsed = Math.max(8, now - (wheelAtRef.current ?? now - 24));
@@ -370,6 +364,7 @@ export function HeroCardRing({ cards }: { cards: HomepageHeroCard[] }) {
     if (Math.abs(totalX) > 5) {
       gesture.moved = true;
       suppressClickRef.current = true;
+      if (activeSlotRef.current !== null) setActive(null);
       if (!gesture.captured) {
         try {
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -377,7 +372,7 @@ export function HeroCardRing({ cards }: { cards: HomepageHeroCard[] }) {
         } catch { /* capture can fail after a browser scroll */ }
       }
     }
-    const angularDelta = (delta / Math.max(1, event.currentTarget.clientWidth)) * Math.PI * 2;
+    const angularDelta = (delta / Math.max(1, event.currentTarget.getBoundingClientRect().width)) * Math.PI * 2;
     angleRef.current += angularDelta;
     gesture.velocity = Math.max(-0.0035, Math.min(0.0035, angularDelta / elapsed));
     gesture.lastX = event.clientX;
@@ -414,7 +409,7 @@ export function HeroCardRing({ cards }: { cards: HomepageHeroCard[] }) {
       role="group"
       aria-label={locale === "fr" ? "Cartes à explorer" : "Explore featured cards"}
       data-hero-drum
-      className="absolute inset-0 select-none [transform-style:preserve-3d]"
+      className="absolute inset-0 select-none"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -426,6 +421,7 @@ export function HeroCardRing({ cards }: { cards: HomepageHeroCard[] }) {
         const { card, index, canonical } = slot;
         const title = locale === "fr" ? card.title_fr : card.title_en;
         const alt = locale === "fr" ? card.alt_text_fr : card.alt_text_en;
+        const type = cardType(card.link_url, locale);
         const content = (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -439,12 +435,16 @@ export function HeroCardRing({ cards }: { cards: HomepageHeroCard[] }) {
                 className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${videoReadySlot === index ? "opacity-100" : "opacity-0"}`}
               />
             )}
-            <span aria-hidden={!canonical} className={`absolute inset-x-0 bottom-0 bg-white/95 px-1.5 py-1 text-center text-[10px] font-semibold leading-tight text-zinc-900 transition-opacity sm:px-2 sm:text-xs ${activeSlot === index ? "opacity-100" : "opacity-0"}`}>
-              {title}
+            <span data-hero-label aria-hidden="true">
+              <span data-hero-label-text>
+                {type && <span data-hero-label-type>{type}</span>}
+                <span data-hero-label-name>{title}</span>
+              </span>
+              <span data-hero-label-arrow>→</span>
             </span>
           </>
         );
-        const cardClass = "relative block h-full w-full touch-manipulation overflow-hidden rounded-xl border border-zinc-200 bg-white outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] focus-visible:ring-offset-2";
+        const cardClass = "relative block h-full w-full touch-manipulation overflow-hidden rounded-xl border border-zinc-200 bg-white outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]";
 
         return (
           <div
@@ -452,13 +452,15 @@ export function HeroCardRing({ cards }: { cards: HomepageHeroCard[] }) {
             ref={(node) => { if (node) nodesRef.current.set(index, node); else nodesRef.current.delete(index); }}
             data-hero-card-shell
             data-hero-card={card.id}
+            data-hero-row={slot.row}
+            data-hero-active={activeSlot === index ? "true" : "false"}
             data-hero-canonical={canonical ? "true" : "false"}
             aria-hidden={canonical ? undefined : true}
-            className="absolute left-0 top-0 aspect-[3/4] w-[min(13.2cqw,17cqh)] overflow-visible [backface-visibility:hidden]"
+            className="absolute left-0 top-0"
             style={{ transform: "translate(-50%, -50%)", opacity: 0.17, pointerEvents: "none" }}
-            onPointerEnter={(event) => { if (event.pointerType === "mouse") setActive(index); }}
+            onPointerEnter={(event) => { if (event.pointerType === "mouse" && !gestureRef.current?.moved) setActive(index); }}
             onPointerLeave={(event) => { if (event.pointerType === "mouse" && activeSlotRef.current === index) setActive(null); }}
-            onFocus={() => { if (canonical) { setActive(index); turnToSlot(index); } }}
+            onFocus={(event) => { if (canonical && event.target.matches(":focus-visible")) { setActive(index); turnToSlot(index); } }}
           >
             <Link
               href={preview ? "#hero-preview" : card.link_url}
