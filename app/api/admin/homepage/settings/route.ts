@@ -37,6 +37,13 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const invalidStatsFlag = body.settings.some(
+    (setting) => setting.key === "homepage_show_stats_strip" && !["true", "false"].includes(String(setting.value).toLowerCase())
+  );
+  if (invalidStatsFlag) {
+    return NextResponse.json({ error: "homepage_show_stats_strip must be true or false." }, { status: 400 });
+  }
+
   const now = new Date().toISOString();
   const rows = body.settings.map((s) => ({
     key: s.key,

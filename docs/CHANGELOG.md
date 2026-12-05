@@ -3,6 +3,50 @@
 > **Status**: Verified Historical Record  
 > **Format**: Chronological reverse order (Newest first)
 
+## [2026-12-05] - Homepage promotion requests
+
+- Added a bilingual signed-in request form to public `/advertise`, per-user submission limits, duplicate-pending protection, and user-visible request status.
+- Added active-admin in-app notifications and an admin Requests tab with pending badge, newest-first requests, open-slot approval through the existing hero save flow, and decline reasons.
+- Simplified the public form and request schema to link-only; legacy extra payload fields are ignored.
+- Drafted migration 308, rollback, and byte-identical Supabase forward mirror. SQL was not applied. Validation/rules tests pass (4/4), `tsc --noEmit` passes, and changed-file ESLint has no errors (three existing CMS `<img>` warnings). Browser review was unavailable because local browser access is unavailable to this chat.
+
+## [2026-12-05] - Homepage hero cleanup
+
+- Removed the homepage drum hint, Featured This Week, Fundraising, testimonials, and sponsors from the rendered homepage while retaining their component files and the preview hint.
+- Moved hero-card schedule filtering out of the cached base query and into a request-time scope after Next 16 `io()`. Live checks keep cards visible on errors; added time-boundary coverage.
+- TypeScript, changed-file ESLint, and focused hero tests pass. Browser review was unavailable.
+
+## [2026-12-05] - Homepage rebuild and advertise page
+
+- Removed the Discover events block, public audience links, category strip, and homepage stats strip while keeping Featured This Week, Fundraising, testimonials, sponsors, and the marketing footer.
+- Moved the homepage CTA bar below its heading and description, kept the explore hint under the drum, and moved cookie/help clearance to the bar's flow spacing without changing drum interactions.
+- Added public English/French `/advertise` copy, metadata, local community imagery, signup/support links, a pricing placeholder, and sitemap entries.
+- `tsc --noEmit` and changed-file ESLint pass. Browser review was unavailable in the local environment. No dependencies, database, SQL, or later commit were changed.
+
+## [2026-12-05] - Link-only homepage hero cards
+
+- Replaced the `/admin/homepage` card editor with 30 link-only slots. Each slot previews saved share metadata and exposes Save, Refresh, and Clear.
+- Added bounded safe-link reading, imported validated share images through the current CMS media driver, and added optional muted front-facing MP4/WebM playback with reduced-motion and data-saver handling.
+- Outside videos now play only from configured Aldriva/media storage or after a successful copy of a file up to 5 MB; larger files and copy failures leave the card on its picture. Removed the all-HTTPS media CSP allowance.
+- Authored migration 307, rollback, and byte-identical Supabase mirror to expand only the slot check to 1–30. Deleted the three superseded migration drafts as requested; SQL was not applied.
+- Focused link safety, hero eligibility, and video magic-byte tests pass 18/18; changed-file ESLint and `tsc --noEmit` pass. Browser verification remains unverified.
+
+## [2026-12-05] - Link-driven homepage hero Stage 1 audit
+
+- Fixed the active card name panel so its title gets full width and never breaks normal words; reserved phone space for the Help launcher with the cookie banner open or closed. These CSS changes are uncommitted and browser verification is unavailable.
+- Audited hero media and Open Graph sources across public route types; documented the business hero-field proposal and video playback policy. Drafted migration 307, rollback, and separate guarded sample-row deletion; no SQL or database access was used.
+- Focused ESLint and TypeScript checks pass. Stage 2 remains unstarted.
+
+## [2026-12-04] - Platform homepage hero and admin card ring (local draft)
+
+- **Visual follow-up:** tightened the desktop cards into a centered mixed-shape ring, created a staggered phone layout, enlarged the ALDRIVA mark, raised focused cards by 25%, and removed the root global loading wordmark. Changed-file ESLint passes; TypeScript reports two missing AWS SDK modules outside the hero. Browser screenshots/recordings are pending because the local dev server was unreachable from the available browser tools.
+
+- **Homepage:** replaced the old event/fundraising-first hero with a full-width, full-height platform stage, server-rendered per-letter ALDRIVA wordmark, and large gathered/spread mixed-size ring around a clear center. Removed the gray panel; the floating CTA bar sits below the cards and above the cookie/help controls. The headline, description, and audience links follow below the stage without repeated CTAs. Pointer, keyboard, touch, and reduced-motion states are implemented. Responsive state is owned by the Suspense card child to prevent a client/server hydration mismatch. EN/FR strings use next-intl. Dynamic cards stream in Suspense and use a 240-second tagged cache; admin saves expire the tag.
+- **Admin and settings:** `/admin/homepage` now uses the card manager. `TrustBar` stays in the existing below-hero layout and renders only when `homepage_show_stats_strip` is explicitly true; default is off. Legacy hero settings and `homepage_promotions` remain untouched. The second audience CTA points to `/events` because no `/explore` route exists.
+- **Migration:** the owner reports migration 297 was applied manually to project `qyodwnefnploexgrbuhr`; this was not independently queried. No SQL was applied. No direct database tool was used; the latest localhost screenshots loaded the normal homepage card request, and its configured backend target was not independently revalidated during that capture. The proof runner loads the real `db/migration_297_homepage_hero_cards.sql` inside a local `BEGIN ... ROLLBACK`, but it has only been syntax-checked, not executed. The forward mirror is byte-identical and the revised hashes are in the phase note. The design intentionally excludes migration 296's `is_demo`; add that check only after 296 lands. Recheck cross-branch numbering before any PR.
+- **Media:** posters use `upload-public-media` purpose `cms`; optional MP4/WebM videos use the existing `videos` bucket and `lib/video-validation.ts`, with a 3 MiB cap and a six-second browser-metadata check. The duration is not parsed from video bytes server-side.
+- **Verification:** focused ESLint and `npx tsc --noEmit` passed. Latest Playwright screenshots cover 1920×1080, 1440×900, 1280×600, 375×812, and 1920×1080 zoom-equivalent 70%/80%/100% captures, with cookie open/closed on the standard sizes. Gathered, spread, and reduced-motion geometry checks found no card outside the stage, no card/CTA overlap, no CTA/Help/cookie overlap, and zero reduced-motion position delta or wordmark/card overlap. Minimum 375px card link is 75.5×56.6 CSS px. Touch opened a card on its third tap; keyboard focus raised the card and revealed its title. The hydration mismatch causing the Next dev “1 Issue” badge is fixed; logged-out root console had no errors. A clean `origin/staging` Webpack build confirms four pre-existing Next route-export errors (see the phase note); the earlier QA bundle pass skipped build type validation with `typescript.ignoreBuildErrors: true`. These captures are from localhost, not a production build, and do not prove real test-media rows are excluded. The earlier 40-failure test comparison was not rerun after this visual pass. Artifacts: `work/homepage-hero/review/layout-fix/`.
+
 ## [2026-11-28] - Migration 281: POS/supply shared prerequisite (branch `feat/migration-281-pos-prerequisite`)
 
 - **Migration:** `db/migration_281_pos_prerequisites.sql` plus fail-closed `_rollback` and read-only `_verification`, with the byte-identical mirror `supabase/migrations/20261127130000_migration_281_pos_prerequisites.sql` (blob hash identical to the db copy; commit `ec1f63a66`). One transaction: expands `staff_permissions_domain_check` from 17 to 20 values (adds `supply`, `pos`, `loyalty`); replaces the 7-argument `inventory_apply_movement` with a 9-argument SECURITY DEFINER core (`inventory_apply_movement_core`, no client grants) and a public 9-argument wrapper that keeps the old named 7-argument call working and refuses reserved POS/supply `reference_type` values. `inventory_transfer_stock` (269) is untouched.

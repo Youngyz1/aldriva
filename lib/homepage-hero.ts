@@ -15,6 +15,7 @@ export type HomepageSettings = {
   seoTitle: string;
   seoDescription: string;
   seoOgImageUrl: string;
+  showStatsStrip: boolean;
   // Events landing
   eventsHeroImageUrl: string;
   eventsHeroEyebrow: string;
@@ -54,6 +55,7 @@ export const DEFAULT_HOMEPAGE_SETTINGS: HomepageSettings = {
   seoTitle: `${BRAND.name} — Buy Tickets, Run Events & Fundraise`,
   seoDescription: "Discover events, buy tickets, support causes.",
   seoOgImageUrl: "/aldriva-og-image-v2.png",
+  showStatsStrip: false,
   // Events landing defaults
   eventsHeroImageUrl: "/aldriva-og-image-v2.png",
   eventsHeroEyebrow: "LIVE EXPERIENCES",
@@ -78,6 +80,7 @@ export const DEFAULT_HOMEPAGE_SETTINGS: HomepageSettings = {
 export const DEFAULT_HOMEPAGE_HERO = DEFAULT_HOMEPAGE_SETTINGS;
 
 export const HOMEPAGE_SETTING_KEYS = [
+  "homepage_show_stats_strip",
   "homepage_hero_image_url",
   "homepage_hero_eyebrow",
   "homepage_hero_headline_line_1",
@@ -149,6 +152,7 @@ export function getHomepageSettings(
   }
 
   // Bind homepage hero values
+  settings.showStatsStrip = dbSettings.homepage_show_stats_strip?.toLowerCase() === "true";
   if (dbSettings.homepage_hero_image_url) settings.imageUrl = dbSettings.homepage_hero_image_url;
   if (dbSettings.homepage_hero_eyebrow) settings.eyebrow = dbSettings.homepage_hero_eyebrow;
   if (dbSettings.homepage_hero_headline_line_1) settings.headlineLine1 = dbSettings.homepage_hero_headline_line_1;
@@ -277,6 +281,7 @@ export function normalizeHomepageSettings(settings: HomepageSettings): HomepageS
     seoTitle: settings.seoTitle.trim(),
     seoDescription: settings.seoDescription.trim(),
     seoOgImageUrl: settings.seoOgImageUrl.trim(),
+    showStatsStrip: settings.showStatsStrip,
     // Events
     eventsHeroImageUrl: settings.eventsHeroImageUrl.trim(),
     eventsHeroEyebrow: settings.eventsHeroEyebrow.trim(),

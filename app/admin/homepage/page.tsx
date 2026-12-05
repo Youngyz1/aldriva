@@ -4,6 +4,7 @@
  */
 
 import { createSupabaseServer } from "@/lib/supabase-server";
+import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { requireAdmin } from "@/lib/auth";
 import {
   HOMEPAGE_SETTING_KEYS,
@@ -16,6 +17,8 @@ import type {
   HomepageTestimonial,
 } from "@/types/homepage-cms";
 import HomepageCmsTabs from "./HomepageCmsTabs";
+import type { HomepageHeroCard } from "@/lib/homepage-hero-cards";
+import type { HomepageHeroRequest } from "@/lib/homepage-hero-requests";
 
 export const metadata = {
   title: "Homepage CMS | Admin",
@@ -139,6 +142,70 @@ export default async function AdminHomepagePage() {
     console.error("Failed to load homepage sponsors:", err);
   }
 
+  // 7. New admin-managed hero ring. The table remains unavailable until the owner applies reviewed migration 297.
+  let heroCards: HomepageHeroCard[] = [];
+  let heroCardsAvailable = false;
+  try {
+    const { data, error } = await (supabase as any)
+      .from("homepage_hero_cards")
+      .select("*")
+      .order("slot", { ascending: true });
+    if (!error) {
+      heroCards = (data ?? []) as HomepageHeroCard[];
+      heroCardsAvailable = true;
+    }
+  } catch (err) {
+    console.error("Failed to load homepage hero cards:", err);
+  }
+
+  // Promotion requests are read only after the page's explicit admin gate.
+  let heroRequests: HomepageHeroRequest[] = [];
+  let openHeroSlots: number[] = [];
+  let pendingHeroRequestCount = 0;
+  let heroSlotsUnavailable = false;
+  try {
+    const admin = createSupabaseAdmin();
+    const [{ data: rows, error: requestsError }, { count }, { data: occupiedRows, error: slotsError }] = await Promise.all([
+      (admin as any)
+        .from("homepage_hero_requests")
+        .select("id, user_id, link_url, status, slot, admin_note, created_at, decided_at, decided_by")
+        .order("created_at", { ascending: false })
+        .limit(100),
+      (admin as any)
+        .from("homepage_hero_requests")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "pending"),
+      admin.from("homepage_hero_cards").select("slot").limit(30),
+    ]);
+    pendingHeroRequestCount = count ?? (rows ?? []).filter((row: { status?: string }) => row.status === "pending").length;
+    if (!slotsError) {
+      const occupied = new Set((occupiedRows ?? []).map((row) => Number(row.slot)));
+      openHeroSlots = Array.from({ length: 30 }, (_, index) => index + 1).filter((slot) => !occupied.has(slot));
+    } else {
+      heroSlotsUnavailable = true;
+    }
+    if (!requestsError && rows?.length) {
+      const requestRows = rows as Array<Record<string, any>>;
+      const userIds = [...new Set(requestRows.map((row) => row.user_id).filter((id): id is string => typeof id === "string"))];
+      const names = new Map<string, string>();
+      if (userIds.length) {
+        const { data: profiles } = await admin.from("profiles").select("id, display_name").in("id", userIds);
+        for (const profile of profiles ?? []) {
+          if (profile.display_name) names.set(profile.id, profile.display_name);
+        }
+      }
+      heroRequests = requestRows.map((row) => ({
+        ...row,
+        user_name: names.get(row.user_id) ?? `User ${String(row.user_id).slice(0, 8)}`,
+      })) as HomepageHeroRequest[];
+    }
+  } catch {
+    heroRequests = [];
+    openHeroSlots = [];
+    pendingHeroRequestCount = 0;
+    heroSlotsUnavailable = true;
+  }
+
   return (
     <div className="pb-16">
       <HomepageCmsTabs
@@ -148,6 +215,12 @@ export default async function AdminHomepagePage() {
         initialCategories={categories}
         initialTestimonials={testimonials}
         initialSponsors={sponsors}
+        initialHeroCards={heroCards}
+        initialHeroRequests={heroRequests}
+        initialOpenHeroSlots={openHeroSlots}
+        initialPendingHeroRequestCount={pendingHeroRequestCount}
+        initialHeroSlotsUnavailable={heroSlotsUnavailable}
+        heroCardsAvailable={heroCardsAvailable}
         migrationMissing={migrationMissing}
       />
     </div>

@@ -709,3 +709,48 @@ Verification: changed-file ESLint clean; `tsc --noEmit` clean for changed files;
   - (2) Migration 281 is a high-risk shared prerequisite (domain CHECK + inventory movement core/wrapper) and must be owner-approved at DDL/RLS before drafting/applying.
   - (3) External POS normalization work is not discarded; it becomes a later connector layer over Aldriva's native POS/order/inventory contracts.
 
+## DEC-0070 — Platform homepage hero cards are separate from promotions
+
+- **Decision Date**: 2026-12-04
+- **Status**: Table separation and access rules remain active. The original empty-center visual direction is superseded by the later gathered/spread mixed-size hero direction. The link-only card model is proposed but not implemented.
+- **Context**: The homepage is being redesigned as an Aldriva platform homepage. Its hero needs ten scheduled slots that can show media or eligible live events, fundraisers, and businesses. Existing `homepage_promotions` has a different purpose and schema.
+- **Decision**:
+  - Use a new `homepage_hero_cards` table, tentatively migration 297, with fixed slots, bilingual copy/alt text, media, optional video, link, schedule, and active state. Keep DDL and RLS at an owner review gate before touching a database; recheck migration numbering across branches before opening a PR.
+  - Keep `slot` unique, omit `created_by`, and use the existing `public.staff_touch_updated_at()` trigger function from migration 231. No SQL `is_admin()` helper exists; use the active, non-deleted admin profile predicate aligned with migration 134 and `lib/auth.ts:isAdmin()`. Dates only show or hide the hero card; they do not change the linked record's state.
+  - The server card loader uses the service-role client and must filter `is_active`, `starts_at`, and `ends_at` in its query. Validate link/poster/video URLs in both SQL and the admin API.
+  - Until migration 296 lands in staging, event eligibility uses public + approved + not-deleted + upcoming checks without `is_demo`; add the demo exclusion after 296 lands. Fundraisers must be published and not deleted; businesses must be active and not flagged.
+  - Keep the hero shell static and stream cards from a tagged cache with a maximum five-minute TTL; revalidate after admin saves. Keep all existing below-hero sections and TrustBar, but render TrustBar only when `homepage_show_stats_strip` is true (default off; no migration).
+  - Keep ten replaceable card slots, localized EN/FR hero copy, and the installed `motion` package. The current visual direction gathers mixed-size cards around the middle and spreads them on interaction. The audience strip's second door links to `/events` until an `/explore` route exists.
+  - Validate optional video through `lib/video-validation.ts`; accept up to 3 MiB and six seconds, with duration currently checked from browser media metadata. Upload posters with public media purpose `cms`.
+- **Consequences**:
+  - (1) `homepage_promotions` and legacy homepage hero setting keys are left intact.
+  - (2) Hero card management replaces the old homepage hero editor at `/admin/homepage`.
+  - (3) Business records have no `deleted_at` field in the inspected staging schema, so the current eligibility query checks active status and `is_flagged=false` only.
+  - (4) `docs/phases/phase-homepage-platform-hero.md` records code, QA, the link-only follow-up proposal, and the review gate. The proof runner reads the actual migration and is syntax-checked, but has not run. The owner reports manual application of 297 to project `qyodwnefnploexgrbuhr`; the agent did not query or alter any database.
+
+
+## DEC-0071 — Homepage hero cards resolve from Aldriva page links
+
+- **Decision Date**: 2026-12-05
+- **Status**: Superseded by DEC-0072 on 2026-12-05. Its link-only direction is retained; its canonical-path-only, record resolver, custom-domain mapping, business-field, and migration proposal are replaced.
+- **Decision**:
+  - Use 30 fixed slots containing canonical internal paths only. Resolve media, localized title, and alt text from Aldriva records; do not fetch arbitrary URLs or accept manually entered card names or alt text. (Superseded by DEC-0072.)
+  - Publish only eligible public targets. Do not expose stored paths to public clients before eligibility checks. Repeat filled cards into empty visual positions.
+  - Resolve connected custom hosts through an Aldriva-owned verified-domain mapping and normalize them to canonical internal paths.
+  - Business pages may add nullable hero image/video fields; render configured hero media and use the existing logo only until hero media is added.
+  - Use muted, looping, inline direct video only on front-facing cards, capped at three desktop and one phone card. Other cards show a still; reduced-motion and data-saver users see stills only.
+  - Refresh resolved title/media metadata on admin saves and keep cached page/media values no older than five minutes.
+- **Consequences**: The proposal and separate sample-deletion draft were superseded and removed by the owner-approved build request. See DEC-0072 for the current implementation and unapplied migration.
+
+## DEC-0072 — Homepage hero cards use saved link previews
+
+- **Decision Date**: 2026-12-05
+- **Status**: Implemented in the uncommitted `codex/homepage-hero` worktree; migration 307 is authored but unapplied.
+- **Decision**:
+  - Each of 30 fixed slots stores only an Aldriva path or external HTTPS link. Admin Save reads the share picture/title, uses the French title when offered, derives alt text, and copies the verified picture into CMS media storage with the active storage driver. No picture means the save is rejected with an explanation.
+  - Accept configured Aldriva URLs as stored paths and external HTTPS links. All remote fetches use DNS/IP checks, pinned addresses, bounded redirects, size and time limits, and real image/video signature validation. Never use the request host to construct Aldriva URLs.
+  - Hide Aldriva cards when the linked route is no longer public. External cards remain saved previews until an admin refreshes them.
+  - Play silent background or direct MP4/WebM video muted, looped, and inline only among front-facing cards (at most three desktop, one phone). Reduced-motion and data-saver settings disable playback. Only configured Aldriva/media-storage origins can play directly.
+  - Copy outside videos into the `videos` storage bucket only when they are at most 5 MB. If an outside video is larger or copying fails, leave `video_url` empty and show the imported picture. Keep the CSP limited to configured media origins.
+  - Migration 307 only expands the existing slot constraint from 1–10 to 1–30. Keep the table, RLS, grants, and access rules intact. Its rollback refuses if slots above 10 remain. Do not apply it from the agent.
+- **Consequences**: `/admin/homepage` exposes link, preview, Save, Refresh, and Clear for each slot. No business hero fields, sample-row deletion, database application, or drum geometry change is part of this implementation.

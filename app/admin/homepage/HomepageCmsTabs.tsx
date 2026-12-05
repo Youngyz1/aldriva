@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import * as TablerIcons from "@tabler/icons-react";
 import {
@@ -39,6 +40,10 @@ import {
 } from "@/components/ui/sheet";
 import HeroFanManager from "./HeroFanManager";
 import { homepageStrings as s } from "./strings";
+import HomepageHeroCardManager from "@/components/admin/homepage/HomepageHeroCardManager";
+import type { HomepageHeroCard } from "@/lib/homepage-hero-cards";
+import type { HomepageHeroRequest } from "@/lib/homepage-hero-requests";
+import HomepageHeroRequestsPanel from "@/components/admin/homepage/HomepageHeroRequestsPanel";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -69,10 +74,16 @@ interface Props {
   initialCategories:   Category[];
   initialTestimonials: Testimonial[];
   initialSponsors:     Sponsor[];
+  initialHeroCards:    HomepageHeroCard[];
+  initialHeroRequests: HomepageHeroRequest[];
+  initialOpenHeroSlots: number[];
+  initialPendingHeroRequestCount: number;
+  initialHeroSlotsUnavailable: boolean;
+  heroCardsAvailable:  boolean;
   migrationMissing:    boolean;
 }
 
-type Tab = "hero" | "events" | "fundraisers" | "categories" | "testimonials" | "sponsors" | "seo" | "events_landing" | "fundraisers_landing" | "organizers_landing";
+type Tab = "hero" | "requests" | "events" | "fundraisers" | "categories" | "testimonials" | "sponsors" | "seo" | "events_landing" | "fundraisers_landing" | "organizers_landing";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -296,6 +307,12 @@ export default function HomepageCmsTabs({
   initialCategories,
   initialTestimonials,
   initialSponsors,
+  initialHeroCards,
+  initialHeroRequests,
+  initialOpenHeroSlots,
+  initialPendingHeroRequestCount,
+  initialHeroSlotsUnavailable,
+  heroCardsAvailable,
   migrationMissing,
 }: Props) {
   const searchParams = useSearchParams();
@@ -308,6 +325,7 @@ export default function HomepageCmsTabs({
   const [categories, setCats]         = useState(initialCategories);
   const [testimonials, setTestimonials] = useState(initialTestimonials);
   const [sponsors, setSponsors]       = useState(initialSponsors);
+  const [pendingHeroRequestCount, setPendingHeroRequestCount] = useState(initialPendingHeroRequestCount);
 
   const [eventSearch, setEventSearch]       = useState("");
   const [eventResults, setEventResults]     = useState<CMSItem[]>([]);
@@ -327,6 +345,7 @@ export default function HomepageCmsTabs({
   useEffect(() => {
     const validTabs: Tab[] = [
       "hero",
+      "requests",
       "events",
       "fundraisers",
       "categories",
@@ -352,9 +371,10 @@ export default function HomepageCmsTabs({
 
   // Keep the active tab scrolled into view on the one-line tab bar.
   const tabBarRef = useRef<HTMLDivElement>(null);
-  const activeTabRef = useRef<HTMLButtonElement>(null);
+  const activeButtonRef = useRef<HTMLButtonElement>(null);
+  const activeRequestLinkRef = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
-    activeTabRef.current?.scrollIntoView({
+    (activeButtonRef.current ?? activeRequestLinkRef.current)?.scrollIntoView({
       block: "nearest",
       inline: "center",
       behavior: "smooth",
@@ -391,16 +411,6 @@ export default function HomepageCmsTabs({
   async function saveSettings(e: React.FormEvent) {
     e.preventDefault(); setSaving(true); setErr("");
     const rows = [
-      { key: "homepage_hero_image_url",            value: settings.imageUrl },
-      { key: "homepage_hero_title",                value: settings.title },
-      { key: "homepage_hero_subtitle",             value: settings.subtitle },
-      { key: "homepage_hero_eyebrow",              value: settings.subtitle },
-      { key: "homepage_hero_headline_line_1",      value: settings.title },
-      { key: "homepage_hero_headline_line_2",      value: settings.headlineLine2 },
-      { key: "homepage_hero_button_text",          value: settings.buttonText },
-      { key: "homepage_hero_button_href",          value: settings.buttonHref },
-      { key: "homepage_hero_secondary_button_text",value: settings.secondaryButtonText },
-      { key: "homepage_hero_secondary_button_href",value: settings.secondaryButtonHref },
       { key: "homepage_seo_title",                 value: settings.seoTitle },
       { key: "homepage_seo_description",           value: settings.seoDescription },
       { key: "homepage_seo_og_image_url",          value: settings.seoOgImageUrl },
@@ -497,6 +507,7 @@ export default function HomepageCmsTabs({
   // ── Tabs config ──
   const tabs: { id: Tab; label: string; icon: React.ComponentType<{className?:string}> }[] = [
     { id: "hero",          label: s.tabs.hero, icon: LayoutTemplate },
+    { id: "requests",      label: "Requests", icon: MessageSquareQuote },
     { id: "events_landing", label: s.tabs.events_landing, icon: Calendar },
     { id: "fundraisers_landing", label: s.tabs.fundraisers_landing, icon: HandHeart },
     { id: "organizers_landing", label: s.tabs.organizers_landing, icon: UserCircle2 },
@@ -553,18 +564,39 @@ export default function HomepageCmsTabs({
         {tabs.map(tab => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
+          const tabClassName = `flex shrink-0 snap-start items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-2.5 text-xs font-bold transition ${
+            active
+              ? "border-violet-600 text-zinc-950"
+              : "border-transparent text-zinc-500 hover:border-zinc-300 hover:text-zinc-800"
+          }`;
+          if (tab.id === "requests") {
+            return (
+              <Link
+                key={tab.id}
+                href="/admin/homepage?tab=requests"
+                role="tab"
+                aria-selected={active}
+                ref={active ? activeRequestLinkRef : undefined}
+                className={tabClassName}
+              >
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                {tab.label}
+                {pendingHeroRequestCount > 0 && (
+                  <span className="min-w-5 rounded-full bg-[var(--primary)] px-1.5 py-0.5 text-center text-[10px] leading-none text-white" aria-label={`${pendingHeroRequestCount} pending requests`}>
+                    {pendingHeroRequestCount}
+                  </span>
+                )}
+              </Link>
+            );
+          }
           return (
             <button
               key={tab.id}
               role="tab"
               aria-selected={active}
-              ref={active ? activeTabRef : undefined}
+              ref={active ? activeButtonRef : undefined}
               onClick={() => changeTab(tab.id)}
-              className={`flex shrink-0 snap-start items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-2.5 text-xs font-bold transition ${
-                active
-                  ? "border-violet-600 text-zinc-950"
-                  : "border-transparent text-zinc-500 hover:border-zinc-300 hover:text-zinc-800"
-              }`}
+              className={tabClassName}
             >
               <Icon className="h-3.5 w-3.5" aria-hidden="true" />
               {tab.label}
@@ -575,75 +607,20 @@ export default function HomepageCmsTabs({
 
       {/* ══════════════ HERO TAB ══════════════ */}
       {activeTab === "hero" && (
-        <div className="grid gap-6 lg:grid-cols-[1fr_1.1fr]">
-          <form onSubmit={saveSettings} className="space-y-4 border-t border-zinc-200 pt-6">
-            <h2 className="text-base font-black text-zinc-950">Hero Block</h2>
-            <CmsImageField
-              label="Background image"
-              value={settings.imageUrl}
-              onChange={val => setSettings({ ...settings, imageUrl: val })}
-              folder="hero"
-              helpText="Background image for the main homepage hero banner."
-            />
-            <div>
-              <FieldLabel>Eyebrow / subtitle</FieldLabel>
-              <Input value={settings.subtitle} onChange={e => setSettings({...settings, subtitle: e.target.value, eyebrow: e.target.value})} placeholder="EVENTS • FUNDRAISING" />
-            </div>
-            <div>
-              <FieldLabel>Headline line 1 (title)</FieldLabel>
-              <Input value={settings.title} onChange={e => setSettings({...settings, title: e.target.value, headlineLine1: e.target.value})} placeholder="Sell Tickets. Raise Funds." />
-            </div>
-            <div>
-              <FieldLabel>Headline line 2</FieldLabel>
-              <Input value={settings.headlineLine2} onChange={e => setSettings({...settings, headlineLine2: e.target.value})} placeholder="Find Sponsors." />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <FieldLabel>Primary CTA text</FieldLabel>
-                <Input value={settings.buttonText} onChange={e => setSettings({...settings, buttonText: e.target.value})} />
-              </div>
-              <div>
-                <FieldLabel>Primary CTA link</FieldLabel>
-                <Input value={settings.buttonHref} onChange={e => setSettings({...settings, buttonHref: e.target.value})} placeholder="/events" />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <FieldLabel>Secondary CTA text</FieldLabel>
-                <Input value={settings.secondaryButtonText} onChange={e => setSettings({...settings, secondaryButtonText: e.target.value})} />
-              </div>
-              <div>
-                <FieldLabel>Secondary CTA link</FieldLabel>
-                <Input value={settings.secondaryButtonHref} onChange={e => setSettings({...settings, secondaryButtonHref: e.target.value})} placeholder="/dashboard/events/new" />
-              </div>
-            </div>
-            <SaveBtn saving={saving} label="Save Hero Section" />
-          </form>
+        <HomepageHeroCardManager
+          initialCards={initialHeroCards}
+          cardsAvailable={heroCardsAvailable}
+        />
+      )}
 
-          {/* Preview */}
-          <div className="space-y-2">
-            <span className="text-xs font-black uppercase tracking-wide text-zinc-400">Live Preview</span>
-            <div
-              className="relative flex min-h-60 items-center overflow-hidden rounded-2xl bg-cover bg-center p-8"
-              style={{ backgroundImage: `url("${settings.imageUrl.replaceAll('"', '')}")` }}
-            >
-              <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/45 to-black/10" />
-              <div className="relative space-y-3">
-                <p className="text-[10px] font-black uppercase tracking-widest text-white">{settings.subtitle}</p>
-                <h2 className="text-3xl font-black leading-tight text-white drop-shadow-lg">
-                  {settings.title}
-                  {settings.headlineLine2 && <><br /><span className="text-violet-300">{settings.headlineLine2}</span></>}
-                </h2>
-                <div className="flex flex-wrap gap-3 pt-1">
-                  <span className="rounded-full bg-white px-5 py-2 text-xs font-black text-zinc-950 shadow">{settings.buttonText}</span>
-                  {settings.secondaryButtonText && (
-                    <span className="rounded-full border border-white px-5 py-2 text-xs font-black text-white">{settings.secondaryButtonText}</span>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+      {activeTab === "requests" && (
+        <HomepageHeroRequestsPanel
+          initialRequests={initialHeroRequests}
+          initialOpenSlots={initialOpenHeroSlots}
+          initialPendingCount={pendingHeroRequestCount}
+          initialSlotsUnavailable={initialHeroSlotsUnavailable}
+          onPendingCountChange={setPendingHeroRequestCount}
+        />
       )}
 
       {/* ══════════════ EVENTS LANDING TAB ══════════════ */}

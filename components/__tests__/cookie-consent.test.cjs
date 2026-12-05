@@ -123,7 +123,7 @@ function createCookieConsentRuntime(initialPathname, locale = "en") {
       useTranslations: (namespace) => (key) => messages[namespace][key],
     },
     "@tabler/icons-react": { IconCookie: "CookieIcon" },
-    "framer-motion": { motion: { div: "motion.div" }, AnimatePresence: "AnimatePresence" },
+    "motion/react": { motion: { div: "motion.div" }, AnimatePresence: "AnimatePresence" },
     "@/lib/kitchen/worker-validation": workerValidation,
     "@/components/ChromeGate": chromeGate,
   };
