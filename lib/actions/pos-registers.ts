@@ -5,8 +5,8 @@ import { createSupabaseServer } from "@/lib/supabase-server";
 import { assertCanAccessBusinessStaffArea } from "@/lib/entity-authz";
 import { logPosError, mapPosError, posFail, posOk, type PosActionResult } from "@/lib/pos/errors";
 import { isUuid } from "@/lib/pos/input";
-import { mapRegisterRow } from "@/lib/pos/normalize";
-import type { PosRegister } from "@/lib/pos/types";
+import { mapBranchOption, mapLocationOption, mapRegisterRow } from "@/lib/pos/normalize";
+import type { PosBranchOption, PosLocationOption, PosRegister, PosRegisterFormOptions } from "@/lib/pos/types";
 
 
 export async function listPosRegisters(businessId: string): Promise<PosActionResult<PosRegister[]>> {
@@ -99,3 +99,69 @@ export async function createPosRegister(input: {
   });
 }
 
+export async function listPosRegisterFormOptions(businessId: string): Promise<PosActionResult<PosRegisterFormOptions>> {
+  if (!isUuid(businessId)) return posFail("invalid_input");
+  const auth = await assertCanAccessBusinessStaffArea(businessId);
+  if (!auth.ok) return posFail("not_allowed");
+
+  const supabase = await createSupabaseServer();
+  const { data: canManageData, error: canManageError } = await supabase.rpc("pos_can_manage", {
+    p_business_id: businessId,
+    p_branch_id: null,
+  });
+  if (canManageError || canManageData !== true) {
+    if (canManageError) logPosError("listPosRegisterFormOptions:permission", canManageError);
+    return posFail("pos_forbidden");
+  }
+
+  const [locationsRes, branchesRes] = await Promise.all([
+    supabase
+      .from("inventory_locations")
+      .select("id, name, branch_id, is_default")
+      .eq("business_id", businessId)
+      .eq("status", "active")
+      .order("name", { ascending: true })
+      .limit(200),
+    supabase
+      .from("business_branches")
+      .select("id, label")
+      .eq("business_id", businessId)
+      .eq("status", "active")
+      .order("label", { ascending: true })
+      .limit(200),
+  ]);
+
+  if (locationsRes.error) {
+    const mapped = mapPosError(locationsRes.error);
+    if (mapped.code === "pos_unknown") logPosError("listPosRegisterFormOptions:locations", locationsRes.error);
+    return { success: false, error: mapped.code, code: mapped.code, messageKey: mapped.messageKey, stockShort: mapped.stockShort };
+  }
+
+  if (branchesRes.error) {
+    logPosError("listPosRegisterFormOptions:branches", branchesRes.error);
+  }
+
+  const locations: PosLocationOption[] = [];
+  for (const row of (locationsRes.data ?? []) as unknown[]) {
+    const mapped = mapLocationOption(row);
+    if (!mapped) {
+      console.error("[listPosRegisterFormOptions] code=invalid_shape hint=locations");
+      return posFail("generic_error");
+    }
+    locations.push(mapped);
+  }
+
+  const branches: PosBranchOption[] = [];
+  if (!branchesRes.error) {
+    for (const row of (branchesRes.data ?? []) as unknown[]) {
+      const mapped = mapBranchOption(row);
+      if (!mapped) {
+        console.error("[listPosRegisterFormOptions] code=invalid_shape hint=branches");
+        return posFail("generic_error");
+      }
+      branches.push(mapped);
+    }
+  }
+
+  return posOk({ locations, branches });
+}

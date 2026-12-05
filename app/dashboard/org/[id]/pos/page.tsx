@@ -6,7 +6,8 @@ import { isOrganizerDashboardBusiness } from "@/lib/organizer-dashboard-classifi
 import { resolveActiveBusiness, getActiveBusinessCookieName } from "@/lib/active-business";
 import { assertCanAccessBusinessStaffArea } from "@/lib/entity-authz";
 import { getPosAccess } from "@/lib/staff/pos-access-server";
-import { PosPlaceholder } from "@/components/pos/PosPlaceholder";
+import { loadPosPickerData } from "@/lib/pos/picker-data";
+import { PosRegisterPicker } from "@/components/pos/PosRegisterPicker";
 
 export default async function OrgPosPage({
   params,
@@ -37,10 +38,22 @@ export default async function OrgPosPage({
   const access = await getPosAccess(activeBusiness.id);
   if (!access.canView) return notFound();
 
+  const data = await loadPosPickerData(activeBusiness.id);
+
   return (
-    <PosPlaceholder
+    <PosRegisterPicker
+      businessId={activeBusiness.id}
+      currency={data.settings?.currency ?? null}
+      settingsReady={data.settings !== null}
+      registers={data.registers}
+      openShifts={data.openShifts}
+      permissions={data.permissions}
+      formOptions={data.formOptions}
+      loadErrorKey={data.loadErrorKey}
       settingsHref={`/dashboard/org/${organizerId}/pos/settings?business=${activeBusiness.id}`}
       importHref={`/dashboard/org/${organizerId}/pos/import?business=${activeBusiness.id}`}
+      registerBasePath={`/dashboard/org/${organizerId}/pos/register`}
+      registerQuery={`?business=${activeBusiness.id}`}
     />
   );
 }

@@ -1,7 +1,9 @@
 import type {
+  PosBranchOption,
   PosCatalog,
   PosCatalogItem,
   PosCloseShiftResult,
+  PosLocationOption,
   PosOpenShiftResult,
   PosRegister,
   PosSaleResult,
@@ -258,4 +260,24 @@ export function mapCatalogResult(row: unknown): PosCatalog | null {
     items.push(mapped);
   }
   return { currency, exponent, locationId, locationActive, items, hasMore };
+}
+
+export function mapLocationOption(row: unknown): PosLocationOption | null {
+  const r = asRecord(row);
+  if (!r) return null;
+  const id = nonEmptyString(r.id);
+  const name = nonEmptyString(r.name);
+  const branchId = asNullableString(pick(r, "branch_id", "branchId"));
+  const isDefault = asBoolean(pick(r, "is_default", "isDefault"));
+  if (!id || !name || branchId === undefined || isDefault === null) return null;
+  return { id, name, branchId, isDefault };
+}
+
+export function mapBranchOption(row: unknown): PosBranchOption | null {
+  const r = asRecord(row);
+  if (!r) return null;
+  const id = nonEmptyString(r.id);
+  const label = nonEmptyString(r.label);
+  if (!id || !label) return null;
+  return { id, label };
 }
