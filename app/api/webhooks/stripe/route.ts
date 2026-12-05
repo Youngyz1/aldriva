@@ -11,6 +11,7 @@ import { notifyProductPurchase } from "@/lib/product-notifications";
 import { toMinorUnits, fromMinorUnits } from "@/lib/money";
 import { handleStorefrontOrderPaymentSucceeded } from "@/lib/storefront-order-payments";
 import { createNotification } from "@/lib/notifications";
+import { notifyOrganizerOfDonation as sendDonationNotification } from "@/lib/donation-notifications";
 import { BRAND } from "@/config/branding";
 import { getSiteUrl } from "@/lib/site-url";
 import { insertSystemEvent } from "@/lib/observability/system-events";
@@ -247,132 +248,7 @@ export async function notifyOrganizerOfDonation(params: {
   message: string | null;
   base: string;
 }) {
-  try {
-    const { data: fundraiser } = await supabaseAdmin
-      .from("fundraisers")
-      .select("title, slug, organizer_id, user_id")
-      .eq("id", params.fundraiserId)
-      .maybeSingle();
-
-    if (!fundraiser) return;
-
-    let ownerUserId = fundraiser.user_id;
-    if (fundraiser.organizer_id) {
-      const { data: organizer } = await supabaseAdmin
-        .from("organizers")
-        .select("user_id")
-        .eq("id", fundraiser.organizer_id)
-        .maybeSingle();
-      if (organizer?.user_id) {
-        ownerUserId = organizer.user_id;
-      }
-    }
-
-    if (!ownerUserId) return;
-
-    const [profileRes, userRes] = await Promise.all([
-      supabaseAdmin
-        .from("profiles")
-        .select("preferences")
-        .eq("id", ownerUserId)
-        .maybeSingle(),
-      supabaseAdmin.auth.admin.getUserById(ownerUserId),
-    ]);
-
-    const preferences = profileRes.data?.preferences as Record<string, any> | null;
-    const email = userRes.data?.user?.email;
-    const shouldEmail = preferences?.notify_donation !== false && Boolean(email);
-
-    const emailHtml = `
-          <!DOCTYPE html>
-          <html>
-          <head>
-            <meta charset="utf-8" />
-            <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-          </head>
-          <body style="margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
-            <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:40px 20px;">
-              <tr>
-                <td align="center">
-                  <table width="560" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.08);">
-                    <!-- Header -->
-                    <tr>
-                      <td style="background:linear-gradient(135deg,#10b981,#059669);padding:32px;text-align:center;">
-                        <p style="margin:0;color:#a7f3d0;font-size:12px;font-weight:700;letter-spacing:2px;text-transform:uppercase;">Aldriva Alerts</p>
-                        <h1 style="margin:8px 0 0;color:#ffffff;font-size:24px;font-weight:900;">New Donation Received! 💚</h1>
-                      </td>
-                    </tr>
-                    <!-- Body -->
-                    <tr>
-                      <td style="padding:32px;">
-                        <p style="margin:0 0 16px;color:#18181b;font-size:16px;line-height:1.6;">
-                          Hi Organizer,
-                        </p>
-                        <p style="margin:0 0 24px;color:#18181b;font-size:16px;line-height:1.6;">
-                          Congratulations! You received a new donation for your campaign: <strong>${fundraiser.title}</strong>.
-                        </p>
-                        <!-- Donation Details table -->
-                        <table width="100%" cellpadding="0" cellspacing="0" style="background:#fafafa;border:1px solid #e4e4e7;border-radius:12px;margin-bottom:24px;padding:20px;">
-                          <tr>
-                            <td style="padding:4px 0;color:#71717a;font-size:14px;"><strong>Donor:</strong></td>
-                            <td style="padding:4px 0;color:#18181b;font-size:14px;text-align:right;">${params.donorName || "Anonymous"}</td>
-                          </tr>
-                          <tr>
-                            <td style="padding:4px 0;color:#71717a;font-size:14px;"><strong>Amount:</strong></td>
-                            <td style="padding:4px 0;color:#10b981;font-size:14px;font-weight:700;text-align:right;">$${params.amount.toFixed(2)} ${params.currency.toUpperCase()}</td>
-                          </tr>
-                          ${params.message ? `
-                          <tr>
-                            <td colspan="2" style="padding-top:12px;border-top:1px solid #e4e4e7;color:#71717a;font-size:14px;">
-                              <strong>Message:</strong><br/>
-                              <span style="display:block;margin-top:6px;color:#18181b;font-style:italic;">"${params.message}"</span>
-                            </td>
-                          </tr>
-                          ` : ""}
-                        </table>
-                        <table width="100%" cellpadding="0" cellspacing="0">
-                          <tr>
-                            <td align="center" style="padding-bottom:12px;">
-                              <a href="${params.base}/dashboard"
-                                style="display:inline-block;background:#10b981;color:#ffffff;font-weight:700;font-size:14px;padding:12px 28px;border-radius:50px;text-decoration:none;">
-                                Go to Creator Dashboard
-                              </a>
-                            </td>
-                          </tr>
-                        </table>
-                      </td>
-                    </tr>
-                    <!-- Footer -->
-                    <tr>
-                      <td style="background:#fafafa;border-top:1px solid #f4f4f5;padding:20px 32px;text-align:center;">
-                        <p style="margin:0;color:#a1a1aa;font-size:12px;">
-                          Aldriva Alerts · You received this because your donation alerts are turned on.
-                        </p>
-                      </td>
-                    </tr>
-                  </table>
-                </td>
-              </tr>
-            </table>
-          </body>
-          </html>
-        `;
-
-    await createNotification({
-      userId: ownerUserId,
-      type: "donation",
-      title: "New donation received",
-      body: `${params.donorName || "Anonymous"} donated $${params.amount.toFixed(2)} ${params.currency.toUpperCase()} to "${fundraiser.title}".`,
-      link: fundraiser.slug ? `/fundraisers/${fundraiser.slug}` : null,
-      relatedType: "fundraiser",
-      relatedId: params.fundraiserId,
-      email: shouldEmail
-        ? { to: email!, subject: `New donation received for ${fundraiser.title} 💚`, html: emailHtml }
-        : null,
-    });
-  } catch (err) {
-    console.error("[webhook] Failed to notify organizer of donation:", err);
-  }
+  return sendDonationNotification(params);
 }
 
 async function sendTicketEmail(params: {

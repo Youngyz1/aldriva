@@ -709,3 +709,20 @@ Verification: changed-file ESLint clean; `tsc --noEmit` clean for changed files;
   - (2) Migration 281 is a high-risk shared prerequisite (domain CHECK + inventory movement core/wrapper) and must be owner-approved at DDL/RLS before drafting/applying.
   - (3) External POS normalization work is not discarded; it becomes a later connector layer over Aldriva's native POS/order/inventory contracts.
 
+## DEC-0070 — Bachs is a separate one-time fundraising donation provider
+
+- **Decision Date**: 2026-12-05
+- **Status**: Active
+- **Context**: Aldriva's fundraiser checkout already supports Stripe cards and NOWPayments crypto. Bachs can provide an additional one-time payment checkout. The review found SDK/documentation mismatches in payment status/session mode and non-atomic provider tagging; durable downstream recovery also needed persisted state.
+- **Decision**:
+  - Bachs integration scope is one-time fundraising donations only. It does not share or alter ticket, store, rental, monthly donation, or other Stripe flows.
+  - A verified `collection.succeeded` event and a retrieved checkout with `status='completed'`, `payment_status='succeeded'`, and `recurring=null` are required. `session_mode` is a presentation mode and must be `CART` or `SELECTION` when present.
+  - Migration 309 stores the verified payment snapshot in a service-role-only job table. Its recording RPC inserts the checkout ID into `donations.payment_intent_id` with `payment_method='bachs'` and the beneficiary-ledger credit in one transaction. A matching legacy Stripe-default row may be repaired to Bachs only after every immutable donation field matches; conflicting references fail closed. Stripe continues to use its existing RPC unchanged.
+  - Preserve current fundraising total semantics: the recorded amount and raised total include the tip, matching Stripe donations.
+  - The durable job tracks raised recalculation, optional comment persistence, receipt, certificate, and organizer-notification stages. Notification rows have a stable dedupe key. Each outbound Resend payload is persisted before sending, reused verbatim for retries, and cleared when its stage succeeds; sends use stable idempotency keys. Donor name, email, user ID, and message are cleared from completed jobs. Email stages move to manual review before the provider's key-retention window expires.
+  - Fundraiser publication status is not rechecked after payment. A fundraiser row lock protects recording from a concurrent delete; if the fundraiser is already missing, retain the payment snapshot and retry after restoration. The job table intentionally has no fundraiser FK.
+- **Consequences**:
+  - (1) Bachs uses `/api/donate/bachs`, `/api/webhooks/bachs`, and `/api/cron/bachs-donations`; API keys and webhook secrets stay server-side.
+  - (2) Apply migration 309 before deploying code that calls its RPCs or reads its table. Migration application and sandbox delivery remain owner/deployment actions.
+  - (3) The localized donate component has no route entry point; the reachable nonlocalized donation page contains the Bachs option.
+
