@@ -8,6 +8,11 @@
 - Anonymous donor identities are masked in the public API and page data. Top gifts are compared in USD; gift records can use other currencies, which remain visible in All.
 - Corrected fundraiser media carousel sizing to remove the grey strip. Focused tests pass (35/35), ESLint passes, and `tsc --noEmit` passes with the standard generated Next image type references. Browser review is unverified. No SQL, dependency install, or commit.
 
+## 2026-12-06 — Manual homepage hero cards
+
+- Admins can recover from unreadable, timed-out, or picture-less hero links by uploading a CMS-processed image and entering an English title with optional French. Manual saves validate link shape only and never read the linked page; promotion requests stay pending until the card and approval update both succeed.
+- Manual cards remain `kind: media`; a dedicated CMS path marks them in the admin without a schema change. Focused rules tests pass (15/15) and ESLint passes. `tsc --noEmit` reports the staging baseline's missing `public/logo-horizontal.png` import in `components/BrandMark.tsx`; browser review was unavailable for this worktree.
+
 ## 2026-12-05 — Homepage promotion requests
 
 - Added the signed-in EN/FR promote request form to public `/advertise`; guests still see the page and a sign-up/login prompt. Submission validates and normalizes link shape without fetching it, enforces a five-per-user rolling day limit and pending duplicate rule, and returns status.

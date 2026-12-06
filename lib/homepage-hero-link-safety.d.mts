@@ -30,6 +30,7 @@ export type SafeResourceOptions = {
 };
 
 export function isPublicAddress(address: string): boolean;
+export function isPublicHomepageHeroHostname(hostname: string): boolean;
 export function isAldrivaLoginPath(pathname: string): boolean;
 export function stripAldrivaTitleSuffix(title: string): string;
 export function normalizeHomepageHeroLink(

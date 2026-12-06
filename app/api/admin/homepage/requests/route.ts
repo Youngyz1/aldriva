@@ -8,6 +8,7 @@ import { invalidateHomepageHeroPublicStatusCache } from "@/lib/homepage-hero-car
 import { decideHomepageHeroRequest } from "@/lib/homepage-hero-request-rules.mjs";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { HeroLinkRequestTooLargeError, readBoundedHeroLinkJson } from "@/lib/homepage-hero-link-request";
+import { shouldOfferHomepageHeroManualFallback } from "@/lib/homepage-hero-manual-rules.mjs";
 
 export const maxDuration = 60;
 
@@ -194,6 +195,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, status: "approved", slot: decision.slot }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const result = safeLinkError(error);
-    return NextResponse.json({ error: `${result.message} Your request remains pending.` }, { status: result.status });
+    return NextResponse.json({ error: `${result.message} Your request remains pending.`, manualFallbackAvailable: shouldOfferHomepageHeroManualFallback(error) }, { status: result.status });
   }
 }
