@@ -1,5 +1,13 @@
 ﻿# Aldriva - Current Implementation State & Living Status
 
+## 2026-12-05 — Fundraiser donation card (uncommitted)
+
+- Popup follow-up: controlled open/tab state now updates immediately and follows search params/popstate; its flex layout confines scrolling to the donor list. Raised modal z-index above the sticky header, applied viewport/safe-area bounds, and retained a 44px close target. Browser interaction review is unavailable in this chat.
+
+- Reworked public fundraiser pages into a desktop story + sticky donation panel and a phone single-column flow. Added a URL-addressable EN/FR donations dialog with All/Top sorting and paging; retained the floating phone donate bar and share metadata.
+- Anonymous donor identities are masked in the public API and page data. Top gifts are compared in USD; gift records can use other currencies, which remain visible in All.
+- Corrected fundraiser media carousel sizing to remove the grey strip. Focused tests pass (35/35), ESLint passes, and `tsc --noEmit` passes with the standard generated Next image type references. Browser review is unverified. No SQL, dependency install, or commit.
+
 ## 2026-12-05 — Homepage promotion requests
 
 - Added the signed-in EN/FR promote request form to public `/advertise`; guests still see the page and a sign-up/login prompt. Submission validates and normalizes link shape without fetching it, enforces a five-per-user rolling day limit and pending duplicate rule, and returns status.

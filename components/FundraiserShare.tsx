@@ -1,15 +1,22 @@
 "use client";
 
-import { IconAlertCircle as AlertCircle, IconCheck as Check, IconCopy as Copy } from "@tabler/icons-react";
+import Image from "next/image";
+import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
+import {
+  IconAlertCircle as AlertCircle,
+  IconCheck as Check,
+  IconCopy as Copy,
+  IconHeart as Heart,
+} from "@tabler/icons-react";
 import { FaFacebookF, FaWhatsapp, FaXTwitter, FaLinkedinIn } from "react-icons/fa6";
 import { useState } from "react";
-import Link from "next/link";
-import { money } from "@/lib/format";
+import BrandMark from "@/components/BrandMark";
+import FundraiserProgressRing from "@/components/fundraisers/FundraiserProgressRing";
+import { formatCompactMoney } from "@/lib/compact-money";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { safeImageSrc } from "@/lib/image-url";
-import FundraisingProgressRing from "@/components/ui/FundraisingProgressRing";
 import { calculateFundraisingPercentage } from "@/lib/fundraising-progress";
-import LocalBrandedPlaceholder from "@/components/ui/LocalBrandedPlaceholder";
 
 type FundraiserShareProps = {
   title: string;
@@ -17,6 +24,7 @@ type FundraiserShareProps = {
   organizerName: string;
   raised: number;
   goal: number;
+  currency?: string;
   donateSlug?: string;
   hideButtons?: boolean;
   variant?: "default" | "hero";
@@ -28,23 +36,23 @@ export default function FundraiserShare({
   organizerName,
   raised,
   goal,
+  currency = "USD",
   donateSlug,
   hideButtons = false,
   variant = "default",
 }: FundraiserShareProps) {
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const [imgError, setImgError] = useState(false);
+  const locale = useLocale();
+  const t = useTranslations("Fundraisers.sharing");
 
   const percentage = calculateFundraisingPercentage(raised, goal);
-  const raisedLabel = money(raised);
-  const goalLabel = money(goal);
-
+  const goalRemaining = formatCompactMoney(Math.max(0, goal - raised), currency, locale);
   const safeSrc = !imgError ? safeImageSrc(imageUrl) : null;
   const isHero = variant === "hero";
 
   async function copyLink() {
-    const url = window.location.href;
-    const succeeded = await copyTextToClipboard(url);
+    const succeeded = await copyTextToClipboard(window.location.href);
     setCopyStatus(succeeded ? "copied" : "failed");
     window.setTimeout(() => setCopyStatus("idle"), succeeded ? 1800 : 3000);
   }
@@ -58,217 +66,153 @@ export default function FundraiserShare({
       twitter: `https://twitter.com/intent/tweet?text=${encodedTitle}&url=${encodedUrl}`,
       linkedin: `https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}`,
     };
-
     window.open(links[target], "_blank", "noopener,noreferrer");
   }
 
-  // Hero variant (used inside the campaign-page carousel, see
-  // FundraiserMediaSlider): phone-frame mockup rendering around the campaign card
-  const heroCardMarkup = (
-    <div className="mx-auto flex w-full max-w-[300px] sm:max-w-[340px] flex-col items-center">
-      {/* Outer phone frame mockup outline */}
-      <div className="relative w-full rounded-[26px] border border-brand-400/40 bg-[#02241e] p-2 shadow-lg">
-        {/* Phone top notch */}
-        <div className="mb-1 flex justify-center">
-          <div className="h-1.5 w-8 rounded-full bg-brand-700/60" />
+  const shareCardMarkup = (
+    <article
+      className={`relative mx-auto w-full max-w-[640px] overflow-hidden rounded-2xl bg-white ${
+        isHero ? "h-[230px] sm:h-[240px]" : "aspect-[2/1] min-h-[160px]"
+      }`}
+    >
+      <div className="absolute inset-y-0 left-0 z-10 flex w-[40%] min-w-0 flex-col p-2.5 sm:p-5">
+        <div className="w-full min-w-0 overflow-hidden">
+          <BrandMark className="h-5 w-full min-w-0 max-w-full overflow-hidden [&>img]:h-full [&>img]:max-w-full [&>img]:object-left sm:h-7" />
         </div>
-
-        {/* Inner phone screen — clean, single container without nested card borders */}
-        <div className="flex w-full flex-col overflow-hidden rounded-[18px] bg-[#062A22] text-white">
-          {/* Fixed aspect rather than a fixed height — at ~284px wide, the old
-              110px height was a 2.4:1 frame that cropped ~37% off a normal
-              photo (heads/feet chopped). 3/2 shows the subject intact. */}
-          <div className="relative aspect-[3/2] w-full shrink-0 overflow-hidden bg-zinc-900">
-            {safeSrc ? (
-              <img
-                src={safeSrc}
-                alt={title}
-                className="h-full w-full object-cover"
-                onError={() => setImgError(true)}
-              />
-            ) : (
-              <LocalBrandedPlaceholder variant="fundraiser" title={title} />
-            )}
-          </div>
-
-          <div className="flex flex-col gap-2 p-2.5 sm:p-3 text-white">
-            <div className="min-w-0">
-              <h3 className="break-words text-xs sm:text-sm font-bold leading-snug text-white">{title}</h3>
-              <p className="mt-0.5 truncate text-[11px] font-medium text-white/70">
-                Organized for <span className="font-semibold text-white">{organizerName}</span>
-              </p>
-            </div>
-
-            <div className="flex items-end justify-between gap-1.5 pt-1">
-              <div className="flex flex-col gap-1 min-w-0">
-                {donateSlug && (
-                  <Link
-                    href={`/fundraisers/${donateSlug}/donate`}
-                    className="inline-flex items-center justify-center shrink-0 rounded-full bg-lime-400 hover:bg-lime-300 text-emerald-950 px-2.5 py-0.5 text-[10px] font-extrabold shadow-sm transition active:scale-95 text-center"
-                  >
-                    Donate now!
-                  </Link>
-                )}
-                <div className="shrink-0 rounded-full bg-emerald-950/80 text-lime-200 px-2 py-0.5 text-[10px] font-semibold text-center truncate">
-                  {raisedLabel} raised
-                </div>
-              </div>
-
-              {/* Readable Progress Ring with percentage centered inside */}
-              <div className="shrink-0 rounded-full bg-black/20 p-0.5">
-                <FundraisingProgressRing
-                  percentage={percentage}
-                  size={44}
-                  strokeWidth={4.5}
-                  showDetails={true}
-                  animated={true}
-                  textColor="text-white"
-                  trackColor="#154D40"
-                  progressColor="#F97316"
-                />
-              </div>
-            </div>
-          </div>
+        <h3 className="mt-1 w-[90%] min-w-0 line-clamp-3 break-words text-sm font-black leading-snug text-zinc-950 sm:mt-4 sm:text-xl">
+          {title}
+        </h3>
+        <div className="mt-auto w-[90%] min-w-0">
+          <p className="text-xs font-bold text-zinc-500 sm:text-sm">{t("organisedBy")}</p>
+          <p className="line-clamp-2 break-words text-xs font-medium leading-snug text-zinc-800 sm:text-sm">
+            {organizerName}
+          </p>
         </div>
       </div>
-    </div>
-  );
 
-  const defaultCardMarkup = (
-    <div className="flex w-full max-w-xl flex-col overflow-hidden rounded-xl sm:rounded-2xl border border-zinc-200 bg-white">
-      {/* Top Image Area — fixed aspect, not a fixed pixel height: a fixed
-          height turns into an extreme letterbox (and crops the subject out)
-          as the card gets wider on desktop. 3/2 matches typical photos, so
-          the framing stays consistent at every width. */}
-      <div className="relative aspect-[3/2] w-full shrink-0 overflow-hidden bg-zinc-100">
+      <div className="absolute left-[40%] top-0 h-[72%] w-[60%] overflow-hidden bg-emerald-50">
         {safeSrc ? (
-          <img
+          <Image
             src={safeSrc}
             alt={title}
-            className="w-full h-full object-cover"
+            fill
+            sizes="(max-width: 640px) 60vw, 384px"
+            className="object-cover"
             onError={() => setImgError(true)}
           />
         ) : (
-          <LocalBrandedPlaceholder variant="fundraiser" title={title} />
+          <div className="flex h-full w-full items-center justify-center bg-lime-50">
+            <BrandMark className="h-8 max-w-full [&>img]:h-full [&>img]:max-w-full sm:h-10" />
+          </div>
         )}
       </div>
 
-      {/* Bottom Content Area */}
-      <div className="bg-[#062A22] text-white flex-1 flex flex-col justify-between relative p-6 pt-8">
-        {/* Seam — rotated badge pills + circle ring straddling image/dark boundary */}
-        <div className="absolute top-0 left-2 right-2 sm:left-4 sm:right-4 -translate-y-1/2 flex items-center justify-between gap-1 sm:gap-2 z-10 max-w-full">
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink min-w-0 overflow-hidden">
-            <div className="bg-[#059669] text-white font-black shadow-md rotate-[-2deg] shrink-0 truncate px-2.5 sm:px-3 py-1.5 text-xs">
-              {raisedLabel} raised
-            </div>
-            {donateSlug && (
-              <Link
-                href={`/fundraisers/${donateSlug}/donate`}
-                className="bg-lime-400 text-emerald-950 font-black shadow-md rotate-[2deg] shrink-0 hover:bg-lime-300 transition active:scale-95 truncate px-2.5 sm:px-3 py-1.5 text-xs"
-              >
-                Donate now
-              </Link>
-            )}
-          </div>
-          {/* Circle progress ring on seam with percentage centered inside */}
-          <div className="shrink-0 rounded-full bg-[#062A22] p-0.5 sm:p-1 shadow-lg">
-            <FundraisingProgressRing
-              percentage={percentage}
-              size={64}
-              strokeWidth={6}
-              showDetails={true}
-              animated={true}
-              textColor="text-white"
-              trackColor="#154D40"
-              progressColor="#F97316"
-            />
-          </div>
-        </div>
-
-        {/* Title & Organizer Info */}
-        <div className="space-y-1">
-          <h3 className="font-black leading-snug break-words text-xl">
-            {title}
-          </h3>
-          <p className="opacity-80 font-medium truncate text-sm">
-            Organised by {organizerName}
-          </p>
-          <p className="opacity-70 font-semibold text-xs pt-1">
-            Goal: {goalLabel}
-          </p>
-        </div>
+      <div
+        className="absolute z-20"
+        style={{ left: "calc(47% - 34px)", top: "calc(72% - 34px)" }}
+      >
+        <FundraiserProgressRing percentage={percentage} size={68} />
+        <span
+          aria-hidden="true"
+          className="absolute left-1/2 top-0 z-10 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-lime-400 text-emerald-950"
+        >
+          <Heart className="h-4 w-4" fill="currentColor" />
+        </span>
       </div>
-    </div>
+
+      <div className="absolute bottom-[3%] right-[2%] z-20 flex w-[39%] flex-col items-start gap-1.5">
+        <p className="max-w-full truncate rounded-full bg-lime-300 px-2.5 py-1 text-[10px] font-bold text-emerald-950 sm:px-3 sm:text-xs">
+          {t("toGoal", { amount: goalRemaining })}
+        </p>
+        {donateSlug && (
+          <Link
+            href={`/fundraisers/${donateSlug}/donate`}
+            className="max-w-full -rotate-2 truncate rounded-full bg-amber-300 px-3 py-1.5 text-xs font-black text-emerald-950 transition hover:bg-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2 active:scale-95 sm:px-4 sm:text-sm"
+          >
+            {t("donateNow")}
+          </Link>
+        )}
+      </div>
+    </article>
   );
 
-  const cardMarkup = isHero ? heroCardMarkup : defaultCardMarkup;
+  if (hideButtons) return shareCardMarkup;
 
-  if (hideButtons) {
-    return cardMarkup;
-  }
+  const copyLabel = copyStatus === "copied"
+    ? t("linkCopied")
+    : copyStatus === "failed"
+      ? t("copyFailed")
+      : t("copyLink");
+  const shareButtonClass =
+    "flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition hover:brightness-95 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2";
 
   return (
-    <section className="border-b border-zinc-200 pb-8">
-      <h2 className="text-2xl font-bold text-zinc-950 break-words mb-4">
-        Sharing helps more than you think
+    <section id="fundraiser-sharing-section" className="border-b border-zinc-200 pb-8">
+      <h2 className="break-words text-2xl font-bold text-zinc-950 sm:text-3xl">
+        {t("title")}
       </h2>
+      <p className="mt-2 text-sm leading-6 text-zinc-700 sm:text-base">
+        {t("description")}
+      </p>
 
-      {cardMarkup}
-
-      {/* Share Buttons Row — Row of icon-only circular brand stickers */}
-      <div className="mt-6 flex items-center justify-center gap-3">
-        <button
-          type="button"
-          onClick={copyLink}
-          className="flex h-11 w-11 items-center justify-center rounded-full bg-[#059669] text-white transition hover:scale-105 active:scale-95 shadow-md shrink-0 cursor-pointer"
-          title={
-            copyStatus === "copied"
-              ? "Copied!"
-              : copyStatus === "failed"
-                ? "Copy failed — long-press the link to copy manually"
-                : "Copy link"
-          }
-        >
-          {copyStatus === "copied" ? (
-            <Check className="h-5 w-5" />
-          ) : copyStatus === "failed" ? (
-            <AlertCircle className="h-5 w-5" />
-          ) : (
-            <Copy className="h-5 w-5" />
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => openShare("whatsapp")}
-          className="flex h-11 w-11 items-center justify-center rounded-full bg-[#25D366] text-white transition hover:scale-105 active:scale-95 shadow-md shrink-0 cursor-pointer"
-          title="Share on WhatsApp"
-        >
-          <FaWhatsapp className="h-5 w-5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => openShare("facebook")}
-          className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1877F2] text-white transition hover:scale-105 active:scale-95 shadow-md shrink-0 cursor-pointer"
-          title="Share on Facebook"
-        >
-          <FaFacebookF className="h-4.5 w-4.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => openShare("twitter")}
-          className="flex h-11 w-11 items-center justify-center rounded-full bg-black text-white transition hover:scale-105 active:scale-95 shadow-md shrink-0 cursor-pointer"
-          title="Share on X"
-        >
-          <FaXTwitter className="h-4.5 w-4.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => openShare("linkedin")}
-          className="flex h-11 w-11 items-center justify-center rounded-full bg-[#0077B5] text-white transition hover:scale-105 active:scale-95 shadow-md shrink-0 cursor-pointer"
-          title="Share on LinkedIn"
-        >
-          <FaLinkedinIn className="h-4.5 w-4.5" />
-        </button>
+      <div className="mt-5 rounded-3xl bg-lime-100 p-3 sm:mt-6 sm:p-6">
+        {shareCardMarkup}
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2 sm:mt-6 sm:gap-3">
+          <button
+            type="button"
+            onClick={copyLink}
+            aria-label={copyLabel}
+            title={copyLabel}
+            className={`${shareButtonClass} border border-zinc-500 bg-zinc-200 text-zinc-700 hover:bg-zinc-300`}
+          >
+            {copyStatus === "copied" ? (
+              <Check className="h-5 w-5" aria-hidden="true" />
+            ) : copyStatus === "failed" ? (
+              <AlertCircle className="h-5 w-5 text-red-600" aria-hidden="true" />
+            ) : (
+              <Copy className="h-5 w-5" aria-hidden="true" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => openShare("whatsapp")}
+            aria-label={t("whatsapp")}
+            title={t("whatsapp")}
+            className={`${shareButtonClass} bg-emerald-700`}
+          >
+            <FaWhatsapp className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => openShare("facebook")}
+            aria-label={t("facebook")}
+            title={t("facebook")}
+            className={`${shareButtonClass} bg-[#1877F2]`}
+          >
+            <FaFacebookF className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => openShare("twitter")}
+            aria-label={t("x")}
+            title={t("x")}
+            className={`${shareButtonClass} bg-black`}
+          >
+            <FaXTwitter className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => openShare("linkedin")}
+            aria-label={t("linkedin")}
+            title={t("linkedin")}
+            className={`${shareButtonClass} bg-[#0077B5]`}
+          >
+            <FaLinkedinIn className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <span className="sr-only" aria-live="polite">
+            {copyStatus === "copied" ? t("linkCopied") : copyStatus === "failed" ? t("copyFailed") : ""}
+          </span>
+        </div>
       </div>
     </section>
   );

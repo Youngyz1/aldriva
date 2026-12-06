@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import DonationProtectedBadge from "@/components/DonationProtectedBadge";
 import SupportMessages from "@/components/SupportMessages";
@@ -7,7 +9,13 @@ import FundraiserMediaSlider, {
 } from "@/components/FundraiserMediaSlider";
 import FundraiserShare from "@/components/FundraiserShare";
 import FundraiserStory from "@/components/FundraiserStory";
-import ProgressRing from "@/components/ui/ProgressRing";
+import FundraiserDonationPanel, {
+  type FundraiserDonationCopy,
+} from "@/components/FundraiserDonationPanel";
+import {
+  FundraiserDonationTickerProvider,
+  type FundraiserLatestDonation,
+} from "@/components/fundraisers/FundraiserDonationTicker";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { getCurrentUser, isAdmin } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
@@ -15,14 +23,15 @@ import { recordDonationFromStripeSessionId } from "@/lib/donations";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { IconFlag as Flag, IconBolt as Zap, IconHeartHandshake as HeartHandshake, IconShieldCheck as ShieldCheck } from "@tabler/icons-react";
-import FundraiserFloatingActions, { ShareFundraiserButton } from "./FundraiserActions";
-import StarRating from "@/components/StarRating";
+import FundraiserFloatingActions from "./FundraiserActions";
 import { safeImageSrc } from "@/lib/image-url";
 import { jsonLdScriptValue } from "@/lib/structured-data";
-import { money } from "@/lib/format";
 import { COUNTED_DONATION_STATUSES } from "@/lib/fundraiser-dashboard";
 import { calculateFundraisingPercentage } from "@/lib/fundraising-progress";
-import DonorList from "@/components/DonorList";
+import {
+  FUNDRAISER_CURRENCY,
+  isAnonymousDonorName,
+} from "@/lib/fundraiser-donations";
 import RelatedFundraiserCarousel from "@/components/RelatedFundraiserCarousel";
 import {
   getFundraiserBySlug,
@@ -188,7 +197,12 @@ export default async function FundraiserPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams?: Promise<{ success?: string; session_id?: string }>;
+  searchParams?: Promise<{
+    success?: string;
+    session_id?: string;
+    modal?: string;
+    tab?: string;
+  }>;
 }) {
   const { slug } = await params;
   const query = searchParams ? await searchParams : {};
@@ -246,6 +260,7 @@ export default async function FundraiserPage({
     mediaResult,
     updatesResult,
     donationsResult,
+    topDonationsResult,
     organizerResult,
     commentsResult,
     relatedFundraisers,
@@ -271,6 +286,17 @@ export default async function FundraiserPage({
       .order("created_at", { ascending: false })
       .order("id", { ascending: true })
       .limit(5),
+    supabaseAdmin
+      .from("donations")
+      .select("id, donor_name, amount, currency, created_at, user_id", {
+        count: "exact",
+      })
+      .eq("fundraiser_id", fundraiser.id)
+      .in("status", [...COUNTED_DONATION_STATUSES])
+      .in("currency", [FUNDRAISER_CURRENCY, FUNDRAISER_CURRENCY.toLowerCase()])
+      .order("amount", { ascending: false })
+      .order("id", { ascending: true })
+      .limit(5),
     fundraiser.organizer_id
       ? supabase
           .from("organizers")
@@ -291,6 +317,7 @@ export default async function FundraiserPage({
   const organizerName =
     organizer?.name || fundraiser.organizer || "Campaign organizer";
   const recentDonors = (donationsResult.data ?? []) as DonationRow[];
+  const topDonors = (topDonationsResult.data ?? []) as DonationRow[];
   // Computed early (was previously computed just before use, much later)
   // so its lookup query can join Batch 2 below instead of running alone.
   // Was falling through to `fundraiser.title` whenever no beneficiary was
@@ -322,7 +349,8 @@ export default async function FundraiserPage({
           .maybeSingle()
       : Promise.resolve({ data: null }),
     getPublicProfileMap(
-      recentDonors
+      [...recentDonors, ...topDonors]
+        .filter((donation) => !isAnonymousDonorName(donation.donor_name))
         .map((donation) => donation.user_id)
         .filter((id): id is string => Boolean(id)),
       supabaseAdmin
@@ -345,6 +373,49 @@ export default async function FundraiserPage({
   const raised = Number(fundraiser.raised ?? 0);
   // `goal` is the real column; there is no `goal_amount` on fundraisers.
   const goal = Number(fundraiser.goal ?? 0);
+  const donationCount = donationsResult.count ?? recentDonors.length;
+  const locale = await getLocale();
+  const tDonationPanel = await getTranslations("Fundraisers.publicDonationPanel");
+  const donationCopy: FundraiserDonationCopy = {
+    raised: tDonationPanel("raised"),
+    goalLine: tDonationPanel("goalLine", { amount: "{amount}" }),
+    recentDonations: tDonationPanel("recentDonations", { count: donationCount }),
+    topCurrencyNote: tDonationPanel("topCurrencyNote", { currency: FUNDRAISER_CURRENCY }),
+    noDonations: tDonationPanel("noDonations"),
+    noTopDonations: tDonationPanel("noTopDonations"),
+    anonymous: tDonationPanel("anonymous"),
+    seeAll: tDonationPanel("seeAll"),
+    seeTop: tDonationPanel("seeTop"),
+    modalTitle: tDonationPanel("modalTitle"),
+    all: tDonationPanel("all"),
+    top: tDonationPanel("top"),
+    close: tDonationPanel("close"),
+    listDescription: tDonationPanel("listDescription"),
+    donateNow: tDonationPanel("donateNow"),
+    share: tDonationPanel("share"),
+    shareAriaLabel: tDonationPanel("shareAriaLabel"),
+    linkCopied: tDonationPanel("linkCopied"),
+    linkCopyFailed: tDonationPanel("linkCopyFailed"),
+    topDonation: tDonationPanel("topDonation"),
+    justNow: tDonationPanel("justNow"),
+    loading: tDonationPanel("loading"),
+    loadError: tDonationPanel("loadError"),
+    retry: tDonationPanel("retry"),
+  };
+  const latestDonations: FundraiserLatestDonation[] = recentDonors.slice(0, 5).map((donation) => {
+    const anonymous = isAnonymousDonorName(donation.donor_name);
+    const profileName = !anonymous && donation.user_id
+      ? publicProfileById.get(donation.user_id)?.display_name?.trim()
+      : null;
+    return {
+      id: donation.id,
+      name: anonymous
+        ? donationCopy.anonymous
+        : profileName || donation.donor_name?.trim() || donationCopy.anonymous,
+      amount: donation.amount,
+      currency: donation.currency ?? FUNDRAISER_CURRENCY,
+    };
+  });
   const coverImage = safeImageSrc(
     fundraiser.image_url || fundraiser.banner
   );
@@ -369,6 +440,7 @@ export default async function FundraiserPage({
         organizerName={organizerName}
         raised={raised}
         goal={goal}
+        currency={FUNDRAISER_CURRENCY}
         donateSlug={fundraiser.slug}
         hideButtons={true}
         variant="hero"
@@ -387,7 +459,6 @@ export default async function FundraiserPage({
     );
   }
   const updates = (updatesResult.data ?? []) as UpdateRow[];
-  const donationCount = donationsResult.count ?? recentDonors.length;
   const percentage = calculateFundraisingPercentage(raised, goal);
   // `story` is the real column; there is no `description`/`short_description`.
   const description = fundraiser.story || "";
@@ -397,11 +468,12 @@ export default async function FundraiserPage({
   // display-name resolution DonorList uses (profile display name, then the
   // raw donor_name, then Anonymous) — no new query, just the data already
   // fetched above for the sidebar donor list.
-  const donorDisplayNames = recentDonors.map(
-    (donation) =>
-      (donation.user_id && publicProfileById.get(donation.user_id)?.display_name) ||
-      donation.donor_name ||
-      "Anonymous"
+  const donorDisplayNames = recentDonors.map((donation) =>
+    isAnonymousDonorName(donation.donor_name)
+      ? "Anonymous"
+      : (donation.user_id && publicProfileById.get(donation.user_id)?.display_name) ||
+        donation.donor_name ||
+        "Anonymous"
   );
   const storyExcerpt = truncateWords(
     stripHtml(description) || "Read the full story.",
@@ -451,6 +523,7 @@ export default async function FundraiserPage({
   };
 
   return (
+    <FundraiserDonationTickerProvider donations={latestDonations} donationCount={donationCount}>
     <main className="min-h-screen bg-white pb-40 text-zinc-950">
       <script
         type="application/ld+json"
@@ -475,96 +548,78 @@ export default async function FundraiserPage({
           </div>
         </div>
       )}
-      {/* Hero — full-bleed on mobile (touches the screen edges for maximum
-          emotional impact), inset within the reading column at sm+ with a
-          soft rounded treatment. Ends naturally — no overlapping card, no
-          negative margin into the content below; the fundraising section
-          simply begins in normal flow immediately after. */}
-      <div className="mx-auto max-w-3xl px-4 sm:px-6">
-        <div className="-mx-4 sm:mx-0">
-          <FundraiserMediaSlider
-            media={media}
-            title={fundraiser.title}
-            category={fundraiserCategory}
-            organizerName={organizerName}
-            organizerProfileUrl={organizerProfileId ? `/organizers/${organizerProfileId}` : null}
-            variant="green"
-          />
-        </div>
-      </div>
-
-      <div className="mx-auto max-w-3xl space-y-8 px-4 py-8 sm:px-6">
-        {/* Organizer attribution is now rendered as an overlay on the hero
-            image inside FundraiserMediaSlider (see organizerName /
-            organizerProfileUrl props above) — no redundant byline here. */}
-
-        {/* Raised / progress / goal / donation count + Donate + Share — the
-            first fundraising content the user sees, immediately below the
-            hero (the campaign title now lives as an overlay on the hero
-            photo itself — see FundraiserMediaSlider). `id` preserved for
-            FundraiserFloatingActions' scroll observer (see
-            FundraiserActions.tsx). */}
-        <section id="main-donation-card" className="min-w-0 space-y-5">
-          <div className="flex items-center gap-4">
-            <div className="shrink-0">
-              <ProgressRing percentage={percentage} size={72} strokeWidth={7} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-2xl font-black tracking-tight text-zinc-950 leading-tight">
-                {money(raised)} raised
-              </p>
-              <p className="text-lg font-medium text-zinc-500 leading-snug">
-                of {money(goal)} USD
-              </p>
-              <p className="text-xs font-semibold text-zinc-500 mt-1">
-                {donationCount.toLocaleString()} donation{donationCount === 1 ? "" : "s"}
-              </p>
-              {fundraiser.review_count > 0 && (
-                <div className="mt-1.5 flex items-center gap-1.5 text-xs text-zinc-500">
-                  <StarRating value={fundraiser.average_rating} size={14} />
-                  <span className="font-bold text-zinc-700">
-                    {Number(fundraiser.average_rating).toFixed(1)}
-                  </span>
-                  <span>
-                    ({fundraiser.review_count} {fundraiser.review_count === 1 ? "review" : "reviews"})
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="flex gap-2.5">
-            <a
-              href={`/fundraisers/${fundraiser.slug}/donate`}
-              className="flex min-h-[48px] flex-1 items-center justify-center whitespace-nowrap rounded-full bg-lime-400 px-4 py-3.5 text-base font-black text-emerald-950 transition hover:bg-lime-300 active:scale-[0.98] shadow-sm sm:px-6"
-            >
-              Donate now
-            </a>
-            <ShareFundraiserButton
+      {/* Desktop places the sticky donation panel beside the story. On
+          phones DOM order is photo, donation panel, then story. */}
+      <div className="mx-auto max-w-7xl px-4 sm:px-6">
+        <div className="grid grid-cols-1 items-start gap-y-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-x-8">
+          <div className="-mx-4 min-w-0 sm:mx-0 lg:col-start-1 lg:row-start-1">
+            <FundraiserMediaSlider
+              media={media}
               title={fundraiser.title}
-              className="flex min-h-[48px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-emerald-950 px-4 py-3.5 text-base font-black text-lime-400 transition hover:bg-emerald-900 active:scale-[0.98] shadow-sm sm:px-6"
+              category={fundraiserCategory}
+              organizerName={organizerName}
+              organizerProfileUrl={organizerProfileId ? `/organizers/${organizerProfileId}` : null}
+              variant="green"
             />
           </div>
-        </section>
 
-        <FundraiserStory description={description} />
+          <Suspense
+            fallback={
+              <aside className="min-h-80 rounded-2xl border border-zinc-200 bg-white p-5 animate-pulse lg:col-start-2 lg:row-span-2 lg:row-start-1" />
+            }
+          >
+            <FundraiserDonationPanel
+              fundraiserId={fundraiser.id}
+              fundraiserSlug={fundraiser.slug}
+              fundraiserTitle={fundraiser.title}
+              raised={raised}
+              goal={goal}
+              percentage={percentage}
+              donationCount={donationCount}
+              currency={FUNDRAISER_CURRENCY}
+              locale={locale}
+              recentDonations={recentDonors.map((donation) => ({
+                id: donation.id,
+                donor_name: isAnonymousDonorName(donation.donor_name)
+                  ? "Anonymous"
+                  : donation.donor_name,
+                amount: donation.amount,
+                currency: donation.currency ?? FUNDRAISER_CURRENCY,
+                created_at: donation.created_at,
+                ...(isAnonymousDonorName(donation.donor_name)
+                  ? {}
+                  : {
+                      profile: donation.user_id
+                        ? publicProfileById.get(donation.user_id) ?? null
+                        : null,
+                    }),
+              }))}
+              topDonations={topDonors.map((donation) => ({
+                id: donation.id,
+                donor_name: isAnonymousDonorName(donation.donor_name)
+                  ? "Anonymous"
+                  : donation.donor_name,
+                amount: donation.amount,
+                currency: donation.currency ?? FUNDRAISER_CURRENCY,
+                created_at: donation.created_at,
+                ...(isAnonymousDonorName(donation.donor_name)
+                  ? {}
+                  : {
+                      profile: donation.user_id
+                        ? publicProfileById.get(donation.user_id) ?? null
+                        : null,
+                    }),
+              }))}
+              topDonationId={topDonors[0]?.id ?? null}
+              initialRecentHasMore={donationCount > recentDonors.length}
+              initialTopHasMore={(topDonationsResult.count ?? topDonors.length) > topDonors.length}
+              copy={donationCopy}
+            />
+          </Suspense>
 
-        {/* Recent donors */}
-        <section className="min-w-0">
-          <h2 className="text-base font-bold text-zinc-950">Recent donors</h2>
-          <DonorList
-            fundraiserId={fundraiser.id}
-            initialDonations={recentDonors.map((d) => ({
-              // Strip `user_id` at the client boundary (see /api/fundraisers/[id]/donors).
-              id: d.id,
-              donor_name: d.donor_name,
-              amount: d.amount,
-              created_at: d.created_at,
-              profile: d.user_id ? publicProfileById.get(d.user_id) ?? null : null,
-            }))}
-            initialHasMore={donationCount > recentDonors.length}
-          />
-        </section>
+          <div className="min-w-0 space-y-8 lg:col-start-1 lg:row-start-2">
+            {/* Organizer attribution remains over the fundraiser photo. */}
+            <FundraiserStory description={description} />
 
         {updates.length > 0 && (
           <section className="min-w-0 border-b border-zinc-200 pb-8">
@@ -613,6 +668,7 @@ export default async function FundraiserPage({
           organizerName={organizerName}
           raised={raised}
           goal={goal}
+          currency={FUNDRAISER_CURRENCY}
           donateSlug={fundraiser.slug}
         />
 
@@ -726,6 +782,8 @@ export default async function FundraiserPage({
           <SupportMessages fundraiserId={fundraiser.id} />
         </div>
       </div>
+      </div>
+      </div>
 
       {/* ── Trust triad ─────────────────────────────────────────────── */}
       <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
@@ -791,9 +849,11 @@ export default async function FundraiserPage({
         raised={raised}
         goal={goal}
         percentage={percentage}
+        currency={FUNDRAISER_CURRENCY}
         donationCount={donationCount}
         variant="green"
       />
     </main>
+    </FundraiserDonationTickerProvider>
   );
 }
