@@ -173,6 +173,7 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
     submittingRef.current = true;
     setSubmitting(true);
     resetError();
+    setHasPendingAttempt(false);
 
     try {
       const preview = previewCart(cart, settings);
@@ -197,7 +198,6 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
         return key;
       });
       attemptRef.current = { key: attempt.key, fingerprint: attempt.fingerprint };
-      setHasPendingAttempt(true);
 
       try {
         saveCartRecord(storageKey, {
