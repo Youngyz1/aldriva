@@ -1,22 +1,295 @@
 "use client";
 
-import { useReducer } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import type { PosCatalog } from "@/lib/pos/types";
-import { cartReducer, createEmptyCart, type SellSettings } from "@/lib/pos/cart";
+import { createPosSale } from "@/lib/actions/pos-sales";
+import type { PosCatalog, PosSaleResult, PosStockShortItem } from "@/lib/pos/types";
+import {
+  buildSaleLinesFromCart,
+  cartReducer,
+  createEmptyCart,
+  previewCart,
+  type SellSettings,
+} from "@/lib/pos/cart";
+import { buildPaymentInput, canSubmitPayment, type PaymentMethod } from "@/lib/pos/payment";
+import { fingerprintSale, resolveAttemptKey, type SaleAttempt } from "@/lib/pos/sale-attempt";
+import {
+  cartStorageKey,
+  loadCartRecord,
+  purgeStaleCartRecords,
+  removeCartRecord,
+  saveCartRecord,
+  type StoredPaymentDraft,
+} from "@/lib/pos/cart-storage";
+import { toPosErrorMessageKey } from "@/lib/pos/error-key";
 import { PosCatalogPanel } from "@/components/pos/PosCatalogPanel";
 import { PosCartPanel } from "@/components/pos/PosCartPanel";
+import { PosPaymentPanel } from "@/components/pos/PosPaymentPanel";
+import { PosSaleSuccess } from "@/components/pos/PosSaleSuccess";
 
 type Props = {
   businessId: string;
   registerId: string;
+  shiftId: string;
+  backHref: string;
   settings: SellSettings;
   initialCatalog: PosCatalog;
 };
 
-export function PosSellScreen({ businessId, registerId, settings, initialCatalog }: Props) {
+type ErrorState = {
+  messageKey: string | null;
+  showUncertain: boolean;
+  stockShort: PosStockShortItem[];
+  showShiftLink: boolean;
+};
+
+const EMPTY_ERROR: ErrorState = {
+  messageKey: null,
+  showUncertain: false,
+  stockShort: [],
+  showShiftLink: false,
+};
+
+function makeAttemptKey(): string | null {
+  try {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+export function PosSellScreen({ businessId, registerId, shiftId, backHref, settings, initialCatalog }: Props) {
   const t = useTranslations("Pos");
+
   const [cart, dispatch] = useReducer(cartReducer, undefined, createEmptyCart);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
+  const [tenderedText, setTenderedText] = useState("");
+  const [phase, setPhase] = useState<"selling" | "success">("selling");
+  const [saleResult, setSaleResult] = useState<PosSaleResult | null>(null);
+  const [errorState, setErrorState] = useState<ErrorState>(EMPTY_ERROR);
+  const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
+  const [refreshToken, setRefreshToken] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [hasPendingAttempt, setHasPendingAttempt] = useState(false);
+
+  const submittingRef = useRef(false);
+  const attemptRef = useRef<SaleAttempt | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+
+  const storageKey = cartStorageKey(businessId, registerId, shiftId);
+
+  useEffect(() => {
+    const nowMs = Date.now();
+    try {
+      purgeStaleCartRecords("aldriva:pos:cart:v1:", nowMs);
+      const stored = loadCartRecord(storageKey, nowMs);
+      if (stored) {
+        if (stored.cart.lines.length > 0) {
+          dispatch({ type: "REPLACE", cart: stored.cart });
+        }
+        if (stored.payment) {
+          setPaymentMethod(stored.payment.method);
+          setTenderedText(stored.payment.tenderedText);
+        }
+        if (stored.attempt) {
+          attemptRef.current = stored.attempt;
+          setHasPendingAttempt(true);
+        }
+        const notes: string[] = [];
+        if (stored.cart.lines.length > 0 || stored.attempt) {
+          notes.push(t("cartRestored"));
+        }
+        if (stored.dropped > 0) {
+          notes.push(t("cartRestoredDropped", { count: stored.dropped }));
+        }
+        if (notes.length > 0) setRestoredNotice(notes.join(" "));
+      }
+    } catch {
+      // ignore restore errors
+    } finally {
+      setHydrated(true);
+    }
+    // mount-only restore
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      const hasCart = cart.lines.length > 0;
+      const hasAttempt = attemptRef.current !== null;
+      if (!hasCart && !hasAttempt) {
+        removeCartRecord(storageKey);
+        return;
+      }
+      const payment: StoredPaymentDraft = { method: paymentMethod, tenderedText };
+      saveCartRecord(storageKey, {
+        v: 1,
+        savedAt: Date.now(),
+        lines: cart.lines,
+        payment,
+        attempt: attemptRef.current,
+      });
+    } catch {
+      // ignore save errors
+    }
+  }, [cart, paymentMethod, tenderedText, storageKey, hydrated]);
+
+  function resetError() {
+    setErrorState(EMPTY_ERROR);
+  }
+
+  function onPaymentMethodChange(method: PaymentMethod) {
+    setPaymentMethod(method);
+    resetError();
+  }
+
+  function onTenderedTextChange(value: string) {
+    setTenderedText(value);
+    resetError();
+  }
+
+  function onNewSale() {
+    setPhase("selling");
+    setSaleResult(null);
+    setErrorState(EMPTY_ERROR);
+    setTenderedText("");
+    setPaymentMethod("cash");
+    attemptRef.current = null;
+    setHasPendingAttempt(false);
+    setRestoredNotice(null);
+    try {
+      removeCartRecord(storageKey);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function handlePay() {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    resetError();
+
+    try {
+      const preview = previewCart(cart, settings);
+      const lines = buildSaleLinesFromCart(cart);
+      const payment = buildPaymentInput(paymentMethod, tenderedText, settings.currency);
+      const allowed = canSubmitPayment({
+        previewOk: preview.ok,
+        method: paymentMethod,
+        tenderedText,
+        totalMinor: preview.totalMinor,
+        currency: settings.currency,
+      });
+      if (!payment || lines.length === 0 || !allowed) {
+        setErrorState({ messageKey: "invalid_input", showUncertain: false, stockShort: [], showShiftLink: false });
+        return;
+      }
+
+      const fingerprint = fingerprintSale(lines, payment);
+      const attempt = resolveAttemptKey(attemptRef.current, fingerprint, () => {
+        const key = makeAttemptKey();
+        if (!key) throw new Error("uuid_unavailable");
+        return key;
+      });
+      attemptRef.current = { key: attempt.key, fingerprint: attempt.fingerprint };
+      setHasPendingAttempt(true);
+
+      try {
+        saveCartRecord(storageKey, {
+          v: 1,
+          savedAt: Date.now(),
+          lines: cart.lines,
+          payment: { method: paymentMethod, tenderedText },
+          attempt: attemptRef.current,
+        });
+      } catch {
+        /* ignore - attempt is still in memory */
+      }
+
+      let res;
+      try {
+        res = await createPosSale({
+          businessId,
+          shiftId,
+          idempotencyKey: attempt.key,
+          lines,
+          payment,
+        });
+      } catch {
+        setErrorState({ messageKey: null, showUncertain: true, stockShort: [], showShiftLink: false });
+        return;
+      }
+
+      if (res.success) {
+        setSaleResult(res.data);
+        setPhase("success");
+        dispatch({ type: "CLEAR" });
+        attemptRef.current = null;
+        setHasPendingAttempt(false);
+        try {
+          removeCartRecord(storageKey);
+        } catch {
+          /* ignore */
+        }
+        setRefreshToken((n) => n + 1);
+        setRestoredNotice(null);
+        return;
+      }
+
+      const key = toPosErrorMessageKey(res.messageKey);
+      if (key === "generic_error" || key === "pos_unknown") {
+        setErrorState({ messageKey: null, showUncertain: true, stockShort: [], showShiftLink: false });
+        return;
+      }
+
+      if (key === "pos_key_conflict") {
+        attemptRef.current = null;
+        setHasPendingAttempt(false);
+        try {
+          if (cart.lines.length > 0) {
+            saveCartRecord(storageKey, {
+              v: 1,
+              savedAt: Date.now(),
+              lines: cart.lines,
+              payment: { method: paymentMethod, tenderedText },
+              attempt: null,
+            });
+          } else {
+            removeCartRecord(storageKey);
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+
+      const stockShort = Array.isArray(res.stockShort) ? res.stockShort : [];
+      if (key === "pos_stock_short" && stockShort.length > 0) {
+        setRefreshToken((n) => n + 1);
+      }
+
+      setErrorState({
+        messageKey: key,
+        showUncertain: false,
+        stockShort: key === "pos_stock_short" ? stockShort : [],
+        showShiftLink: key === "pos_shift_not_open",
+      });
+    } catch {
+      // Covers crypto.randomUUID unavailable and other unexpected issues.
+      setErrorState({ messageKey: "generic_error", showUncertain: false, stockShort: [], showShiftLink: false });
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  const cartLocked = submitting || phase === "success";
+  const pendingAttemptNotice = hasPendingAttempt ? t("payPendingNotice") : null;
+  const showRestoredNotice = restoredNotice;
 
   return (
     <div className="space-y-6">
@@ -28,12 +301,62 @@ export function PosSellScreen({ businessId, registerId, settings, initialCatalog
             currency={settings.currency}
             initialCatalog={initialCatalog}
             cartLineCount={cart.lines.length}
-            onAddItem={(item) => dispatch({ type: "ADD_ITEM", item })}
+            onAddItem={(item) => {
+              if (cartLocked) return;
+              dispatch({ type: "ADD_ITEM", item });
+              resetError();
+            }}
+            refreshToken={refreshToken}
+            locked={cartLocked}
           />
         </div>
-        <div className="space-y-4">
-          <PosCartPanel cart={cart} settings={settings} dispatch={dispatch} />
-          <p className="text-xs text-zinc-500">{t("cartPaymentSoon")}</p>
+
+        <div className="space-y-6">
+          {phase === "success" && saleResult ? (
+            <PosSaleSuccess result={saleResult} onNewSale={onNewSale} />
+          ) : (
+            <>
+              <PosCartPanel
+                cart={cart}
+                settings={settings}
+                dispatch={(action) => {
+                  if (cartLocked) return;
+                  dispatch(action);
+                  resetError();
+                }}
+                locked={cartLocked}
+                onClear={() => {
+                  if (cartLocked) return;
+                  dispatch({ type: "CLEAR" });
+                  attemptRef.current = null;
+                  setHasPendingAttempt(false);
+                  setRestoredNotice(null);
+                  setTenderedText("");
+                  try {
+                    removeCartRecord(storageKey);
+                  } catch {
+                    /* ignore */
+                  }
+                  resetError();
+                }}
+              />
+
+              <PosPaymentPanel
+                cart={cart}
+                settings={settings}
+                paymentMethod={paymentMethod}
+                tenderedText={tenderedText}
+                submitting={submitting}
+                restoredNotice={showRestoredNotice}
+                pendingAttemptNotice={pendingAttemptNotice}
+                errorState={errorState}
+                onMethodChange={onPaymentMethodChange}
+                onTenderedTextChange={onTenderedTextChange}
+                onPay={handlePay}
+                backHref={backHref}
+              />
+            </>
+          )}
         </div>
       </div>
     </div>

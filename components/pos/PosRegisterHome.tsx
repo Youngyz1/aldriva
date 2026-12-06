@@ -85,6 +85,8 @@ export async function PosRegisterHome({ businessId, registerId, backHref }: Prop
               <PosSellScreen
                 businessId={businessId}
                 registerId={registerId}
+                shiftId={openShift.id}
+                backHref={backHref}
                 settings={sellData.settings}
                 initialCatalog={sellData.catalog}
               />
