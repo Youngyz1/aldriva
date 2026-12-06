@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
+import { IconPlus as Plus } from "@tabler/icons-react";
 import { animate } from "motion/react";
 import { clearHeroResumeTimer, restartHeroResumeTimer } from "./hero-drum-auto-resume.mjs";
 import type { HomepageHeroCard } from "@/lib/homepage-hero-cards";
@@ -33,7 +34,7 @@ function cardType(url: string, locale: string) {
   return null;
 }
 
-type DrumSlot = { index: number; row: number; column: number; card: HomepageHeroCard; canonical: boolean };
+type DrumSlot = { index: number; row: number; column: number; card: HomepageHeroCard; canonical: boolean; openCard: boolean };
 type Gesture = {
   pointerId: number;
   pointerType: string;
@@ -70,17 +71,96 @@ function measureDrum(width: number, height: number) {
   return { cardWidth: cardHeight * 0.75, cardHeight, rowGap, columnGap, radius, rows };
 }
 
-function createDrumSlots(cards: HomepageHeroCard[], columns: number, rows: number): DrumSlot[] {
+function isLegacyAdvertiseLink(value: string) {
+  const trimmed = value.trim();
+  try {
+    const parsed = new URL(trimmed, "https://aldriva.com");
+    const path = parsed.pathname.replace(/\/+$/, "").toLowerCase() || "/";
+    const isAldrivaHost = parsed.hostname === "aldriva.com" || parsed.hostname.endsWith(".aldriva.com");
+    return path === "/advertise" && isAldrivaHost;
+  } catch {
+    return false;
+  }
+}
+
+function isInitialFrontGroupSlot(index: number, columns: number) {
+  const column = index % columns;
+  return Math.cos((column * Math.PI * 2) / columns) > 0.04;
+}
+
+function areDrumSlotsAdjacent(left: number, right: number, columns: number) {
+  const leftRow = Math.floor(left / columns);
+  const rightRow = Math.floor(right / columns);
+  const rowDistance = Math.abs(leftRow - rightRow);
+  const leftColumn = left % columns;
+  const rightColumn = right % columns;
+  const directColumnDistance = Math.abs(leftColumn - rightColumn);
+  const columnDistance = Math.min(directColumnDistance, columns - directColumnDistance);
+  return rowDistance <= 1 && columnDistance <= 1;
+}
+
+function getOpenAdSlotIndices(columns: number, rows: number) {
+  const total = columns * rows;
+  const targetCount = Math.floor(total / 8);
+  if (targetCount === 0) return new Set<number>();
+
+  const allIndices = Array.from({ length: total }, (_, index) => index);
+  const targetIndices = Array.from(
+    { length: targetCount },
+    (_, index) => Math.floor(((index + 0.5) * total) / targetCount)
+  );
+  const selected: number[] = [];
+  let frontGroupCount = 0;
+
+  const canSelect = (candidate: number) =>
+    !selected.includes(candidate) &&
+    !selected.some((index) => areDrumSlotsAdjacent(index, candidate, columns)) &&
+    (!isInitialFrontGroupSlot(candidate, columns) || frontGroupCount === 0);
+
+  for (const target of targetIndices) {
+    const candidates = [...allIndices].sort((left, right) => {
+      const distance = Math.abs(left - target) - Math.abs(right - target);
+      if (distance !== 0) return distance;
+      const frontPreference = Number(isInitialFrontGroupSlot(left, columns)) - Number(isInitialFrontGroupSlot(right, columns));
+      return frontPreference || left - right;
+    });
+    const candidate = candidates.find(canSelect);
+    if (candidate !== undefined) {
+      selected.push(candidate);
+      if (isInitialFrontGroupSlot(candidate, columns)) frontGroupCount += 1;
+    }
+  }
+
+  if (selected.length < targetCount) {
+    const fallback = [...allIndices].sort((left, right) => {
+      const leftDistance = Math.min(...targetIndices.map((target) => Math.abs(left - target)));
+      const rightDistance = Math.min(...targetIndices.map((target) => Math.abs(right - target)));
+      return leftDistance - rightDistance || Number(isInitialFrontGroupSlot(left, columns)) - Number(isInitialFrontGroupSlot(right, columns)) || left - right;
+    });
+    for (const candidate of fallback) {
+      if (!canSelect(candidate)) continue;
+      selected.push(candidate);
+      if (isInitialFrontGroupSlot(candidate, columns)) frontGroupCount += 1;
+      if (selected.length === targetCount) break;
+    }
+  }
+
+  return new Set(selected);
+}
+
+function createDrumSlots(cards: HomepageHeroCard[], columns: number, rows: number, openCard: HomepageHeroCard | null): DrumSlot[] {
   const seen = new Set<string>();
+  const openIndices = openCard ? getOpenAdSlotIndices(columns, rows) : new Set<number>();
   return Array.from({ length: rows * columns }, (_, index) => {
     const row = Math.floor(index / columns);
     const column = index % columns;
     const repeatsAtSeam = cards.length > 1 && columns % cards.length === 1 && column === columns - 1;
     const cardIndex = repeatsAtSeam ? ((cards.length >= 7 ? 5 : 1) + row * 3) % cards.length : (column + row * 3) % cards.length;
-    const card = cards[cardIndex];
+    const open = openIndices.has(index);
+    const card = open ? openCard! : cards[cardIndex];
     const canonical = !seen.has(card.id);
     seen.add(card.id);
-    return { index, row, column, card, canonical };
+    return { index, row, column, card, canonical, openCard: open };
   });
 }
 
@@ -152,15 +232,32 @@ export function HomepageHeroShell({ children, preview = false }: { children: Rea
 
 export function HeroCardRing({ cards }: { cards: HomepageHeroCard[] }) {
   const locale = useLocale();
+  const t = useTranslations("Homepage");
   const reducedMotion = usePrefersReducedMotion();
   const context = useContext(HeroContext);
   const preview = context?.preview ?? false;
   const setHasDrum = context?.setHasDrum ?? ignoreBoolean;
   const setTurned = context?.setTurned ?? ignoreBoolean;
-  const shownCards = useMemo(() => cards.slice(0, 30), [cards]);
+  const shownCards = useMemo(() => cards.filter((card) => !isLegacyAdvertiseLink(card.link_url)).slice(0, 30), [cards]);
   const [columns, setColumns] = useState(INITIAL_COLUMNS);
   const [rows, setRows] = useState(DESKTOP_ROWS);
-  const slots = useMemo(() => shownCards.length >= 3 ? createDrumSlots(shownCards, columns, rows) : [], [shownCards, columns, rows]);
+  const openCard = useMemo<HomepageHeroCard | null>(() => shownCards.length >= 3 && shownCards.length < 30 ? {
+    id: "open-advertising",
+    slot: 0,
+    kind: "media",
+    record_id: null,
+    title_en: t("platformHeroOpenCardText"),
+    title_fr: t("platformHeroOpenCardText"),
+    alt_text_en: t("platformHeroOpenCardAccessibleName"),
+    alt_text_fr: t("platformHeroOpenCardAccessibleName"),
+    poster_url: "",
+    video_url: null,
+    link_url: "/advertise",
+    is_active: true,
+    starts_at: null,
+    ends_at: null,
+  } : null, [shownCards.length, t]);
+  const slots = useMemo(() => shownCards.length >= 3 ? createDrumSlots(shownCards, columns, rows, openCard) : [], [shownCards, columns, rows, openCard]);
   const [activeSlot, setActiveSlot] = useState<number | null>(null);
   const [saveData, setSaveData] = useState(true);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -686,27 +783,35 @@ export function HeroCardRing({ cards }: { cards: HomepageHeroCard[] }) {
       }}
     >
       {slots.map((slot) => {
-        const { card, index, canonical } = slot;
+        const { card, index, canonical, openCard: isOpenCard } = slot;
         const title = locale === "fr" ? card.title_fr : card.title_en;
         const alt = locale === "fr" ? card.alt_text_fr : card.alt_text_en;
-        const type = cardType(card.link_url, locale);
+        const type = isOpenCard ? t("platformHeroOpenCardType") : cardType(card.link_url, locale);
         const content = (
           <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={card.poster_url} alt={canonical ? alt : ""} draggable={false} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
-            {card.video_url && (
-              <video
-                ref={(node) => {
-                  if (node) {
-                    videoRefs.current.set(index, node);
-                  } else videoRefs.current.delete(index);
-                }}
-                muted loop playsInline preload="none" aria-hidden="true"
-                onLoadedData={(event) => { event.currentTarget.style.opacity = "1"; }}
-                onError={(event) => { event.currentTarget.style.opacity = "0"; event.currentTarget.dataset.heroVideoBlocked = "true"; }}
-                style={{ opacity: 0 }}
-                className="absolute inset-0 h-full w-full object-cover transition-opacity duration-500"
-              />
+            {isOpenCard ? (
+              <span data-hero-open-content aria-hidden="true">
+                <Plus size={28} stroke={2} />
+              </span>
+            ) : (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={card.poster_url} alt={canonical ? alt : ""} draggable={false} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
+                {card.video_url && (
+                  <video
+                    ref={(node) => {
+                      if (node) {
+                        videoRefs.current.set(index, node);
+                      } else videoRefs.current.delete(index);
+                    }}
+                    muted loop playsInline preload="none" aria-hidden="true"
+                    onLoadedData={(event) => { event.currentTarget.style.opacity = "1"; }}
+                    onError={(event) => { event.currentTarget.style.opacity = "0"; event.currentTarget.dataset.heroVideoBlocked = "true"; }}
+                    style={{ opacity: 0 }}
+                    className="absolute inset-0 h-full w-full object-cover transition-opacity duration-500"
+                  />
+                )}
+              </>
             )}
             <span data-hero-label aria-hidden="true">
               <span data-hero-label-text>
@@ -725,6 +830,7 @@ export function HeroCardRing({ cards }: { cards: HomepageHeroCard[] }) {
             ref={(node) => { if (node) nodesRef.current.set(index, node); else nodesRef.current.delete(index); }}
             data-hero-card-shell
             data-hero-card={card.id}
+            data-hero-open-card={isOpenCard ? "true" : undefined}
             data-hero-row={slot.row === 0 ? 0 : slot.row === rows - 1 ? 2 : 1}
             data-hero-active={activeSlot === index ? "true" : "false"}
             data-hero-canonical={canonical ? "true" : "false"}
@@ -738,7 +844,7 @@ export function HeroCardRing({ cards }: { cards: HomepageHeroCard[] }) {
             <Link
               href={preview ? "#hero-preview" : card.link_url}
               rel={/^https?:\/\//i.test(card.link_url) ? "noopener noreferrer" : undefined}
-              aria-label={title}
+              aria-label={isOpenCard ? t("platformHeroOpenCardAccessibleName") : title}
               aria-hidden={canonical ? undefined : true}
               tabIndex={canonical ? undefined : -1}
               onPointerDown={(event) => { pointerTypeRef.current = event.pointerType; }}
