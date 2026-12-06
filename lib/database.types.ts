@@ -117,6 +117,9 @@ export type Database = {
           is_flagged: boolean
           listing_tier: string
           logo: string | null
+          hero_image: string | null
+          hero_image_alt: string | null
+          tags: string[]
           name: string
           offerings: string[]
           owner_id: string
@@ -146,6 +149,9 @@ export type Database = {
           is_flagged?: boolean
           listing_tier?: string
           logo?: string | null
+          hero_image?: string | null
+          hero_image_alt?: string | null
+          tags?: string[]
           name: string
           offerings?: string[]
           owner_id: string
@@ -175,6 +181,9 @@ export type Database = {
           is_flagged?: boolean
           listing_tier?: string
           logo?: string | null
+          hero_image?: string | null
+          hero_image_alt?: string | null
+          tags?: string[]
           name?: string
           offerings?: string[]
           owner_id?: string

@@ -1,5 +1,10 @@
 # Aldriva - Current Implementation State & Living Status
 
+## 2026-12-06 — Business profile (Stage 1 of 4, uncommitted)
+
+- The business record is the public profile source for hero image, alt text, and tags. The dashboard editor uses the existing CMS image pipeline; both public business routes share one mobile-first listing component and hero-first og:image.
+- Migration 312 and rollback are drafts only; the Supabase forward mirror is byte-identical. Existing business RLS/grants and the website builder were not changed. Changed-file ESLint and 26 focused tests pass. Full tsc --noEmit reports only the existing missing @bachs/sdk and @/public/logo-horizontal.png declarations, with no changed-file errors. Browser review was not run because localhost:3000 serves another worktree; the running server was left alone.
+
 ## 2026-12-06 — Requester media for homepage promotion (draft)
 
 - On isolated branch `codex/hero-requester-media`, `/advertise` checks links through the existing signed-in, rate-limited safe reader and offers a title/picture fallback only when a preview cannot be read. Request images are re-encoded through the current CMS driver, associated with the request, and published into an open slot when an admin accepts; declines/deletes trigger best-effort orphan cleanup and requester notifications.
