@@ -424,6 +424,36 @@
   border: 2px solid var(--primary);
 }
 
+[data-hero-card-shell][data-hero-open-card="true"] > a {
+  border: 2px dashed var(--primary);
+  background: var(--brand-50);
+  color: #18181b;
+}
+
+[data-hero-card-shell][data-hero-open-card="true"][data-hero-active="true"] > a {
+  border-style: dashed;
+}
+
+[data-hero-open-content] {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+  color: var(--brand-700);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+[data-hero-card-shell][data-hero-active="true"] [data-hero-open-content] {
+  display: none;
+}
+
 [data-hero-label] {
   position: absolute;
   right: 6px;
