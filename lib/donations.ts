@@ -1,11 +1,8 @@
 import "server-only";
 import Stripe from "stripe";
-import { createClient } from "@supabase/supabase-js";
+import { createSupabaseAdmin } from "@/lib/supabase-admin";
 
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
+const supabaseAdmin = createSupabaseAdmin();
 
 type DonationRecordResult = {
   inserted: boolean;
@@ -37,7 +34,10 @@ async function donationExists(paymentIntentId: string) {
   return Boolean(data);
 }
 
-export async function recalculateFundraiserRaised(fundraiserId: string) {
+export async function recalculateFundraiserRaised(
+  fundraiserId: string,
+  options: { throwOnError?: boolean } = {}
+) {
   const initial = await supabaseAdmin
     .from("donations")
     .select("amount, status")
@@ -57,6 +57,7 @@ export async function recalculateFundraiserRaised(fundraiserId: string) {
 
   if (error) {
     console.error("Donation total recalculation error:", error.message);
+    if (options.throwOnError) throw new Error("Donation total recalculation failed.");
     return;
   }
 
@@ -67,13 +68,20 @@ export async function recalculateFundraiserRaised(fundraiserId: string) {
       : sum;
   }, 0);
 
-  const { error: updateError } = await supabaseAdmin
+  const { data: updatedFundraiser, error: updateError } = await supabaseAdmin
     .from("fundraisers")
     .update({ raised: total })
-    .eq("id", fundraiserId);
+    .eq("id", fundraiserId)
+    .select("id")
+    .maybeSingle();
 
   if (updateError) {
     console.error("Fundraiser raised update error:", updateError.message);
+    if (options.throwOnError) throw new Error("Fundraiser raised total update failed.");
+  }
+
+  if (options.throwOnError && !updateError && !updatedFundraiser) {
+    throw new Error("Fundraiser for raised total was not found.");
   }
 }
 
