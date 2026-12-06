@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { formatMinorForDisplay } from "@/lib/pos/open-shift-input";
+import { receivedMinor } from "@/lib/pos/sale-summary";
 import type { PosSaleResult } from "@/lib/pos/types";
 
 type Props = {
@@ -42,8 +43,8 @@ export function PosSaleSuccess({ result, onNewSale }: Props) {
           <span className="text-zinc-900">{money(result.totalMinor, result.currency)}</span>
         </div>
         <div className="flex items-center justify-between gap-3">
-          <span className="text-zinc-600">{t("saleAmountPaid")}</span>
-          <span className="text-zinc-900">{money(result.amountPaidMinor, result.currency)}</span>
+          <span className="text-zinc-600">{t("payTenderedLabel")}</span>
+          <span className="text-zinc-900">{money(receivedMinor(result.amountPaidMinor, result.changeDueMinor) ?? result.amountPaidMinor, result.currency)}</span>
         </div>
         <div className="flex items-center justify-between gap-3 border-t border-zinc-200 pt-2">
           <span className="text-base font-semibold text-zinc-900">{t("saleChangeDue")}</span>

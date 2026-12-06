@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatMinorForDisplay } from "@/lib/pos/open-shift-input";
 import { normalizeQuantityInput } from "@/lib/pos/cart-math";
+import { isDefaultTaxLabel } from "@/lib/pos/tax-label";
 import {
   MAX_CART_LINES,
   previewCart,
@@ -26,8 +27,7 @@ export function PosCartPanel({ cart, settings, dispatch, locked, onClear }: Prop
   const t = useTranslations("Pos");
   const preview = previewCart(cart, settings);
   const trimmedTaxLabel = settings.taxLabel?.trim() ?? "";
-  const defaultTaxLabel = t("taxDefaultLabel");
-  const usePlainTaxLabel = trimmedTaxLabel === "" || trimmedTaxLabel.toLowerCase() === defaultTaxLabel.toLowerCase();
+  const usePlainTaxLabel = isDefaultTaxLabel(settings.taxLabel);
   const taxRowLabel = usePlainTaxLabel
     ? (settings.pricesIncludeTax ? t("cartTaxIncludedPlain") : t("cartTaxPlain"))
     : (settings.pricesIncludeTax
