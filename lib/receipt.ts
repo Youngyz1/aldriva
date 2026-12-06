@@ -1,13 +1,11 @@
 import "server-only";
 import { jsPDF } from "jspdf";
 import { Resend } from "resend";
-import { createClient } from "@supabase/supabase-js";
+import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { BRAND } from "@/config/branding";
+import type { BachsDonationEmailPayload } from "@/lib/bachs-donation";
 
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
+const supabaseAdmin = createSupabaseAdmin();
 
 export interface DonationReceiptData {
   id: string;
@@ -216,9 +214,33 @@ export async function generateReceiptPdf(
  * 3. Generates the PDF.
  * 4. Emails the PDF as an attachment to the donor via Resend.
  */
-export async function processDonationReceipt(donationId: string) {
+export async function processDonationReceipt(
+  donationId: string,
+  options: {
+    throwOnError?: boolean;
+    idempotencyKey?: string;
+    emailPayload?: BachsDonationEmailPayload | null;
+    persistEmailPayload?: (payload: BachsDonationEmailPayload) => Promise<void>;
+  } = {}
+) {
   try {
     console.log("[processDonationReceipt] Started:", donationId);
+
+    if (options.emailPayload) {
+      if (!process.env.RESEND_API_KEY) {
+        throw new Error("Receipt email is not configured.");
+      }
+      const resend = new Resend(process.env.RESEND_API_KEY);
+      const emailResponse = options.idempotencyKey
+        ? await resend.emails.send(options.emailPayload, {
+            idempotencyKey: options.idempotencyKey,
+          })
+        : await resend.emails.send(options.emailPayload);
+      if (emailResponse.error) {
+        throw new Error("Receipt email failed.");
+      }
+      return;
+    }
 
     // 1. Fetch donation details
     const { data: donation, error: donErr } = await supabaseAdmin
@@ -229,6 +251,7 @@ export async function processDonationReceipt(donationId: string) {
 
     if (donErr || !donation) {
       console.error(`[processDonationReceipt] Donation ${donationId} not found:`, donErr?.message);
+      if (options.throwOnError) throw new Error("Donation for receipt was not found.");
       return;
     }
 
@@ -247,17 +270,21 @@ export async function processDonationReceipt(donationId: string) {
 
     if (fundErr || !fundraiser) {
       console.error(`[processDonationReceipt] Fundraiser ${donation.fundraiser_id} not found:`, fundErr?.message);
+      if (options.throwOnError) throw new Error("Fundraiser for receipt was not found.");
       return;
     }
 
     // 3. Fetch organizer details
     let organizer = null;
     if (fundraiser.organizer_id) {
-      const { data: org } = await supabaseAdmin
+      const { data: org, error: orgErr } = await supabaseAdmin
         .from("organizers")
         .select("name, user_id, organization_name, nonprofit_registration_number, tax_id")
         .eq("id", fundraiser.organizer_id)
         .single();
+      if (orgErr && options.throwOnError) {
+        throw new Error("Organizer details for receipt could not be loaded.");
+      }
       organizer = org;
     }
 
@@ -280,6 +307,7 @@ export async function processDonationReceipt(donationId: string) {
 
     if (updateErr) {
       console.error(`[processDonationReceipt] Failed to update donation paths for ${donation.id}:`, updateErr.message);
+      if (options.throwOnError) throw new Error("Receipt path update failed.");
     }
 
     // 5. Generate PDF
@@ -328,7 +356,7 @@ export async function processDonationReceipt(donationId: string) {
 
       console.log("[processDonationReceipt] Sending email to:", recipientEmail);
 
-      const emailResponse = await resend.emails.send({
+      const email = {
         from: fromAddress,
         to: recipientEmail,
         subject,
@@ -339,7 +367,13 @@ export async function processDonationReceipt(donationId: string) {
             content: pdfBuffer.toString("base64"),
           },
         ],
-      });
+      };
+      if (options.persistEmailPayload) {
+        await options.persistEmailPayload(email);
+      }
+      const emailResponse = options.idempotencyKey
+        ? await resend.emails.send(email, { idempotencyKey: options.idempotencyKey })
+        : await resend.emails.send(email);
 
       console.log("[processDonationReceipt] Resend response:", JSON.stringify(emailResponse, null, 2));
 
@@ -348,6 +382,7 @@ export async function processDonationReceipt(donationId: string) {
           `[processDonationReceipt] Resend API rejected email to ${recipientEmail}:`,
           JSON.stringify(emailResponse.error, null, 2)
         );
+        if (options.throwOnError) throw new Error("Receipt email failed.");
       } else {
         console.log(`[processDonationReceipt] Receipt email sent successfully to ${recipientEmail}`);
       }
@@ -355,8 +390,10 @@ export async function processDonationReceipt(donationId: string) {
       console.warn("[processDonationReceipt] No recipient email — skipping email send.");
     } else if (!process.env.RESEND_API_KEY) {
       console.warn("[processDonationReceipt] RESEND_API_KEY not set — skipping email send.");
+      if (options.throwOnError) throw new Error("Receipt email is not configured.");
     }
   } catch (err: any) {
     console.error("[processDonationReceipt] Unexpected error:", err.message, err.stack);
+    if (options.throwOnError) throw err;
   }
 }

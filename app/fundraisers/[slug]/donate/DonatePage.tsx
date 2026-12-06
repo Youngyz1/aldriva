@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import { generateUUID } from "@/lib/uuid";
 import { safeImageSrc } from "@/lib/image-url";
@@ -70,8 +70,10 @@ export default function DonatePage({
   const [preparingPayment, setPreparingPayment] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<"card" | "crypto">("card");
+  const [paymentMethod, setPaymentMethod] = useState<"card" | "crypto" | "bachs">("card");
   const [isRedirecting, setIsRedirecting] = useState(false);
+  const [bachsNotice, setBachsNotice] = useState<"pending" | "cancelled" | null>(null);
+  const bachsAttemptRef = useRef<{ fingerprint: string; id: string } | null>(null);
 
   // Receipt state
   const [donationId, setDonationId] = useState<string | null>(null);
@@ -108,6 +110,19 @@ export default function DonatePage({
       setSuccess(true);
     }
   }, []); // mount-only: URL params don't change after initial render
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const bachsStatus = params.get("bachs");
+    if (bachsStatus !== "pending" && bachsStatus !== "cancelled") return;
+
+    setBachsNotice(bachsStatus);
+    params.delete("bachs");
+    params.delete("checkout_id");
+    const query = params.toString();
+    const cleanUrl = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+    window.history.replaceState({}, "", cleanUrl);
+  }, []);
 
   useEffect(() => {
     if (success) {
@@ -177,6 +192,7 @@ export default function DonatePage({
       return;
     }
     setPaymentError(null);
+    setBachsNotice(null);
 
     if (paymentMethod === "crypto") {
       setIsRedirecting(true);
@@ -204,6 +220,47 @@ export default function DonatePage({
       } catch (err) {
         setPaymentError(
           err instanceof Error ? err.message : "Could not initialise crypto payment."
+        );
+        setIsRedirecting(false);
+      }
+      return;
+    }
+
+    if (paymentMethod === "bachs") {
+      const attempt = {
+        amount: donationAmount,
+        tip: tipAmount,
+        fundraiserSlug,
+        donorName,
+        donorEmail,
+        message,
+        anonymous,
+        currency: "USD",
+      };
+      const fingerprint = JSON.stringify(attempt);
+      if (bachsAttemptRef.current?.fingerprint !== fingerprint) {
+        bachsAttemptRef.current = { fingerprint, id: generateUUID() };
+      }
+
+      setIsRedirecting(true);
+      try {
+        const res = await fetch("/api/donate/bachs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...attempt,
+            checkoutAttemptId: bachsAttemptRef.current.id,
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok || typeof data.checkoutUrl !== "string") {
+          throw new Error(data.error || "Could not start Bachs checkout.");
+        }
+        window.location.assign(data.checkoutUrl);
+      } catch (err) {
+        setPaymentError(
+          err instanceof Error ? err.message : "Could not initialise Bachs checkout."
         );
         setIsRedirecting(false);
       }
@@ -520,6 +577,7 @@ export default function DonatePage({
 
         <textarea
           placeholder="Leave a message (optional)"
+          maxLength={1000}
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           rows={2}
@@ -546,16 +604,36 @@ export default function DonatePage({
         </div>
       )}
 
+      {bachsNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900"
+        >
+          {bachsNotice === "pending"
+            ? "Bachs returned you to this page. We’re waiting for payment confirmation; the fundraiser will update after the payment is verified. Please avoid submitting another donation while it is pending."
+            : "Checkout was cancelled. No donation is recorded unless Bachs confirms the payment."}
+        </div>
+      )}
+
       {/* Payment method — vertical radio-row list, GoFundMe style, instead of a 2-up button grid */}
       {!clientSecret && (
-        <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
-          <h3 className="px-6 pt-6 pb-3 text-base font-black text-zinc-950">
+        <div
+          role="group"
+          aria-labelledby="donate-payment-method-heading"
+          className="overflow-hidden rounded-2xl border border-zinc-200 bg-white"
+        >
+          <h3
+            id="donate-payment-method-heading"
+            className="px-6 pt-6 pb-3 text-base font-black text-zinc-950"
+          >
             Payment method
           </h3>
 
           <button
             type="button"
             onClick={() => setPaymentMethod("card")}
+            aria-pressed={paymentMethod === "card"}
             className="flex w-full items-center gap-4 border-t border-zinc-100 px-6 py-4 text-left transition hover:bg-zinc-50"
           >
             <span
@@ -584,6 +662,7 @@ export default function DonatePage({
           <button
             type="button"
             onClick={() => setPaymentMethod("crypto")}
+            aria-pressed={paymentMethod === "crypto"}
             className="flex w-full items-center gap-4 border-t border-zinc-100 px-6 py-4 text-left transition hover:bg-zinc-50"
           >
             <span
@@ -608,6 +687,35 @@ export default function DonatePage({
               Crypto
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setPaymentMethod("bachs")}
+            aria-pressed={paymentMethod === "bachs"}
+            className="flex w-full items-center gap-4 border-t border-zinc-100 px-6 py-4 text-left transition hover:bg-zinc-50"
+          >
+            <span
+              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
+                paymentMethod === "bachs" ? "border-green-600" : "border-zinc-300"
+              }`}
+            >
+              {paymentMethod === "bachs" && (
+                <span className="h-2.5 w-2.5 rounded-full bg-green-600" />
+              )}
+            </span>
+            <CreditCard
+              className={`h-5 w-5 shrink-0 ${
+                paymentMethod === "bachs" ? "text-green-600" : "text-zinc-400"
+              }`}
+            />
+            <span
+              className={`text-sm ${
+                paymentMethod === "bachs" ? "font-bold text-zinc-900" : "text-zinc-600"
+              }`}
+            >
+              Bachs checkout
+            </span>
+          </button>
         </div>
       )}
 
@@ -625,12 +733,18 @@ export default function DonatePage({
                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
               </svg>
-              {isRedirecting ? "Redirecting to payment…" : "Setting up…"}
+              {isRedirecting
+                ? paymentMethod === "bachs"
+                  ? "Opening Bachs checkout…"
+                  : "Redirecting to payment…"
+                : "Setting up…"}
             </span>
           ) : (
             paymentMethod === "crypto"
               ? `Donate ${donationAmount >= 1 ? formatMoney(total) : "now"} with Crypto →`
-              : `Donate ${donationAmount >= 1 ? formatMoney(total) : "now"} →`
+              : paymentMethod === "bachs"
+                ? `Donate ${donationAmount >= 1 ? formatMoney(total) : "now"} with Bachs →`
+                : `Donate ${donationAmount >= 1 ? formatMoney(total) : "now"} →`
           )}
         </button>
       ) : (
@@ -661,7 +775,7 @@ export default function DonatePage({
         <a href="/privacy" className="underline hover:text-zinc-600">
           Privacy Policy
         </a>
-        . Payments are processed securely via Stripe or NOWPayments.
+        . Payments are processed securely via Stripe, Bachs, or NOWPayments.
       </p>
 
     </>
@@ -693,7 +807,7 @@ export default function DonatePage({
       right={rightColumn}
       legalText={
         <>
-          Donations processed securely via Stripe or NOWPayments.{" "}
+          Donations processed securely via Stripe, Bachs, or NOWPayments.{" "}
           <a href="/terms" className="underline hover:text-zinc-600">
             Terms
           </a>{" "}

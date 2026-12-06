@@ -754,3 +754,20 @@ Verification: changed-file ESLint clean; `tsc --noEmit` clean for changed files;
   - Copy outside videos into the `videos` storage bucket only when they are at most 5 MB. If an outside video is larger or copying fails, leave `video_url` empty and show the imported picture. Keep the CSP limited to configured media origins.
   - Migration 307 only expands the existing slot constraint from 1–10 to 1–30. Keep the table, RLS, grants, and access rules intact. Its rollback refuses if slots above 10 remain. Do not apply it from the agent.
 - **Consequences**: `/admin/homepage` exposes link, preview, Save, Refresh, and Clear for each slot. No business hero fields, sample-row deletion, database application, or drum geometry change is part of this implementation.
+
+## DEC-0073 — Bachs is a separate one-time fundraising donation provider
+
+- **Decision Date**: 2026-12-05
+- **Status**: Active
+- **Context**: Aldriva's fundraiser checkout already supports Stripe cards and NOWPayments crypto. Bachs provides an additional one-time payment checkout. The integration requires verified payment events, atomic provider attribution, and durable downstream recovery.
+- **Decision**:
+  - Bachs integration scope is one-time fundraising donations only. It does not share or alter ticket, store, rental, monthly donation, or other Stripe flows.
+  - A verified `collection.succeeded` event and a retrieved checkout with `status='completed'`, `payment_status='succeeded'`, and `recurring=null` are required. `session_mode` is a presentation mode and must be `CART` or `SELECTION` when present.
+  - Migration 309 stores the verified payment snapshot in a service-role-only job table. Its recording RPC inserts the checkout ID into `donations.payment_intent_id` with `payment_method='bachs'` and the beneficiary-ledger credit in one transaction.
+  - Preserve current fundraising total semantics: the recorded amount and raised total include the tip, matching Stripe donations.
+  - The durable job tracks raised-total recalculation, optional comment persistence, receipt, certificate, and organizer-notification stages. Notification rows use a stable dedupe key, and outbound Resend requests are persisted for safe retries.
+  - Fundraiser publication status is not rechecked after payment. A missing fundraiser leaves the verified payment queued for reconciliation.
+- **Consequences**:
+  - Bachs uses `/api/donate/bachs`, `/api/webhooks/bachs`, and `/api/cron/bachs-donations`; API keys and webhook secrets stay server-side.
+  - Apply migration 309 before deploying code that calls its RPCs or reads its table.
+  - Stripe and NOWPayments behavior must remain intact.

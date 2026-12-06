@@ -1,15 +1,13 @@
 import "server-only";
 import { jsPDF } from "jspdf";
 import { Resend } from "resend";
-import { createClient } from "@supabase/supabase-js";
+import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import fs from "fs";
 import path from "path";
 import { BRAND } from "@/config/branding";
+import type { BachsDonationEmailPayload } from "@/lib/bachs-donation";
 
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
+const supabaseAdmin = createSupabaseAdmin();
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -243,8 +241,30 @@ export async function generateCertificatePdf(
 
 // ── Full pipeline: fetch, generate, store, email ──────────────────────────────
 
-export async function processDonationCertificate(donationId: string) {
+export async function processDonationCertificate(
+  donationId: string,
+  options: {
+    throwOnError?: boolean;
+    idempotencyKey?: string;
+    emailPayload?: BachsDonationEmailPayload | null;
+    persistEmailPayload?: (payload: BachsDonationEmailPayload) => Promise<void>;
+  } = {}
+) {
   try {
+    if (options.emailPayload) {
+      if (!process.env.RESEND_API_KEY) {
+        throw new Error("Certificate email is not configured.");
+      }
+      const resend = new Resend(process.env.RESEND_API_KEY);
+      const { error: emailErr } = options.idempotencyKey
+        ? await resend.emails.send(options.emailPayload, {
+            idempotencyKey: options.idempotencyKey,
+          })
+        : await resend.emails.send(options.emailPayload);
+      if (emailErr) throw new Error("Certificate email failed.");
+      return;
+    }
+
     const { data: donation, error: donErr } = await supabaseAdmin
       .from("donations")
       .select("id, donor_name, donor_email, amount, currency, created_at, fundraiser_id")
@@ -253,6 +273,7 @@ export async function processDonationCertificate(donationId: string) {
 
     if (donErr || !donation) {
       console.error(`[processDonationCertificate] Donation ${donationId} not found:`, donErr?.message);
+      if (options.throwOnError) throw new Error("Donation for certificate was not found.");
       return;
     }
 
@@ -269,16 +290,20 @@ export async function processDonationCertificate(donationId: string) {
 
     if (fundErr || !fundraiser) {
       console.error(`[processDonationCertificate] Fundraiser ${donation.fundraiser_id} not found:`, fundErr?.message);
+      if (options.throwOnError) throw new Error("Fundraiser for certificate was not found.");
       return;
     }
 
     let organizerName = "Campaign Organizer";
     if (fundraiser.organizer_id) {
-      const { data: organizer } = await supabaseAdmin
+      const { data: organizer, error: organizerError } = await supabaseAdmin
         .from("organizers")
         .select("name")
         .eq("id", fundraiser.organizer_id)
         .single();
+      if (organizerError && options.throwOnError) {
+        throw new Error("Organizer details for certificate could not be loaded.");
+      }
       if (organizer?.name) organizerName = organizer.name;
     }
 
@@ -292,15 +317,19 @@ export async function processDonationCertificate(donationId: string) {
     );
 
     // Update certificate_path in donations table
-    await supabaseAdmin
+    const { error: pathError } = await supabaseAdmin
       .from("donations")
       .update({ certificate_path: `/api/certificates/${donationId}` })
       .eq("id", donationId);
 
+    if (pathError && options.throwOnError) {
+      throw new Error("Certificate path update failed.");
+    }
+
     if (process.env.RESEND_API_KEY) {
       const resend = new Resend(process.env.RESEND_API_KEY);
 
-      const { error: emailErr } = await resend.emails.send({
+      const email = {
         from: `${BRAND.name} <${BRAND.contactEmail}>`,
         to: donation.donor_email,
         subject: `Your Certificate of Appreciation — ${fundraiser.title} 🏅`,
@@ -327,16 +356,25 @@ export async function processDonationCertificate(donationId: string) {
             content: pdfBuffer.toString("base64"),
           },
         ],
-      });
+      };
+      if (options.persistEmailPayload) {
+        await options.persistEmailPayload(email);
+      }
+      const { error: emailErr } = options.idempotencyKey
+        ? await resend.emails.send(email, { idempotencyKey: options.idempotencyKey })
+        : await resend.emails.send(email);
 
       if (emailErr) {
         console.error(
           `[processDonationCertificate] Resend rejected email to ${donation.donor_email}:`,
           JSON.stringify(emailErr, null, 2)
         );
+        if (options.throwOnError) throw new Error("Certificate email failed.");
       } else {
         console.log(`[processDonationCertificate] Certificate email sent to ${donation.donor_email}`);
       }
+    } else if (options.throwOnError) {
+      throw new Error("Certificate email is not configured.");
     }
   } catch (err: unknown) {
     if (err instanceof Error) {
@@ -344,5 +382,6 @@ export async function processDonationCertificate(donationId: string) {
     } else {
       console.error("[processDonationCertificate] Unexpected error:", err);
     }
+    if (options.throwOnError) throw err;
   }
 }
