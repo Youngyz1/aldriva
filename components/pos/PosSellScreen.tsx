@@ -26,6 +26,7 @@ import { PosCatalogPanel } from "@/components/pos/PosCatalogPanel";
 import { PosCartPanel } from "@/components/pos/PosCartPanel";
 import { PosPaymentPanel } from "@/components/pos/PosPaymentPanel";
 import { PosSaleSuccess } from "@/components/pos/PosSaleSuccess";
+import { PosCustomItemForm } from "@/components/pos/PosCustomItemForm";
 
 type Props = {
   businessId: string;
@@ -34,6 +35,9 @@ type Props = {
   backHref: string;
   settings: SellSettings;
   initialCatalog: PosCatalog;
+  canDiscount: boolean;
+  canPriceOverride: boolean;
+  canCustom: boolean;
 };
 
 type ErrorState = {
@@ -61,7 +65,7 @@ function makeAttemptKey(): string | null {
   return null;
 }
 
-export function PosSellScreen({ businessId, registerId, shiftId, backHref, settings, initialCatalog }: Props) {
+export function PosSellScreen({ businessId, registerId, shiftId, backHref, settings, initialCatalog, canDiscount, canPriceOverride, canCustom }: Props) {
   const t = useTranslations("Pos");
 
   const [cart, dispatch] = useReducer(cartReducer, undefined, createEmptyCart);
@@ -87,8 +91,21 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
       purgeStaleCartRecords("aldriva:pos:cart:v1:", nowMs);
       const stored = loadCartRecord(storageKey, nowMs);
       if (stored) {
-        if (stored.cart.lines.length > 0) {
-          dispatch({ type: "REPLACE", cart: stored.cart });
+        const rawLines = stored.cart.lines;
+        let extraDropped = 0;
+        const sanitizedLines = rawLines.flatMap((line) => {
+          if (!canCustom && line.kind === "custom") {
+            extraDropped += 1;
+            return [];
+          }
+          const next = { ...line };
+          if (!canDiscount) delete next.discountText;
+          if (!canPriceOverride) delete next.priceText;
+          return [next];
+        });
+        const droppedTotal = stored.dropped + extraDropped;
+        if (sanitizedLines.length > 0) {
+          dispatch({ type: "REPLACE", cart: { lines: sanitizedLines } });
         }
         if (stored.payment) {
           setPaymentMethod(stored.payment.method);
@@ -99,11 +116,11 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
           setHasPendingAttempt(true);
         }
         const notes: string[] = [];
-        if (stored.cart.lines.length > 0 || stored.attempt) {
+        if (sanitizedLines.length > 0 || stored.attempt) {
           notes.push(t("cartRestored"));
         }
-        if (stored.dropped > 0) {
-          notes.push(t("cartRestoredDropped", { count: stored.dropped }));
+        if (droppedTotal > 0) {
+          notes.push(t("cartRestoredDropped", { count: droppedTotal }));
         }
         if (notes.length > 0) setRestoredNotice(notes.join(" "));
       }
@@ -177,7 +194,11 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
 
     try {
       const preview = previewCart(cart, settings);
-      const lines = buildSaleLinesFromCart(cart);
+      const lines = buildSaleLinesFromCart(cart, settings.currency);
+      if (lines.length !== cart.lines.length) {
+        setErrorState({ messageKey: "invalid_input", showUncertain: false, stockShort: [], showShiftLink: false });
+        return;
+      }
       const payment = buildPaymentInput(paymentMethod, tenderedText, settings.currency);
       const allowed = canSubmitPayment({
         previewOk: preview.ok,
@@ -325,6 +346,8 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
                   resetError();
                 }}
                 locked={cartLocked}
+                canDiscount={canDiscount}
+                canPriceOverride={canPriceOverride}
                 onClear={() => {
                   if (cartLocked) return;
                   dispatch({ type: "CLEAR" });
@@ -340,6 +363,23 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
                   resetError();
                 }}
               />
+
+              {canCustom && !cartLocked ? (
+                <PosCustomItemForm
+                  currency={settings.currency}
+                  disabled={cartLocked}
+                  onAdd={(name, priceMinor) => {
+                    if (cartLocked) return;
+                    const id = makeAttemptKey();
+                    if (!id) {
+                      setErrorState({ messageKey: "generic_error", showUncertain: false, stockShort: [], showShiftLink: false });
+                      return;
+                    }
+                    dispatch({ type: "ADD_CUSTOM", lineId: id, name, priceMinor });
+                    resetError();
+                  }}
+                />
+              ) : null}
 
               <PosPaymentPanel
                 cart={cart}

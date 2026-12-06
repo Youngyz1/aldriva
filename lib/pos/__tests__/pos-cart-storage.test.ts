@@ -194,3 +194,97 @@ test("parseCartRecord drops quantity longer than 20 characters", () => {
   assert.equal(parsed.cart.lines.length, 0);
   assert.equal(parsed.dropped, 1);
 });
+
+test("serialize/parse round trip preserves kind, discountText, priceText and custom line", () => {
+  const raw = serializeCartRecord({
+    savedAt: now,
+    cart: cart([
+      line({
+        lineId: "22222222-2222-4222-8222-222222222222",
+        itemId: "22222222-2222-4222-8222-222222222222",
+        kind: "custom",
+        name: "Delivery",
+        sku: null,
+        unit: null,
+        catalogPriceMinor: "500",
+        onHand: "0",
+        quantity: "1",
+        discountText: "1.00",
+        priceText: "6.00",
+      }),
+    ]),
+    payment: null,
+    attempt: null,
+  });
+  const parsed = parseCartRecord(raw, now + 1);
+  assert.ok(parsed);
+  assert.equal(parsed.dropped, 0);
+  assert.deepEqual(parsed.cart.lines[0], {
+    lineId: "22222222-2222-4222-8222-222222222222",
+    itemId: "22222222-2222-4222-8222-222222222222",
+    name: "Delivery",
+    sku: null,
+    unit: null,
+    catalogPriceMinor: "500",
+    onHand: "0",
+    quantity: "1",
+    kind: "custom",
+    discountText: "1.00",
+    priceText: "6.00",
+  });
+});
+
+test("parseCartRecord keeps old records without kind/discountText/priceText", () => {
+  const raw = JSON.stringify({
+    v: 1,
+    savedAt: now,
+    lines: [line()],
+    payment: null,
+    attempt: null,
+  });
+  const parsed = parseCartRecord(raw, now);
+  assert.ok(parsed);
+  assert.equal(parsed.dropped, 0);
+  assert.equal(parsed.cart.lines[0]?.kind, undefined);
+  assert.equal(parsed.cart.lines[0]?.discountText, undefined);
+  assert.equal(parsed.cart.lines[0]?.priceText, undefined);
+});
+
+test("parseCartRecord drops custom line when itemId != lineId or onHand != 0", () => {
+  const raw = JSON.stringify({
+    v: 1,
+    savedAt: now,
+    lines: [
+      line({
+        lineId: "22222222-2222-4222-8222-222222222222",
+        itemId: "33333333-3333-4333-8333-333333333333",
+        kind: "custom",
+        onHand: "0",
+      }),
+      line({
+        lineId: "44444444-4444-4444-8444-444444444444",
+        itemId: "44444444-4444-4444-8444-444444444444",
+        kind: "custom",
+        onHand: "1",
+      }),
+    ],
+    payment: null,
+    attempt: null,
+  });
+  const parsed = parseCartRecord(raw, now);
+  assert.ok(parsed);
+  assert.equal(parsed.cart.lines.length, 0);
+  assert.equal(parsed.dropped, 2);
+});
+
+test("serializeCartRecord caps discountText/priceText to 30 chars", () => {
+  const raw = serializeCartRecord({
+    savedAt: now,
+    cart: cart([line({ discountText: "12345678901234567890123456789012345", priceText: "abcdefghijklmnopqrstuvwxyz1234567890" })]),
+    payment: null,
+    attempt: null,
+  });
+  const parsed = JSON.parse(raw);
+  assert.equal(parsed.lines[0].discountText.length, 30);
+  assert.equal(parsed.lines[0].priceText.length, 30);
+});

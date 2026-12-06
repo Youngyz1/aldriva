@@ -2473,7 +2473,16 @@
     "saleReplayed": "Cette vente était déjà enregistrée. Rien n’a été facturé une seconde fois.",
     "saleAmountPaid": "Payé",
     "saleChangeDue": "Monnaie à rendre",
-    "saleNewSale": "Nouvelle vente"
+    "saleNewSale": "Nouvelle vente",
+    "adjDiscountLabel": "Remise",
+    "adjPriceLabel": "Prix",
+    "adjInvalid": "Saisissez un montant valide.",
+    "adjDiscountTooLarge": "La remise dépasse le total de la ligne.",
+    "customTitle": "Article personnalisé",
+    "customNameLabel": "Nom de l’article",
+    "customAdd": "Ajouter l’article personnalisé",
+    "customBadge": "Personnalisé",
+    "customNameInvalid": "Saisissez un nom (200 caractères maximum)."
   },
   "Workforce": {
     "wfTitle": "Effectifs",
