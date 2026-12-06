@@ -6,6 +6,7 @@ import { MarketingSection } from "@/components/footers";
 import PromoteHomepagePageForm from "@/components/public/PromoteHomepagePageForm";
 import { getCurrentUser } from "@/lib/auth";
 import type { UserHomepageHeroRequest } from "@/lib/homepage-hero-requests";
+import { getHomepageHeroRequestImageUrl } from "@/lib/homepage-hero-link-preview";
 import { getSiteUrl } from "@/lib/site-url";
 import { createSupabaseServer } from "@/lib/supabase-server";
 
@@ -109,11 +110,36 @@ export default async function AdvertisePage() {
       const supabase = await createSupabaseServer();
       const { data } = await (supabase as any)
         .from("homepage_hero_requests")
-        .select("id, link_url, status, slot, admin_note, created_at, decided_at")
+        .select("id, user_id, link_url, status, slot, admin_note, created_at, decided_at, request_title_en, request_title_fr, request_image_key")
         .eq("user_id", user.id)
         .order("created_at", { ascending: false })
         .limit(10);
-      requests = (data ?? []) as UserHomepageHeroRequest[];
+      requests = (data ?? []).map((row: {
+        id: string;
+        user_id: string;
+        link_url: string;
+        status: UserHomepageHeroRequest["status"];
+        slot: number | null;
+        admin_note: string | null;
+        created_at: string;
+        decided_at: string | null;
+        request_title_en: string | null;
+        request_title_fr: string | null;
+        request_image_key: string | null;
+      }) => ({
+        id: row.id,
+        link_url: row.link_url,
+        status: row.status,
+        slot: row.slot,
+        admin_note: row.admin_note,
+        created_at: row.created_at,
+        decided_at: row.decided_at,
+        request_title_en: row.request_title_en,
+        request_title_fr: row.request_title_fr,
+        request_image_url: typeof row.request_image_key === "string"
+          ? getHomepageHeroRequestImageUrl(row.request_image_key, user.id)
+          : null,
+      })) as UserHomepageHeroRequest[];
     } catch {
       requests = [];
     }

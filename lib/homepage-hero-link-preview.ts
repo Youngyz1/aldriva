@@ -13,6 +13,7 @@ import {
   type NormalizedHomepageHeroLink,
 } from "@/lib/homepage-hero-link-safety.mjs";
 import { validateHomepageHeroManualPayload } from "@/lib/homepage-hero-manual-rules.mjs";
+import { isHomepageHeroRequestImageKey } from "@/lib/homepage-hero-request-rules.mjs";
 import { canUseR2Uploads } from "@/lib/media/driver-policy";
 import { processPublicImage } from "@/lib/media/process-public-image";
 import {
@@ -85,6 +86,8 @@ type PersistedAsset = {
   url: string;
   cleanup: () => Promise<void>;
 };
+
+type StoredCmsAsset = PersistedAsset & { storageKey: string };
 
 function isDevelopmentConfiguredOrigin(link: NormalizedHomepageHeroLink) {
   return process.env.NODE_ENV === "development" && link.kind === "aldriva";
@@ -413,26 +416,41 @@ export async function previewHomepageHeroLink(input: string) {
   };
 }
 
-async function storeCmsImage(image: ProcessedHeroImage, userId: string, slot: number, manual = false): Promise<PersistedAsset> {
+async function storeCmsImage(
+  image: ProcessedHeroImage,
+  userId: string,
+  slot: number,
+  manual = false,
+  requestImage = false,
+  quotaBytes = image.body.byteLength,
+): Promise<StoredCmsAsset> {
   const admin = createSupabaseAdmin();
   const usesR2 = canUseR2Uploads({
     driver: process.env.IMAGE_STORAGE_DRIVER,
     nodeEnv: process.env.NODE_ENV,
     vercelEnv: process.env.VERCEL_ENV,
   });
+  if ((usesR2 || manual || requestImage) && !(await reservePublicMediaQuota(userId, quotaBytes))) {
+    throw new HomepageHeroLinkError("The public media upload limit has been reached.", 429);
+  }
   if (!usesR2) {
     const file = new File([new Uint8Array(image.body)], "homepage-hero.webp", { type: "image/webp" });
     const uploaded = await uploadPublicFile({
       supabase: admin,
       bucket: MEDIA_PURPOSE_POLICIES.cms.supabaseBucket,
       file,
-      folder: manual ? `homepage-hero/manual/${slot}` : "homepage-hero/" + slot,
+      folder: requestImage
+        ? `homepage-hero-requests/${userId}`
+        : manual
+          ? `homepage-hero/manual/${slot}`
+          : "homepage-hero/" + slot,
       kind: "image",
       maxBytes: MAX_PUBLIC_MEDIA_BYTES,
       allowedTypes: PUBLIC_MEDIA_TYPES,
     });
     return {
       url: uploaded.publicUrl,
+      storageKey: uploaded.path,
       cleanup: async () => {
         await admin.storage.from("cms-media").remove([uploaded.path]);
       },
@@ -441,11 +459,12 @@ async function storeCmsImage(image: ProcessedHeroImage, userId: string, slot: nu
 
   const bucket = process.env.R2_BUCKET;
   if (!bucket) throw new HomepageHeroLinkError("The configured media storage is unavailable.", 503);
-  if (!(await reservePublicMediaQuota(userId, image.body.byteLength))) {
-    throw new HomepageHeroLinkError("The public media upload limit has been reached.", 429);
-  }
   const baseKey = getFinalMediaKey(userId, "cms", null, null, randomUUID());
-  const key = manual ? baseKey.replace(/^(cms\/[^/]+)\//, "$1/manual/") : baseKey;
+  const key = requestImage
+    ? baseKey.replace(/^(cms\/[^/]+)\//, "$1/homepage-hero-requests/")
+    : manual
+      ? baseKey.replace(/^(cms\/[^/]+)\//, "$1/manual/")
+      : baseKey;
   await putObject(bucket, key, image.body, "image/webp", "public, max-age=31536000, immutable");
   const publicUrl = getPublicUrl(bucket, key);
   const mediaClient = admin as unknown as {
@@ -484,6 +503,7 @@ async function storeCmsImage(image: ProcessedHeroImage, userId: string, slot: nu
   }
   return {
     url: publicUrl,
+    storageKey: key,
     cleanup: async () => {
       await deleteObject(bucket, key);
       await mediaClient.from("media").delete().eq("id", data.id);
@@ -516,7 +536,7 @@ function r2CmsObjectKey(value: string) {
     const prefix = `${basePath}/cms/`;
     if (target.origin !== base.origin || !target.pathname.startsWith(prefix)) return null;
     const key = decodeURIComponent(target.pathname.slice(basePath.length + 1));
-    return /^cms\/[^/]+\/(?:manual\/)?[a-f0-9-]+\.webp$/i.test(key) ? key : null;
+    return /^cms\/[^/]+\/(?:manual\/|homepage-hero-requests\/)?[a-f0-9-]+\.webp$/i.test(key) ? key : null;
   } catch {
     return null;
   }
@@ -528,7 +548,8 @@ async function cleanupStoredHeroAsset(admin: ReturnType<typeof createSupabaseAdm
     await admin.storage.from("videos").remove([videoKey]);
     return;
   }
-  const cmsKey = publicStorageKey(value, "cms-media", "homepage-hero/");
+  const cmsKey = publicStorageKey(value, "cms-media", "homepage-hero/") ??
+    publicStorageKey(value, "cms-media", "homepage-hero-requests/");
   if (cmsKey) {
     await admin.storage.from("cms-media").remove([cmsKey]);
     return;
@@ -558,11 +579,115 @@ export async function cleanupHomepageHeroCardAssets(slot: number, urls: Array<st
     const referenced = new Set((data ?? []).flatMap((row) => [row.poster_url, row.video_url]).filter(Boolean));
     for (const value of new Set(urls.filter((url): url is string => Boolean(url)))) {
       if (referenced.has(value)) continue;
+      const r2Key = r2CmsObjectKey(value);
+      const requestKey = publicStorageKey(value, "cms-media", "homepage-hero-requests/") ??
+        (r2Key?.includes("/homepage-hero-requests/") ? r2Key : null);
+      if (requestKey) {
+        const { data: requestRefs, error: requestError } = await (admin as any)
+          .from("homepage_hero_requests")
+          .select("id")
+          .eq("request_image_key", requestKey)
+          .limit(1);
+        if (requestError || requestRefs?.length) continue;
+      }
       try { await cleanupStoredHeroAsset(admin, value); } catch { /* Cleanup must never fail a save or clear. */ }
     }
   } catch {
     // Cleanup is deliberately best-effort; slot saves and clears remain successful.
   }
+}
+
+export function getHomepageHeroRequestImageUrl(key: string, userId: string): string | null {
+  if (!isHomepageHeroRequestImageKey(key, userId)) return null;
+  const admin = createSupabaseAdmin();
+  if (key.startsWith("cms/")) {
+    const bucket = process.env.R2_BUCKET;
+    return bucket ? getPublicUrl(bucket, key) : null;
+  }
+  return admin.storage.from("cms-media").getPublicUrl(key).data.publicUrl;
+}
+
+export async function cleanupHomepageHeroRequestImage(key: string, userId: string) {
+  try {
+    const imageUrl = getHomepageHeroRequestImageUrl(key, userId);
+    if (!imageUrl) return;
+    const admin = createSupabaseAdmin();
+    const [{ data: cardRefs, error: cardError }, { data: requestRefs, error: requestError }] = await Promise.all([
+      admin.from("homepage_hero_cards").select("slot").eq("poster_url", imageUrl).limit(1),
+      (admin as any).from("homepage_hero_requests").select("id").eq("request_image_key", key).limit(1),
+    ]);
+    if (cardError || requestError || cardRefs?.length || requestRefs?.length) return;
+    await cleanupStoredHeroAsset(admin, imageUrl);
+  } catch {
+    // Best-effort cleanup must never block request decisions.
+  }
+}
+
+export async function saveHomepageHeroRequestImage(
+  bytes: Uint8Array,
+  userId: string,
+  expectedType: string,
+): Promise<{ imageKey: string; imageUrl: string }> {
+  if (!bytes.byteLength || bytes.byteLength > MAX_PUBLIC_MEDIA_BYTES ||
+      !(PUBLIC_MEDIA_TYPES as readonly string[]).includes(expectedType)) {
+    throw new HomepageHeroLinkError("Choose a JPEG, PNG, WebP or AVIF image no larger than 10 MB.", 400);
+  }
+  let image: ProcessedHeroImage;
+  try {
+    image = await processPublicImage(Buffer.from(bytes));
+  } catch {
+    throw new HomepageHeroLinkError("The uploaded picture is not a supported, valid image file.", 400);
+  }
+  if (!(PUBLIC_MEDIA_TYPES as readonly string[]).includes(image.inputType) || image.inputType !== expectedType) {
+    throw new HomepageHeroLinkError("The uploaded picture type does not match its file contents.", 400);
+  }
+  if (!image.body.byteLength || image.body.byteLength > MAX_PUBLIC_MEDIA_BYTES) {
+    throw new HomepageHeroLinkError("The processed picture exceeds the 10 MB limit.", 413);
+  }
+  const stored = await storeCmsImage(image, userId, 0, false, true, bytes.byteLength);
+  return { imageKey: stored.storageKey, imageUrl: stored.url };
+}
+
+export async function saveHomepageHeroRequestCard(
+  input: string,
+  slot: number,
+  requestUserId: string,
+  imageKey: string,
+  titleEnInput: string,
+  titleFrInput: string,
+) {
+  const link = normalizeHomepageHeroCardLink(input);
+  if (!Number.isInteger(slot) || slot < 1 || slot > 30 ||
+      !isHomepageHeroRequestImageKey(imageKey, requestUserId)) {
+    throw new HomepageHeroLinkError("This request picture is no longer available. The request remains pending.", 400);
+  }
+  const titleEn = titleEnInput.trim();
+  const titleFr = titleFrInput.trim() || titleEn;
+  if (!titleEn || titleEn.length > 180 || titleFr.length > 180) {
+    throw new HomepageHeroLinkError("The request needs a valid title before publishing.", 400);
+  }
+  const imageUrl = getHomepageHeroRequestImageUrl(imageKey, requestUserId);
+  if (!imageUrl) throw new HomepageHeroLinkError("The request picture is unavailable. The request remains pending.", 400);
+  const admin = createSupabaseAdmin();
+  const title = normalizePageTitle(titleEn, titleFromUrl(link.fetchUrl));
+  const frenchTitle = normalizePageTitle(titleFr, title);
+  const { data, error } = await admin.from("homepage_hero_cards").insert({
+    slot,
+    kind: "media",
+    record_id: null,
+    title_en: title,
+    title_fr: frenchTitle,
+    alt_text_en: title,
+    alt_text_fr: frenchTitle,
+    poster_url: imageUrl,
+    video_url: null,
+    link_url: link.storedLink,
+    is_active: true,
+    starts_at: null,
+    ends_at: null,
+  }).select("*").single();
+  if (error || !data) throw new HomepageHeroLinkError("Could not publish this request. The request remains pending.", 409);
+  return data;
 }
 
 export async function saveHomepageHeroLink(input: string, slot: number, userId: string) {

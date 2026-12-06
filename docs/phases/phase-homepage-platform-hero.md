@@ -1,5 +1,11 @@
 # Platform Homepage Hero
 
+## Requester media follow-up — 2026-12-06 (draft)
+
+- On `codex/hero-requester-media`, link checks use the current safe preview reader; signed-in requesters may provide an EN title, optional FR title, and processed JPEG/PNG/WebP/AVIF when reading fails. Request media is held on the request, shown to admins, published to an open slot on acceptance, and cleaned up best-effort after decline or deletion.
+- The former admin manual image flow remains available when ordinary link approval fails. Accept/decline notifies the requester through the existing in-app notification mechanism.
+- Migration 311 and rollback plus timestamped Supabase forward mirror are drafts only. No database apply, install, commit, or push. Focused rules tests and ESLint pass; TypeScript has only existing missing dependency/type declarations, and browser review is unavailable because localhost serves a different worktree.
+
 Date: 2026-12-04
 
 Status: Part A is implemented in the uncommitted `codex/homepage-hero` worktree. Part B is an audit and follow-up DDL draft only; it is not implemented. The owner reports migration 297 was applied manually to project `qyodwnefnploexgrbuhr`; this was not independently verified. No direct database tool or SQL command was used. The latest local screenshots loaded the normal homepage route and its card query; the configured backend target was not independently revalidated for that capture. Nothing was committed, pushed, or opened as a PR.

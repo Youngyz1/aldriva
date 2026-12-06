@@ -1,5 +1,10 @@
 # Aldriva - Current Implementation State & Living Status
 
+## 2026-12-06 — Requester media for homepage promotion (draft)
+
+- On isolated branch `codex/hero-requester-media`, `/advertise` checks links through the existing signed-in, rate-limited safe reader and offers a title/picture fallback only when a preview cannot be read. Request images are re-encoded through the current CMS driver, associated with the request, and published into an open slot when an admin accepts; declines/deletes trigger best-effort orphan cleanup and requester notifications.
+- Drafted migration 311 and rollback plus a byte-identical Supabase forward mirror. Nothing was applied. Focused request-rule tests pass and changed-file ESLint passes. `tsc` reports only the existing missing `@bachs/sdk` and `@/public/logo-horizontal.png` declarations; browser review was not run because localhost:3000 serves another worktree and was left running.
+
 ## 2026-12-05 — Fundraiser donation card (uncommitted)
 
 - Popup follow-up: controlled open/tab state now updates immediately and follows search params/popstate; its flex layout confines scrolling to the donor list. Raised modal z-index above the sticky header, applied viewport/safe-area bounds, and retained a 44px close target. Browser interaction review is unavailable in this chat.

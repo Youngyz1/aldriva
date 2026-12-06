@@ -172,6 +172,10 @@ Staging's `supabase_migrations.schema_migrations` labels version `20261108100000
 | 307 | Homepage hero workstream | **Reserved elsewhere; application status unverified.** Found in the 2026-12-05 read-only cross-ref/worktree migration scan. | other workstream |
 | 308 | Homepage hero workstream | **Reserved elsewhere; application status unverified.** Found in the 2026-12-05 read-only cross-ref/worktree migration scan. | other workstream |
 | 309 | Bachs fundraising donation recovery | **Owner reports manually applied and structurally verified in Supabase; not independently queried in this session.** Adds a service-role-only durable job table, atomic provider/ledger recording RPC, job claim RPC, and notification dedupe key. Includes fail-closed rollback and byte-identical forward Supabase mirror. Allocated after scanning every available ref/worktree through migration 308 for this owner-authorized Bachs fix. | `feat/bachs-payment-integration-v2` |
+| 310 | Restore profiles signup trigger | Authored in commit `5052a841` on staging; application status not independently verified. | `staging` |
+| 311 | Homepage hero requester-owned media | Forward + rollback drafted; mirror `20261206010000_migration_311_homepage_hero_requester_media.sql` is byte-identical. Adds request-owned processed picture/title, accepted/published lifecycle, and pending cap trigger. **Draft only; not applied.** All-ref/worktree scan found 310 as latest before assignment. | `codex/hero-requester-media` |
+
+**Latest scan addendum (2026-12-06):** the prior next-free-309 note above is superseded. The latest all-ref/worktree scan found migration 310 as the newest allocated number; 311 is assigned to this draft, so 312 is next pending another scan.
 
 Staging's `supabase_migrations.schema_migrations` labels version `20261108100000` as `migration_223_unified_template_page_only`; the repo file is `20261108100000_migration_234_unified_template_page_only.sql`. Same version, same content; only the name differs. Do not edit staging's history row.
 
