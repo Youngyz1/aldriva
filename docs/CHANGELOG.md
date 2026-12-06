@@ -1,3 +1,9 @@
+## 2026-12-06 — Business profile Stage 1
+
+- Added draft migration 312 with rollback and a byte-identical Supabase forward mirror. It adds business hero media, alternative text, and validated tags without changing the website builder, table grants, or RLS. SQL was not applied.
+- Added the owner/admin profile hero editor and shared EN/FR public business profile with data-driven contact actions, a safe mobile action bar, and hero-to-logo share-image fallback. Added focused rules tests.
+- Changed-file ESLint and 26 focused tests pass. Full tsc --noEmit reports only the existing missing @bachs/sdk and @/public/logo-horizontal.png declarations, with no changed-file errors. Browser review was not run because localhost:3000 serves another worktree; the running server was left alone. No server was stopped.
+
 # Aldriva - Platform Changelog & Evolution History
 
 ## [2026-12-06] - Manual homepage hero card fallback
