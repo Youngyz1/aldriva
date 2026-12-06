@@ -5,6 +5,7 @@ import { IconShare2 as Share2, IconCheck as Check, IconCopy as Copy, IconAlertCi
 import { FaFacebookF, FaWhatsapp, FaXTwitter, FaLinkedinIn } from "react-icons/fa6";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { safeImageSrc } from "@/lib/image-url";
@@ -63,6 +64,7 @@ export default function FundraiserMediaSlider({
   const [showShareMenu, setShowShareMenu] = useState(false);
   const [api, setApi] = useState<CarouselApi>();
   const [current, setCurrent] = useState(0);
+  const shareText = useTranslations("Fundraisers.sharing");
 
   const slides = useMemo(
     () =>
@@ -113,22 +115,19 @@ export default function FundraiserMediaSlider({
   }
 
   return (
-    <div className="relative overflow-hidden bg-zinc-100 sm:rounded-2xl">
+    <div className="relative isolate aspect-[4/5] w-full overflow-hidden bg-transparent sm:aspect-[16/9] sm:rounded-2xl">
       <Carousel
         setApi={setApi}
         opts={{ align: "start", loop: false, skipSnaps: false }}
-        className="w-full"
+        className="h-full w-full"
       >
-        <CarouselContent className="ml-0">
+        <CarouselContent className="ml-0 h-full" viewportClassName="h-full">
           {slides.map((slide, idx) => (
-            <CarouselItem key={slide.id} className="basis-full pl-0">
+            <CarouselItem key={slide.id} className="h-full basis-full pl-0">
               {/* Every slide fills the same fixed container — equal sizing */}
               {slide.type === "component" ? (
-                <div className="relative flex aspect-[4/5] sm:aspect-[16/9] w-full flex-col items-center justify-between gap-2 bg-[#04342C] px-3 py-4 text-center sm:py-5 sm:pb-9 pb-8">
-                  <h3 className="shrink-0 text-sm font-black tracking-tight text-white sm:text-base">
-                    Ready for you to share
-                  </h3>
-                  <div className="w-full max-w-[280px] shrink-0 text-left sm:max-w-[320px]">
+                <div className="relative flex h-full w-full flex-col items-center justify-center gap-3 bg-lime-100 px-3 pb-10 pt-3">
+                  <div className="w-full shrink-0">
                     {slide.component}
                   </div>
 
@@ -139,7 +138,7 @@ export default function FundraiserMediaSlider({
                       className="inline-flex items-center gap-1.5 rounded-full bg-brand-700 px-4 py-1.5 text-xs font-black text-white shadow-lg transition hover:bg-brand-800 active:scale-95 sm:px-6 sm:py-2 sm:text-sm"
                     >
                       <Share2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                      Share this campaign
+                      {shareText("shareCampaign")}
                     </button>
                     {showShareMenu && (
                       <div className="fixed bottom-24 left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center justify-center gap-2 rounded-2xl border border-zinc-200 bg-white p-2 shadow-2xl">
@@ -200,7 +199,7 @@ export default function FundraiserMediaSlider({
                   </div>
                 </div>
               ) : slide.type === "video" ? (
-                <div className="relative aspect-[4/5] sm:aspect-[16/9] w-full overflow-hidden bg-black">
+                <div className="relative h-full w-full overflow-hidden bg-black">
                   <video
                     src={slide.url || undefined}
                     controls
@@ -209,7 +208,7 @@ export default function FundraiserMediaSlider({
                 </div>
               ) : slide.story ? (
                 isGreen ? (
-                  <div className="relative flex aspect-[4/5] sm:aspect-[16/9] w-full items-center justify-center bg-lime-100 p-4 sm:p-6">
+                  <div className="relative flex h-full w-full items-center justify-center bg-lime-100 p-4 sm:p-6">
                     <div className="w-full max-w-md rounded-2xl bg-white p-4 shadow-lg sm:p-5">
                       <p className="line-clamp-2 text-sm leading-6 text-zinc-700 sm:text-base">
                         {slide.story.excerpt}
@@ -246,7 +245,7 @@ export default function FundraiserMediaSlider({
                     </div>
                   </div>
                 ) : (
-                  <div className="relative aspect-[4/5] sm:aspect-[16/9] w-full bg-brand-700">
+                  <div className="relative h-full w-full bg-brand-700">
                     <div className="absolute inset-x-3 bottom-3 rounded-2xl bg-white p-4 shadow-lg sm:inset-x-6 sm:bottom-6 sm:p-5">
                       <p className="line-clamp-2 text-sm leading-6 text-zinc-700 sm:text-base">
                         {slide.story.excerpt}
@@ -284,7 +283,7 @@ export default function FundraiserMediaSlider({
                   </div>
                 )
               ) : (
-                <div className="relative aspect-[4/5] sm:aspect-[16/9] w-full overflow-hidden bg-zinc-900">
+                <div className="relative h-full w-full overflow-hidden bg-zinc-900">
                   {slide.url ? (
                     <>
                       <Image
@@ -352,7 +351,9 @@ export default function FundraiserMediaSlider({
               type="button"
               onClick={() => api?.scrollTo(index)}
               className={`h-2 rounded-full transition-all cursor-pointer ${
-                index === current ? "w-6 bg-white" : "w-2 bg-white/60"
+                index === current
+                  ? `w-6 ${slides[current]?.type === "component" ? "bg-brand-700" : "bg-white"}`
+                  : `w-2 ${slides[current]?.type === "component" ? "bg-zinc-500" : "bg-white/60"}`
               }`}
               aria-label={`Show fundraiser media ${index + 1}`}
             />

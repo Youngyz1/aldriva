@@ -1,5 +1,13 @@
 # Aldriva - Platform Changelog & Evolution History
 
+## [2026-12-05] - Fundraiser donation card
+
+- Popup follow-up keeps dialog state reactive to URL/history, confines scrolling to the donor list, raises the overlay above the sticky header, and uses viewport-safe sizing with a 44px close control. ESLint, TypeScript, and focused tests pass; browser interaction review is unavailable.
+
+- Reworked public fundraiser pages to place a sticky donation card beside the story on desktop and before the story on phones. Added bilingual All/Top donor dialog, shared URL state, stable paged sorting, and modal focus/scroll handling through the existing dialog primitive.
+- The donors API omits profile data for anonymous gifts. Top sorts USD gifts only because a fundraiser's goal/display currency is USD while donation records can contain other currencies.
+- Fixed media carousel sizing to remove the grey strip. Focused tests pass (35/35), ESLint passes, and TypeScript passes when the normal Next image types are referenced. Browser review is unverified; no SQL, install, or commit.
+
 > **Status**: Verified Historical Record  
 > **Format**: Chronological reverse order (Newest first)
 
