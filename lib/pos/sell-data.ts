@@ -7,7 +7,7 @@ import type { PosCatalog } from "@/lib/pos/types";
 import { toSellSettings, type SellSettings } from "@/lib/pos/cart";
 
 export type PosSellData =
-  | { ok: true; settings: SellSettings; catalog: PosCatalog }
+  | { ok: true; settings: SellSettings; catalog: PosCatalog; allowUntrackedItems: boolean }
   | { ok: false; messageKey: string };
 
 export async function loadPosSellData(
@@ -34,6 +34,7 @@ export async function loadPosSellData(
       ok: true,
       settings: toSellSettings(settingsRes.data),
       catalog: catalogRes.data,
+      allowUntrackedItems: settingsRes.data.allow_untracked_items === true,
     };
   } catch {
     console.error("[loadPosSellData] unexpected failure");

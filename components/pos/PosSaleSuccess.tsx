@@ -34,6 +34,12 @@ export function PosSaleSuccess({ result, onNewSale }: Props) {
           <span className="text-zinc-600">{t("cartSubtotal")}</span>
           <span className="text-zinc-900">{money(result.subtotalMinor, result.currency)}</span>
         </div>
+        {result.discountMinor !== "0" ? (
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-zinc-600">{t("adjDiscountLabel")}</span>
+            <span className="text-zinc-900">{money(result.discountMinor, result.currency)}</span>
+          </div>
+        ) : null}
         <div className="flex items-center justify-between gap-3">
           <span className="text-zinc-600">{t("cartTaxPlain")}</span>
           <span className="text-zinc-900">{money(result.taxMinor, result.currency)}</span>

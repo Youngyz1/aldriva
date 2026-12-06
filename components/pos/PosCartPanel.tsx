@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { formatMinorForDisplay } from "@/lib/pos/open-shift-input";
 import { normalizeQuantityInput } from "@/lib/pos/cart-math";
 import { isDefaultTaxLabel } from "@/lib/pos/tax-label";
+import { exactTenderText } from "@/lib/pos/payment";
 import {
   MAX_CART_LINES,
   previewCart,
@@ -20,10 +21,12 @@ type Props = {
   settings: SellSettings;
   dispatch: (action: CartAction) => void;
   locked: boolean;
+  canDiscount: boolean;
+  canPriceOverride: boolean;
   onClear: () => void;
 };
 
-export function PosCartPanel({ cart, settings, dispatch, locked, onClear }: Props) {
+export function PosCartPanel({ cart, settings, dispatch, locked, canDiscount, canPriceOverride, onClear }: Props) {
   const t = useTranslations("Pos");
   const preview = previewCart(cart, settings);
   const trimmedTaxLabel = settings.taxLabel?.trim() ?? "";
@@ -59,13 +62,22 @@ export function PosCartPanel({ cart, settings, dispatch, locked, onClear }: Prop
             const lineTotalText = linePreview
               ? formatMinorForDisplay(linePreview.totalMinor, settings.currency)
               : null;
+            const pricePlaceholder = exactTenderText(line.catalogPriceMinor, settings.currency) ?? line.catalogPriceMinor;
+            const isCustom = line.kind === "custom";
             return (
               <li key={line.lineId} className="space-y-3 py-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-zinc-900">{line.name}</p>
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-medium text-zinc-900">{line.name}</p>
+                      {isCustom ? (
+                        <span className="inline-flex items-center rounded-full border border-zinc-200 px-2 py-0.5 text-xs text-zinc-600">
+                          {t("customBadge")}
+                        </span>
+                      ) : null}
+                    </div>
                     <p className="text-xs text-zinc-500">
-                      {[line.sku, line.unit].filter(Boolean).join(" · ") || "—"}
+                      {[line.sku, line.unit].filter(Boolean).join(" · ") || "-"}
                     </p>
                   </div>
                   <Button
@@ -120,7 +132,44 @@ export function PosCartPanel({ cart, settings, dispatch, locked, onClear }: Prop
                   </div>
                 </div>
 
+                {canDiscount && !isCustom ? (
+                  <div className="space-y-2">
+                    <Label htmlFor={`discount-${line.lineId}`}>{t("adjDiscountLabel")}</Label>
+                    <Input
+                      id={`discount-${line.lineId}`}
+                      value={line.discountText ?? ""}
+                      onChange={(e) => dispatch({ type: "SET_DISCOUNT", lineId: line.lineId, text: e.target.value })}
+                      inputMode="decimal"
+                      autoComplete="off"
+                      className="h-12"
+                      disabled={locked}
+                    />
+                  </div>
+                ) : null}
+
+                {canPriceOverride ? (
+                  <div className="space-y-2">
+                    <Label htmlFor={`price-${line.lineId}`}>{t("adjPriceLabel")}</Label>
+                    <Input
+                      id={`price-${line.lineId}`}
+                      value={line.priceText ?? ""}
+                      onChange={(e) => dispatch({ type: "SET_PRICE", lineId: line.lineId, text: e.target.value })}
+                      inputMode="decimal"
+                      autoComplete="off"
+                      className="h-12"
+                      placeholder={pricePlaceholder}
+                      disabled={locked}
+                    />
+                  </div>
+                ) : null}
+
                 {!qtyOk ? <p className="text-sm text-red-600" role="alert">{t("cartQtyInvalid")}</p> : null}
+                {linePreview?.adjustmentIssue === "invalid_adjustment" ? (
+                  <p className="text-sm text-red-600" role="alert">{t("adjInvalid")}</p>
+                ) : null}
+                {linePreview?.adjustmentIssue === "discount_too_large" ? (
+                  <p className="text-sm text-red-600" role="alert">{t("adjDiscountTooLarge")}</p>
+                ) : null}
                 {linePreview?.stockWarning ? (
                   <p className="text-sm text-amber-700" role="status">
                     {t("cartStockWarning", {
@@ -140,6 +189,12 @@ export function PosCartPanel({ cart, settings, dispatch, locked, onClear }: Prop
           <span className="text-zinc-600">{t("cartSubtotal")}</span>
           <span className="text-zinc-900">{formatMinorForDisplay(preview.subtotalMinor, settings.currency) ?? "—"}</span>
         </div>
+        {preview.discountTotalMinor !== "0" ? (
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-zinc-600">{t("adjDiscountLabel")}</span>
+            <span className="text-zinc-900">{formatMinorForDisplay(preview.discountTotalMinor, settings.currency) ?? "—"}</span>
+          </div>
+        ) : null}
         <div className="flex items-center justify-between gap-3">
           <span className="text-zinc-600">{taxRowLabel}</span>
           <span className="text-zinc-900">{formatMinorForDisplay(preview.taxTotalMinor, settings.currency) ?? "—"}</span>

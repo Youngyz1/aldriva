@@ -5,6 +5,7 @@ import { listPosRegisters } from "@/lib/actions/pos-registers";
 import { listMyOpenPosShifts } from "@/lib/actions/pos-shifts";
 import { formatMinorForDisplay } from "@/lib/pos/open-shift-input";
 import { loadPosSellData } from "@/lib/pos/sell-data";
+import { getPosPermissions } from "@/lib/staff/pos-access-server";
 import { ShiftOpenSince } from "@/components/pos/ShiftOpenSince";
 import { PosSellScreen } from "@/components/pos/PosSellScreen";
 
@@ -50,7 +51,10 @@ export async function PosRegisterHome({ businessId, registerId, backHref }: Prop
         await (async () => {
           const openingCash = formatMinorForDisplay(openShift.openingFloatMinor, openShift.currency)
             ?? `${openShift.openingFloatMinor} ${openShift.currency}`;
-          const sellData = await loadPosSellData(businessId, registerId);
+          const [sellData, permissions] = await Promise.all([
+            loadPosSellData(businessId, registerId),
+            getPosPermissions(businessId, openShift.branchId),
+          ]);
 
           if (!sellData.ok) {
             return (
@@ -89,6 +93,9 @@ export async function PosRegisterHome({ businessId, registerId, backHref }: Prop
                 backHref={backHref}
                 settings={sellData.settings}
                 initialCatalog={sellData.catalog}
+                canDiscount={permissions.canDiscountOverride}
+                canPriceOverride={permissions.canPriceOverride}
+                canCustom={permissions.canCustomItem && sellData.allowUntrackedItems}
               />
             </div>
           );

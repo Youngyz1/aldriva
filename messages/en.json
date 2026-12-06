@@ -2473,7 +2473,16 @@
     "saleReplayed": "This sale was already recorded. Nothing was charged again.",
     "saleAmountPaid": "Paid",
     "saleChangeDue": "Change due",
-    "saleNewSale": "New sale"
+    "saleNewSale": "New sale",
+    "adjDiscountLabel": "Discount",
+    "adjPriceLabel": "Price",
+    "adjInvalid": "Enter a valid amount.",
+    "adjDiscountTooLarge": "The discount is larger than the line total.",
+    "customTitle": "Custom item",
+    "customNameLabel": "Item name",
+    "customAdd": "Add custom item",
+    "customBadge": "Custom",
+    "customNameInvalid": "Enter a name (up to 200 characters)."
   },
   "Workforce": {
     "wfTitle": "Workforce",
