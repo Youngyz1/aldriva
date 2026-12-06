@@ -5,11 +5,17 @@ import { BRAND } from "@/config/branding";
 import { getHomepageHeroSettings, HOMEPAGE_HERO_SETTING_KEYS } from "@/lib/homepage-hero";
 import {
   extractPageMetadata,
+  fetchCanonicalVideoPreview,
   fetchSafeResource,
+  getCanonicalVideoEmbed,
+  HERO_LINK_BLOCKED_MESSAGE,
+  homepageHeroCrawlerHeaders,
   isAldrivaLoginPath,
+  isLoginOrBotChallengePage,
   isOriginInAllowlist,
   normalizeHomepageHeroLink,
   stripAldrivaTitleSuffix,
+  type CanonicalVideoPreview,
   type NormalizedHomepageHeroLink,
 } from "@/lib/homepage-hero-link-safety.mjs";
 import { validateHomepageHeroManualPayload } from "@/lib/homepage-hero-manual-rules.mjs";
@@ -101,7 +107,7 @@ function fetchOptions(
   return {
     maxBytes,
     timeoutMs: FETCH_TIMEOUT_MS,
-    headers,
+    headers: { ...homepageHeroCrawlerHeaders(SITE_URL), ...headers },
     siteOrigin: link.siteOrigin,
     allowConfiguredHttp: isDevelopmentConfiguredOrigin(link),
     allowConfiguredOrigin: internalOrigin,
@@ -153,6 +159,9 @@ function isNoIndex(headers: Record<string, string>, metaNoIndex: boolean) {
 
 function requireSuccessfulPage(status: number) {
   if (status < 200 || status >= 300) {
+    if ([401, 403, 429].includes(status)) {
+      throw new HomepageHeroLinkError(HERO_LINK_BLOCKED_MESSAGE, 400);
+    }
     throw new HomepageHeroLinkError("The page could not be read publicly (HTTP " + status + ").", 400);
   }
 }
@@ -199,8 +208,9 @@ async function fetchPage(
   ));
   requireSuccessfulPage(response.status);
   const contentType = (response.headers["content-type"] ?? "").toLowerCase();
+  const html = isHtml(contentType) ? new TextDecoder().decode(response.body) : "";
   const metadata = isHtml(contentType)
-    ? extractPageMetadata(new TextDecoder().decode(response.body))
+    ? extractPageMetadata(html)
     : {
       title: "",
       titleFr: "",
@@ -211,6 +221,9 @@ async function fetchPage(
       locale: "",
       noIndex: false,
     };
+  if (isHtml(contentType) && isLoginOrBotChallengePage(html, metadata.title)) {
+    throw new HomepageHeroLinkError(HERO_LINK_BLOCKED_MESSAGE, 400);
+  }
   return {
     url: response.finalUrl,
     contentType,
@@ -269,6 +282,38 @@ async function loadSnapshot(input: string): Promise<PageSnapshot> {
     link = normalizeHomepageHeroLink(input, SITE_URL, ALDRIVA_URL_ALIASES);
   } catch (error) {
     throw new HomepageHeroLinkError(error instanceof Error ? error.message : "Enter a valid HTTPS link.", 400);
+  }
+
+  if (link.kind === "external" && getCanonicalVideoEmbed(link.fetchUrl)) {
+    let videoPreview: CanonicalVideoPreview | null;
+    try {
+      videoPreview = await fetchCanonicalVideoPreview(link.fetchUrl, {
+        siteAddress: SITE_URL,
+        maxBytes: PAGE_MAX_BYTES,
+        thumbnailMaxBytes: MAX_PUBLIC_MEDIA_BYTES,
+        timeoutMs: FETCH_TIMEOUT_MS,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (message === HERO_LINK_BLOCKED_MESSAGE) throw new HomepageHeroLinkError(message, 400);
+      if (/size limit/i.test(message)) {
+        throw new HomepageHeroLinkError("The share image is empty or exceeds the 10 MB limit.");
+      }
+      throw new HomepageHeroLinkError("This video preview could not be read safely. Check that it is public and try again.");
+    }
+    if (!videoPreview) {
+      throw new HomepageHeroLinkError("This video preview could not be read safely. Check that it is public and try again.");
+    }
+    const image = await processHeroImage(videoPreview.thumbnailBytes);
+    const title = normalizePageTitle(videoPreview.title, titleFromUrl(new URL(videoPreview.canonicalUrl)));
+    return {
+      link,
+      pageUrl: new URL(videoPreview.canonicalUrl),
+      titleEn: title,
+      titleFr: title,
+      image,
+      videoSource: "",
+    };
   }
 
   const page = await fetchPage(link, link.fetchUrl);

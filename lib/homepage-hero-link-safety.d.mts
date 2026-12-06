@@ -10,6 +10,33 @@ export type SafeResourceResponse = {
   headers: Record<string, string>;
   body: Uint8Array;
   finalUrl: URL;
+  truncated?: boolean;
+};
+
+export type CanonicalVideoEmbed = {
+  platform: "youtube" | "vimeo";
+  videoId: string;
+  canonicalUrl: string;
+  oembedUrl: URL;
+  thumbnailHost: "i.ytimg.com" | "i.vimeocdn.com";
+};
+
+export type CanonicalVideoPreview = {
+  platform: "youtube" | "vimeo";
+  videoId: string;
+  canonicalUrl: string;
+  title: string;
+  thumbnailUrl: string;
+  thumbnailBytes: Uint8Array;
+};
+
+export type CanonicalVideoPreviewOptions = {
+  siteAddress?: string;
+  timeoutMs?: number;
+  maxBytes?: number;
+  thumbnailMaxBytes?: number;
+  lookupHost?: SafeResourceOptions["lookupHost"];
+  requestImpl?: SafeResourceOptions["requestImpl"];
 };
 
 export type SafeResourceOptions = {
@@ -33,6 +60,15 @@ export function isPublicAddress(address: string): boolean;
 export function isPublicHomepageHeroHostname(hostname: string): boolean;
 export function isAldrivaLoginPath(pathname: string): boolean;
 export function stripAldrivaTitleSuffix(title: string): string;
+export const HERO_LINK_BLOCKED_MESSAGE: string;
+export function homepageHeroCrawlerHeaders(siteAddress: string, accept?: string): Record<string, string>;
+export function isLoginOrBotChallengePage(html: string, title?: string): boolean;
+export function getCanonicalVideoEmbed(input: string | URL): CanonicalVideoEmbed | null;
+export function isAllowedVideoThumbnailUrl(input: string | URL, platform: string): boolean;
+export function fetchCanonicalVideoPreview(
+  input: string | URL,
+  options?: CanonicalVideoPreviewOptions,
+): Promise<CanonicalVideoPreview | null>;
 export function normalizeHomepageHeroLink(
   input: unknown,
   siteAddress: string,
