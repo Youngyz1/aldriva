@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
 import type { HomepageHeroRequest } from "@/lib/homepage-hero-requests";
+import HomepageHeroManualForm from "@/components/admin/homepage/HomepageHeroManualForm";
 
 type RequestsResponse = {
   requests: HomepageHeroRequest[];
@@ -23,6 +25,7 @@ export default function HomepageHeroRequestsPanel({
   initialSlotsUnavailable: boolean;
   onPendingCountChange: (count: number) => void;
 }) {
+  const t = useTranslations("HomepageHeroManual");
   const [requests, setRequests] = useState(initialRequests);
   const [openSlots, setOpenSlots] = useState(initialOpenSlots);
   const [pendingCount, setPendingCount] = useState(initialPendingCount);
@@ -32,6 +35,7 @@ export default function HomepageHeroRequestsPanel({
   const [workingId, setWorkingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [manualFallbacks, setManualFallbacks] = useState<Record<string, { open: boolean; message: string }>>({});
 
   const applyResponse = useCallback((data: RequestsResponse) => {
     setRequests(data.requests ?? []);
@@ -77,11 +81,22 @@ export default function HomepageHeroRequestsPanel({
           ...(action === "decline" ? { admin_note: declineReasons[requestId] ?? "" } : {}),
         }),
       });
-      const data = await response.json();
+      const data = await response.json() as { error?: string; manualFallbackAvailable?: boolean };
       if (!response.ok) {
-        setError(typeof data.error === "string" ? data.error : "Could not update this request.");
+        const message = typeof data.error === "string" ? data.error : "Could not update this request.";
+        if (action === "approve" && data.manualFallbackAvailable) {
+          setManualFallbacks((current) => ({ ...current, [requestId]: { open: true, message } }));
+          setError("");
+        } else {
+          setError(message);
+        }
         return;
       }
+      setManualFallbacks((current) => {
+        const next = { ...current };
+        delete next[requestId];
+        return next;
+      });
       await refresh();
     } catch {
       setError("Could not update this request. Try again.");
@@ -167,6 +182,34 @@ export default function HomepageHeroRequestsPanel({
                     ) : openSlots.length === 0 ? (
                       <p className="text-sm text-amber-800">No open slots are available. This request stays pending.</p>
                     ) : null}
+                  </div>
+                )}
+                {pending && manualFallbacks[item.id] && (
+                  <div className="mt-4 space-y-3 border-l-2 border-orange-600 pl-3">
+                    <p className="text-sm text-zinc-700">{manualFallbacks[item.id].message}</p>
+                    {!manualFallbacks[item.id].open ? (
+                      <button type="button" onClick={() => setManualFallbacks((current) => ({ ...current, [item.id]: { ...current[item.id], open: true } }))} className="min-h-11 rounded-md border border-zinc-300 bg-white px-3 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]">
+                        {t("addPictureManually")}
+                      </button>
+                    ) : (
+                      <>
+                        <p className="text-sm text-zinc-600">{t("fallbackPrompt")}</p>
+                        <HomepageHeroManualForm
+                          link={item.link_url}
+                          slot={slot}
+                          requestId={item.id}
+                          onCancel={() => setManualFallbacks((current) => ({ ...current, [item.id]: { ...current[item.id], open: false } }))}
+                          onSaved={() => {
+                            setManualFallbacks((current) => {
+                              const next = { ...current };
+                              delete next[item.id];
+                              return next;
+                            });
+                            void refresh();
+                          }}
+                        />
+                      </>
+                    )}
                   </div>
                 )}
               </li>

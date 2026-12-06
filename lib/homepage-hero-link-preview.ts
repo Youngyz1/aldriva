@@ -12,6 +12,7 @@ import {
   stripAldrivaTitleSuffix,
   type NormalizedHomepageHeroLink,
 } from "@/lib/homepage-hero-link-safety.mjs";
+import { validateHomepageHeroManualPayload } from "@/lib/homepage-hero-manual-rules.mjs";
 import { canUseR2Uploads } from "@/lib/media/driver-policy";
 import { processPublicImage } from "@/lib/media/process-public-image";
 import {
@@ -412,7 +413,7 @@ export async function previewHomepageHeroLink(input: string) {
   };
 }
 
-async function storeCmsImage(image: ProcessedHeroImage, userId: string, slot: number): Promise<PersistedAsset> {
+async function storeCmsImage(image: ProcessedHeroImage, userId: string, slot: number, manual = false): Promise<PersistedAsset> {
   const admin = createSupabaseAdmin();
   const usesR2 = canUseR2Uploads({
     driver: process.env.IMAGE_STORAGE_DRIVER,
@@ -425,7 +426,7 @@ async function storeCmsImage(image: ProcessedHeroImage, userId: string, slot: nu
       supabase: admin,
       bucket: MEDIA_PURPOSE_POLICIES.cms.supabaseBucket,
       file,
-      folder: "homepage-hero/" + slot,
+      folder: manual ? `homepage-hero/manual/${slot}` : "homepage-hero/" + slot,
       kind: "image",
       maxBytes: MAX_PUBLIC_MEDIA_BYTES,
       allowedTypes: PUBLIC_MEDIA_TYPES,
@@ -443,7 +444,8 @@ async function storeCmsImage(image: ProcessedHeroImage, userId: string, slot: nu
   if (!(await reservePublicMediaQuota(userId, image.body.byteLength))) {
     throw new HomepageHeroLinkError("The public media upload limit has been reached.", 429);
   }
-  const key = getFinalMediaKey(userId, "cms", null, null, randomUUID());
+  const baseKey = getFinalMediaKey(userId, "cms", null, null, randomUUID());
+  const key = manual ? baseKey.replace(/^(cms\/[^/]+)\//, "$1/manual/") : baseKey;
   await putObject(bucket, key, image.body, "image/webp", "public, max-age=31536000, immutable");
   const publicUrl = getPublicUrl(bucket, key);
   const mediaClient = admin as unknown as {
@@ -514,7 +516,7 @@ function r2CmsObjectKey(value: string) {
     const prefix = `${basePath}/cms/`;
     if (target.origin !== base.origin || !target.pathname.startsWith(prefix)) return null;
     const key = decodeURIComponent(target.pathname.slice(basePath.length + 1));
-    return /^cms\/[^/]+\/[a-f0-9-]+\.webp$/i.test(key) ? key : null;
+    return /^cms\/[^/]+\/(?:manual\/)?[a-f0-9-]+\.webp$/i.test(key) ? key : null;
   } catch {
     return null;
   }
@@ -628,6 +630,99 @@ export async function saveHomepageHeroLink(input: string, slot: number, userId: 
       previous.video_url !== videoUrl ? previous.video_url : null,
     ];
     await cleanupHomepageHeroCardAssets(slot, oldUrls);
+  }
+  return savedData;
+}
+
+export async function saveManualHomepageHeroCard(
+  input: string,
+  slot: number,
+  userId: string,
+  titleEn: string,
+  titleFr: string,
+  upload: Pick<File, "size" | "type" | "arrayBuffer">,
+) {
+  const validation = validateHomepageHeroManualPayload({
+    link: input,
+    titleEn,
+    titleFr,
+    imageSize: upload.size,
+    imageType: upload.type,
+  }, normalizeHomepageHeroCardLink, {
+    maxBytes: MAX_PUBLIC_MEDIA_BYTES,
+    allowedTypes: PUBLIC_MEDIA_TYPES,
+  });
+  if (!validation.ok) {
+    const messages = {
+      invalid_link: "Enter an Aldriva path or a public HTTPS link without credentials or private hosts.",
+      invalid_title: "Enter an English title of 180 characters or fewer.",
+      invalid_image: "Choose a supported image no larger than 10 MB.",
+      invalid_request: "Complete the manual card fields and try again.",
+    } as const;
+    throw new HomepageHeroLinkError(messages[validation.reason], 400);
+  }
+
+  let image: ProcessedHeroImage;
+  try {
+    image = await processPublicImage(Buffer.from(await upload.arrayBuffer()));
+  } catch {
+    throw new HomepageHeroLinkError("The uploaded picture is not a supported image.", 400);
+  }
+  if (!(PUBLIC_MEDIA_TYPES as readonly string[]).includes(image.inputType)) {
+    throw new HomepageHeroLinkError("The uploaded picture is not a supported image.", 400);
+  }
+  if (image.body.byteLength > MAX_PUBLIC_MEDIA_BYTES) {
+    throw new HomepageHeroLinkError("The processed picture exceeds the 10 MB limit.", 413);
+  }
+
+  const link = normalizeHomepageHeroCardLink(input);
+  const poster = await storeCmsImage(image, userId, slot, true);
+  const admin = createSupabaseAdmin();
+  let previous: { poster_url: string | null; video_url: string | null } | null = null;
+  try {
+    const { data } = await admin
+      .from("homepage_hero_cards")
+      .select("poster_url, video_url")
+      .eq("slot", slot)
+      .maybeSingle();
+    previous = data;
+  } catch {
+    previous = null;
+  }
+
+  let savedData: Record<string, unknown> | null = null;
+  try {
+    const result = await admin
+      .from("homepage_hero_cards")
+      .upsert({
+        slot,
+        kind: "media",
+        record_id: null,
+        title_en: validation.value.title_en,
+        title_fr: validation.value.title_fr,
+        alt_text_en: validation.value.title_en,
+        alt_text_fr: validation.value.title_fr,
+        poster_url: poster.url,
+        video_url: null,
+        link_url: link.storedLink,
+        is_active: true,
+        starts_at: null,
+        ends_at: null,
+      }, { onConflict: "slot" })
+      .select("*")
+      .single();
+    savedData = result.data;
+    if (result.error || !savedData) throw new Error("save_failed");
+  } catch {
+    try { await poster.cleanup(); } catch { /* Best-effort cleanup after a failed card save. */ }
+    throw new HomepageHeroLinkError("Could not save this manual homepage card. Try again.", 500);
+  }
+
+  if (previous) {
+    await cleanupHomepageHeroCardAssets(slot, [
+      previous.poster_url !== poster.url ? previous.poster_url : null,
+      previous.video_url,
+    ]);
   }
   return savedData;
 }

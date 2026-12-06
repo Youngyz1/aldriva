@@ -4,10 +4,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
 import { getCurrentUser, isAdmin } from "@/lib/auth";
 import { invalidateHomepageHeroPublicStatusCache } from "@/lib/homepage-hero-cards";
-import { cleanupHomepageHeroCardAssets, HomepageHeroLinkError, saveHomepageHeroLink } from "@/lib/homepage-hero-link-preview";
+import { cleanupHomepageHeroCardAssets, HomepageHeroLinkError, saveHomepageHeroLink, saveManualHomepageHeroCard } from "@/lib/homepage-hero-link-preview";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { enforcePublicMediaRateLimits } from "@/lib/media/upload-limits";
 import { HeroLinkRequestTooLargeError, readBoundedHeroLinkJson } from "@/lib/homepage-hero-link-request";
+import { readBoundedHomepageHeroManualForm, HomepageHeroManualUploadTooLargeError } from "@/lib/homepage-hero-manual-upload";
+import { homepageHeroManualErrorKey, shouldOfferHomepageHeroManualFallback } from "@/lib/homepage-hero-manual-rules.mjs";
 
 export const maxDuration = 60;
 
@@ -90,7 +92,48 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ card }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const result = safeLinkError(error);
-    return NextResponse.json({ error: result.error }, { status: result.status });
+    return NextResponse.json({ error: result.error, manualFallbackAvailable: shouldOfferHomepageHeroManualFallback(error) }, { status: result.status });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  if (!(await isAdmin())) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+  if (!sameOrigin(request)) return NextResponse.json({ error: "Invalid origin." }, { status: 403 });
+  const user = await getCurrentUser().catch(() => null);
+  if (!user) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+
+  let form: FormData;
+  try {
+    form = await readBoundedHomepageHeroManualForm(request);
+  } catch (error) {
+    const tooLarge = error instanceof HomepageHeroManualUploadTooLargeError;
+    return NextResponse.json({ error: tooLarge ? "Choose an image no larger than 10 MB." : "Enter a valid upload form.", errorKey: tooLarge ? "invalidImage" : "publishFailed" }, { status: tooLarge ? 413 : 400 });
+  }
+
+  const slot = Number(form.get("slot"));
+  const link = typeof form.get("link") === "string" ? String(form.get("link")) : "";
+  const titleEn = typeof form.get("titleEn") === "string" ? String(form.get("titleEn")) : "";
+  const titleFr = typeof form.get("titleFr") === "string" ? String(form.get("titleFr")) : "";
+  const image = form.get("image");
+  if (!Number.isInteger(slot) || slot < 1 || slot > 30) {
+    return NextResponse.json({ error: "Choose a slot from 1 to 30." }, { status: 400 });
+  }
+  if (!image || typeof image === "string") {
+    return NextResponse.json({ error: "Choose a picture to upload.", errorKey: "invalidImage" }, { status: 400 });
+  }
+
+  const limited = await enforcePublicMediaRateLimits(request, user.id);
+  if (limited) return limited;
+  try {
+    const card = await saveManualHomepageHeroCard(link, slot, user.id, titleEn, titleFr, image);
+    invalidateHomepageHeroPublicStatusCache();
+    revalidateTag("homepage-hero-cards", { expire: 0 });
+    return NextResponse.json({ card }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    return NextResponse.json({
+      error: error instanceof HomepageHeroLinkError ? error.message : "Could not publish this manual card. Try again.",
+      errorKey: homepageHeroManualErrorKey(error),
+    }, { status: error instanceof HomepageHeroLinkError ? error.status : 500 });
   }
 }
 

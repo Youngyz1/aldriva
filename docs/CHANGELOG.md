@@ -1,5 +1,10 @@
 # Aldriva - Platform Changelog & Evolution History
 
+## [2026-12-06] - Manual homepage hero card fallback
+
+- Added admin-only manual image/title publishing for unreadable, timed-out, or picture-less link previews, including pending request approvals. Manual submission checks link shape without fetching; uploaded images use the current CMS processing and storage driver.
+- Reused `kind: media` and a dedicated CMS path for the admin `Manual` marker; no migration or SQL application. Focused rules tests pass (15/15), changed-file ESLint passes, and TypeScript is blocked by the staging baseline's missing `public/logo-horizontal.png` import in `components/BrandMark.tsx`. Browser review was unavailable for this worktree.
+
 ## [2026-12-05] - Fundraiser donation card
 
 - Popup follow-up keeps dialog state reactive to URL/history, confines scrolling to the donor list, raises the overlay above the sticky header, and uses viewport-safe sizing with a 44px close control. ESLint, TypeScript, and focused tests pass; browser interaction review is unavailable.

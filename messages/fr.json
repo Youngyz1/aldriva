@@ -2895,5 +2895,22 @@
     "missing_storage": "Le fichier d'importation est manquant dans le stockage. Veuillez redémarrer l'importation.",
     "not_found": "Le lot d'importation est introuvable. Veuillez redémarrer l'importation.",
     "storage_write_failed": "Impossible de stocker le fichier d'importation. Veuillez réessayer."
+  },
+  "HomepageHeroManual": {
+    "fallbackPrompt": "Cette page n'a pas pu être lue ou ne contient pas d'image de partage. Vous pouvez ajouter une image et un titre manuellement.",
+    "addPictureManually": "Ajouter une image manuellement",
+    "manualLabel": "Manuel",
+    "published": "Carte manuelle publiée.",
+    "pictureLabel": "Image",
+    "chooseImage": "Choisissez une image (JPEG, PNG, WebP ou AVIF, 10 Mo maximum)",
+    "titleEn": "Titre (anglais)",
+    "titleFr": "Titre (français, facultatif)",
+    "publish": "Publier la carte manuelle",
+    "publishing": "Publication…",
+    "cancel": "Annuler",
+    "invalidLink": "Saisissez un chemin Aldriva ou un lien HTTPS public sans identifiants ni hôte privé.",
+    "invalidTitle": "Saisissez un titre anglais de 180 caractères maximum.",
+    "invalidImage": "Choisissez une image compatible de 10 Mo maximum.",
+    "publishFailed": "Impossible de publier cette carte manuelle. Réessayez."
   }
 }

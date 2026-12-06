@@ -2895,5 +2895,22 @@
     "missing_storage": "The import file is missing from storage. Please restart the import.",
     "not_found": "The import batch was not found. Please restart the import.",
     "storage_write_failed": "Could not store the import file. Please try again."
+  },
+  "HomepageHeroManual": {
+    "fallbackPrompt": "This page could not be read or has no share picture. You can add a picture and title manually.",
+    "addPictureManually": "Add picture manually",
+    "manualLabel": "Manual",
+    "published": "Manual card published.",
+    "pictureLabel": "Picture",
+    "chooseImage": "Choose an image (JPEG, PNG, WebP or AVIF, up to 10 MB)",
+    "titleEn": "Title (English)",
+    "titleFr": "Title (French, optional)",
+    "publish": "Publish manual card",
+    "publishing": "Publishing…",
+    "cancel": "Cancel",
+    "invalidLink": "Enter an Aldriva path or a public HTTPS link without credentials or private hosts.",
+    "invalidTitle": "Enter an English title of 180 characters or fewer.",
+    "invalidImage": "Choose a supported image no larger than 10 MB.",
+    "publishFailed": "Could not publish this manual card. Try again."
   }
 }

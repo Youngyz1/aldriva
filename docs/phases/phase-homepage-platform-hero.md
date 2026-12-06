@@ -180,3 +180,9 @@ The link-only implementation remains uncommitted. Migrations 307 and 308 and the
 - Outside videos are copied into the `videos` bucket only when at most 5 MB; larger videos or copy failures leave the card on its picture. The CSP remains limited to configured media origins.
 - `node --test` for link safety, card eligibility, and video signature tests passes 18/18. Changed-file ESLint and `tsc --noEmit --pretty false` pass. `test-files.json` includes the new safety suite and parses as valid JSON.
 - The migration mirror was authored but no SQL was applied. Browser visual and signed-in admin workflow were not checked in this run; the user's dev server was not started or stopped.
+
+## Admin manual card fallback — 2026-12-06
+
+- Added an admin-only fallback for unreadable, timed-out, or picture-less link previews in card refresh/save and promotion-request approval. It accepts an Aldriva path or public HTTPS link by shape only, then processes the uploaded image through the existing CMS media pipeline and stores the admin-provided English/French titles.
+- The manual approval route rechecks request state and slot availability, and changes the request to approved only after the card is saved. Canceling the form sends no request; the promotion remains pending.
+- Manual provenance uses the `homepage-hero/manual` storage path while retaining `kind: media`, so there is no schema change. Rules tests pass (15/15), ESLint passes, TypeScript reports a missing staging asset import in `BrandMark.tsx`, and browser review is unavailable for this worktree. No SQL, install, or commit.
