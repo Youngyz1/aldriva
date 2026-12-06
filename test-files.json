@@ -442,5 +442,8 @@
   "lib/pos/__tests__/pos-cart-math.test.ts",
   "lib/pos/__tests__/pos-cart.test.ts",
   "lib/pos/__tests__/pos-cart-preview.test.ts",
-  "lib/pos/__tests__/pos-catalog-list.test.ts"
+  "lib/pos/__tests__/pos-catalog-list.test.ts",
+  "lib/pos/__tests__/pos-payment.test.ts",
+  "lib/pos/__tests__/pos-sale-attempt.test.ts",
+  "lib/pos/__tests__/pos-cart-storage.test.ts"
 ]

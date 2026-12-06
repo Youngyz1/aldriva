@@ -137,3 +137,24 @@ test("toSellSettings maps action settings shape", () => {
     { currency: "USD", pricesIncludeTax: true, taxRateBps: 750, taxLabel: "VAT" },
   );
 });
+
+test("cartReducer REPLACE swaps cart lines", () => {
+  const base = cartReducer(createEmptyCart(), { type: "ADD_ITEM", item: item() });
+  const replacement = {
+    lines: [
+      {
+        lineId: "22222222-2222-4222-8222-222222222222",
+        itemId: "22222222-2222-4222-8222-222222222222",
+        name: "Tea",
+        sku: null,
+        unit: "cup",
+        catalogPriceMinor: "800",
+        onHand: "5",
+        quantity: "2",
+      },
+    ],
+  };
+  const next = cartReducer(base, { type: "REPLACE", cart: replacement });
+  assert.deepEqual(next, replacement);
+  assert.notEqual(next, replacement); // reducer returns a new cart object shape
+});

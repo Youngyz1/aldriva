@@ -43,7 +43,8 @@ export type CartAction =
   | { type: "SET_QTY"; lineId: string; quantity: string }
   | { type: "STEP_QTY"; lineId: string; delta: 1 | -1 }
   | { type: "REMOVE_LINE"; lineId: string }
-  | { type: "CLEAR" };
+  | { type: "CLEAR" }
+  | { type: "REPLACE"; cart: Cart };
 
 export type CartIssue = "empty" | "invalid_quantity" | "zero_total";
 
@@ -135,6 +136,8 @@ export function cartReducer(cart: Cart, action: CartAction): Cart {
     }
     case "CLEAR":
       return createEmptyCart();
+    case "REPLACE":
+      return { lines: Array.isArray(action.cart?.lines) ? action.cart.lines : [] };
     default:
       return cart;
   }

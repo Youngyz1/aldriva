@@ -18,20 +18,31 @@ type Props = {
   cart: Cart;
   settings: SellSettings;
   dispatch: (action: CartAction) => void;
+  locked: boolean;
+  onClear: () => void;
 };
 
-export function PosCartPanel({ cart, settings, dispatch }: Props) {
+export function PosCartPanel({ cart, settings, dispatch, locked, onClear }: Props) {
   const t = useTranslations("Pos");
   const preview = previewCart(cart, settings);
-  const taxLabel = settings.taxLabel?.trim() ? settings.taxLabel.trim() : t("taxDefaultLabel");
-  const taxRowLabel = settings.pricesIncludeTax
-    ? t("cartTaxIncluded", { label: taxLabel })
-    : t("cartTax", { label: taxLabel });
+  const trimmedTaxLabel = settings.taxLabel?.trim() ?? "";
+  const defaultTaxLabel = t("taxDefaultLabel");
+  const usePlainTaxLabel = trimmedTaxLabel === "" || trimmedTaxLabel.toLowerCase() === defaultTaxLabel.toLowerCase();
+  const taxRowLabel = usePlainTaxLabel
+    ? (settings.pricesIncludeTax ? t("cartTaxIncludedPlain") : t("cartTaxPlain"))
+    : (settings.pricesIncludeTax
+      ? t("cartTaxIncluded", { label: trimmedTaxLabel })
+      : t("cartTax", { label: trimmedTaxLabel }));
 
   return (
     <section className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-base font-semibold text-zinc-900">{t("cartTitle")}</h2>
+        {cart.lines.length > 0 ? (
+          <Button type="button" variant="ghost" className="h-12 px-3" onClick={onClear} disabled={locked}>
+            {t("cartClear")}
+          </Button>
+        ) : null}
       </div>
 
       {cart.lines.length >= MAX_CART_LINES ? (
@@ -62,6 +73,7 @@ export function PosCartPanel({ cart, settings, dispatch }: Props) {
                     variant="ghost"
                     className="h-12 shrink-0 px-3"
                     onClick={() => dispatch({ type: "REMOVE_LINE", lineId: line.lineId })}
+                    disabled={locked}
                   >
                     {t("cartRemoveLine")}
                   </Button>
@@ -77,6 +89,7 @@ export function PosCartPanel({ cart, settings, dispatch }: Props) {
                         className="h-12 w-12 shrink-0 px-0"
                         aria-label={t("cartQtyDecrease")}
                         onClick={() => dispatch({ type: "STEP_QTY", lineId: line.lineId, delta: -1 })}
+                        disabled={locked}
                       >
                         -
                       </Button>
@@ -87,6 +100,7 @@ export function PosCartPanel({ cart, settings, dispatch }: Props) {
                         inputMode="decimal"
                         autoComplete="off"
                         className="h-12"
+                        disabled={locked}
                       />
                       <Button
                         type="button"
@@ -94,6 +108,7 @@ export function PosCartPanel({ cart, settings, dispatch }: Props) {
                         className="h-12 w-12 shrink-0 px-0"
                         aria-label={t("cartQtyIncrease")}
                         onClick={() => dispatch({ type: "STEP_QTY", lineId: line.lineId, delta: 1 })}
+                        disabled={locked}
                       >
                         +
                       </Button>

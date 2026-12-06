@@ -20,6 +20,8 @@ type Props = {
   initialCatalog: PosCatalog;
   cartLineCount: number;
   onAddItem: (item: PosCatalogItem) => void;
+  refreshToken: number;
+  locked: boolean;
 };
 
 export function PosCatalogPanel({
@@ -29,6 +31,8 @@ export function PosCatalogPanel({
   initialCatalog,
   cartLineCount,
   onAddItem,
+  refreshToken,
+  locked,
 }: Props) {
   const t = useTranslations("Pos");
   const te = useTranslations("PosErrors");
@@ -42,6 +46,7 @@ export function PosCatalogPanel({
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const requestSeq = useRef(0);
   const lastFetchedQueryRef = useRef<string>("");
+  const lastRefreshTokenRef = useRef(refreshToken);
   const [isPending, startTransition] = useTransition();
 
   useEffect(() => {
@@ -89,6 +94,41 @@ export function PosCatalogPanel({
       })();
     });
   }, [businessId, registerId, debouncedQuery]);
+
+  useEffect(() => {
+    if (refreshToken === lastRefreshTokenRef.current) return;
+    lastRefreshTokenRef.current = refreshToken;
+    const seq = ++requestSeq.current;
+    setLoading(true);
+    setLoadingMore(false);
+    setErrorKey(null);
+    startTransition(() => {
+      void (async () => {
+        try {
+          const res = await listPosCatalog({
+            businessId,
+            registerId,
+            query: debouncedQuery || null,
+            limit: 50,
+            offset: 0,
+          });
+          if (seq !== requestSeq.current) return;
+          if (!res.success) {
+            setErrorKey(toPosErrorMessageKey(res.messageKey));
+            return;
+          }
+          setItems(res.data.items);
+          setHasMore(res.data.hasMore);
+          setLocationActive(res.data.locationActive);
+        } catch {
+          if (seq !== requestSeq.current) return;
+          setErrorKey(toPosErrorMessageKey("generic_error"));
+        } finally {
+          if (seq === requestSeq.current) setLoading(false);
+        }
+      })();
+    });
+  }, [refreshToken, businessId, registerId, debouncedQuery]);
 
   function onLoadMore() {
     const seq = ++requestSeq.current;
@@ -159,7 +199,7 @@ export function PosCatalogPanel({
             : null;
           const outOfStock = compareQuantityToStock("1", item.onHand) === "short";
           const noPrice = !item.priceOk || item.priceMinor === null || priceText === null;
-          const addDisabled = noPrice || cartLineCount >= MAX_CART_LINES;
+          const addDisabled = noPrice || cartLineCount >= MAX_CART_LINES || locked;
           return (
             <li key={item.itemId} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 space-y-1">
