@@ -10,6 +10,8 @@ import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { enforcePublicMediaRateLimits } from "@/lib/media/upload-limits";
 import { HomepageHeroManualUploadTooLargeError, readBoundedHomepageHeroManualForm } from "@/lib/homepage-hero-manual-upload";
 import { homepageHeroManualErrorKey } from "@/lib/homepage-hero-manual-rules.mjs";
+import { createNotification } from "@/lib/notifications";
+import { resolveAiLocale } from "@/lib/ai/locale";
 
 export const maxDuration = 60;
 
@@ -54,7 +56,7 @@ export async function POST(request: NextRequest) {
   const admin = createSupabaseAdmin();
   const { data: row, error: requestError } = await (admin as any)
     .from("homepage_hero_requests")
-    .select("id, link_url, status")
+    .select("id, user_id, link_url, status")
     .eq("id", id)
     .maybeSingle();
   if (requestError) return NextResponse.json({ error: "Promotion requests are unavailable. Try again." }, { status: 503 });
@@ -95,7 +97,7 @@ export async function POST(request: NextRequest) {
     const savedCardId = typeof savedCard.id === "string" ? savedCard.id : "";
     const { data: updated, error: updateError } = await (admin as any)
       .from("homepage_hero_requests")
-      .update({ status: "approved", slot, admin_note: null, decided_at: new Date().toISOString(), decided_by: adminUser.id })
+      .update({ status: "published", slot, admin_note: null, decided_at: new Date().toISOString(), decided_by: adminUser.id })
       .eq("id", id)
       .eq("status", "pending")
       .select("id")
@@ -111,12 +113,24 @@ export async function POST(request: NextRequest) {
       if (removed) await cleanupHomepageHeroCardAssets(slot, [removed.poster_url, removed.video_url]);
       invalidateHomepageHeroPublicStatusCache();
       revalidateTag("homepage-hero-cards", { expire: 0 });
-      return NextResponse.json({ error: "The request could not be approved. It remains pending. Refresh and try again." }, { status: 409 });
+      return NextResponse.json({ error: "The request could not be published. It remains pending. Refresh and try again." }, { status: 409 });
     }
 
     invalidateHomepageHeroPublicStatusCache();
     revalidateTag("homepage-hero-cards", { expire: 0 });
-    return NextResponse.json({ success: true, status: "approved", slot }, { headers: { "Cache-Control": "no-store" } });
+    try {
+      const locale = await resolveAiLocale(row.user_id);
+      await createNotification({
+        userId: row.user_id,
+        type: "homepage_hero_request",
+        title: locale === "fr" ? "Votre demande est publiée" : "Your promotion request is published",
+        body: locale === "fr" ? "Votre page apparaît maintenant dans le carrousel de la page d’accueil." : "Your page now appears in the homepage carousel.",
+        link: "/advertise",
+      });
+    } catch {
+      // The published request remains authoritative if notification delivery fails.
+    }
+    return NextResponse.json({ success: true, status: "published", slot }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const known = error instanceof HomepageHeroLinkError;
     return NextResponse.json({

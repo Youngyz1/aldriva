@@ -320,6 +320,8 @@ export const RATE_LIMITS = {
   },
   /** Homepage promotion requests: five submissions per authenticated user per rolling day. */
   homepageHeroRequest: { limit: 5, windowSeconds: 86400 },
+  /** Homepage promotion link previews: bound safe outbound reads per authenticated user. */
+  homepageHeroLinkPreview: { limit: 10, windowSeconds: 3600 },
 } as const;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

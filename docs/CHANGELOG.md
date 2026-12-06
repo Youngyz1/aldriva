@@ -16,6 +16,12 @@
 > **Status**: Verified Historical Record  
 > **Format**: Chronological reverse order (Newest first)
 
+## [2026-12-06] - Requester media for homepage promotion (draft)
+
+- Added signed-in, rate-limited link preview on `/advertise`, a request-owned picture/title fallback using the current processed CMS storage pipeline, and bilingual requester/admin controls.
+- Admin acceptance publishes into an open slot using requester media when present; failed previews retain the admin manual-picture fallback. Decline/delete performs best-effort orphan cleanup, and accept/decline sends an in-app requester notification.
+- Drafted migration 311, rollback, and byte-identical Supabase forward mirror. SQL was not applied. Focused request-rule tests pass and ESLint passes. TypeScript is blocked only by existing missing `@bachs/sdk` and `@/public/logo-horizontal.png` declarations; browser review was not run because the live localhost serves another worktree.
+
 ## [2026-12-05] - Homepage promotion requests
 
 - Added a bilingual signed-in request form to public `/advertise`, per-user submission limits, duplicate-pending protection, and user-visible request status.
