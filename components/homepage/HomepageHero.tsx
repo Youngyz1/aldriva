@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { IconPlus as Plus } from "@tabler/icons-react";
 import { animate } from "motion/react";
 import { clearHeroResumeTimer, restartHeroResumeTimer } from "./hero-drum-auto-resume.mjs";
+import { getDrumCardIndices, getOpenAdSlotIndices } from "./hero-open-card-placement.mjs";
 import type { HomepageHeroCard } from "@/lib/homepage-hero-cards";
 
 type HeroContextValue = {
@@ -83,81 +84,15 @@ function isLegacyAdvertiseLink(value: string) {
   }
 }
 
-function isInitialFrontGroupSlot(index: number, columns: number) {
-  const column = index % columns;
-  return Math.cos((column * Math.PI * 2) / columns) > 0.04;
-}
-
-function areDrumSlotsAdjacent(left: number, right: number, columns: number) {
-  const leftRow = Math.floor(left / columns);
-  const rightRow = Math.floor(right / columns);
-  const rowDistance = Math.abs(leftRow - rightRow);
-  const leftColumn = left % columns;
-  const rightColumn = right % columns;
-  const directColumnDistance = Math.abs(leftColumn - rightColumn);
-  const columnDistance = Math.min(directColumnDistance, columns - directColumnDistance);
-  return rowDistance <= 1 && columnDistance <= 1;
-}
-
-function getOpenAdSlotIndices(columns: number, rows: number) {
-  const total = columns * rows;
-  const targetCount = Math.floor(total / 8);
-  if (targetCount === 0) return new Set<number>();
-
-  const allIndices = Array.from({ length: total }, (_, index) => index);
-  const targetIndices = Array.from(
-    { length: targetCount },
-    (_, index) => Math.floor(((index + 0.5) * total) / targetCount)
-  );
-  const selected: number[] = [];
-  let frontGroupCount = 0;
-
-  const canSelect = (candidate: number) =>
-    !selected.includes(candidate) &&
-    !selected.some((index) => areDrumSlotsAdjacent(index, candidate, columns)) &&
-    (!isInitialFrontGroupSlot(candidate, columns) || frontGroupCount === 0);
-
-  for (const target of targetIndices) {
-    const candidates = [...allIndices].sort((left, right) => {
-      const distance = Math.abs(left - target) - Math.abs(right - target);
-      if (distance !== 0) return distance;
-      const frontPreference = Number(isInitialFrontGroupSlot(left, columns)) - Number(isInitialFrontGroupSlot(right, columns));
-      return frontPreference || left - right;
-    });
-    const candidate = candidates.find(canSelect);
-    if (candidate !== undefined) {
-      selected.push(candidate);
-      if (isInitialFrontGroupSlot(candidate, columns)) frontGroupCount += 1;
-    }
-  }
-
-  if (selected.length < targetCount) {
-    const fallback = [...allIndices].sort((left, right) => {
-      const leftDistance = Math.min(...targetIndices.map((target) => Math.abs(left - target)));
-      const rightDistance = Math.min(...targetIndices.map((target) => Math.abs(right - target)));
-      return leftDistance - rightDistance || Number(isInitialFrontGroupSlot(left, columns)) - Number(isInitialFrontGroupSlot(right, columns)) || left - right;
-    });
-    for (const candidate of fallback) {
-      if (!canSelect(candidate)) continue;
-      selected.push(candidate);
-      if (isInitialFrontGroupSlot(candidate, columns)) frontGroupCount += 1;
-      if (selected.length === targetCount) break;
-    }
-  }
-
-  return new Set(selected);
-}
-
 function createDrumSlots(cards: HomepageHeroCard[], columns: number, rows: number, openCard: HomepageHeroCard | null): DrumSlot[] {
   const seen = new Set<string>();
-  const openIndices = openCard ? getOpenAdSlotIndices(columns, rows) : new Set<number>();
+  const openIndices = openCard ? getOpenAdSlotIndices(cards.length, columns, rows) : new Set<number>();
+  const cardIndices = getDrumCardIndices(cards.length, columns, rows, openIndices);
   return Array.from({ length: rows * columns }, (_, index) => {
     const row = Math.floor(index / columns);
     const column = index % columns;
-    const repeatsAtSeam = cards.length > 1 && columns % cards.length === 1 && column === columns - 1;
-    const cardIndex = repeatsAtSeam ? ((cards.length >= 7 ? 5 : 1) + row * 3) % cards.length : (column + row * 3) % cards.length;
     const open = openIndices.has(index);
-    const card = open ? openCard! : cards[cardIndex];
+    const card = open ? openCard! : cards[cardIndices[index] ?? 0];
     const canonical = !seen.has(card.id);
     seen.add(card.id);
     return { index, row, column, card, canonical, openCard: open };
