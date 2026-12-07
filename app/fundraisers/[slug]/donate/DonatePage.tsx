@@ -867,19 +867,6 @@ export default function DonatePage({
           t("ctaNow")
         )}
       </button>
-
-      <p className="text-center text-xs text-zinc-400">
-        By donating, you agree to our{" "}
-        <a href="/terms" className="underline hover:text-zinc-600">
-          Terms of Service
-        </a>{" "}
-        and{" "}
-        <a href="/privacy" className="underline hover:text-zinc-600">
-          Privacy Policy
-        </a>
-        . Payments are processed securely via Bachs or NOWPayments.
-      </p>
-
     </>
   );
 
@@ -907,19 +894,18 @@ export default function DonatePage({
       backLabel="Back to fundraiser"
       left={leftColumn}
       right={rightColumn}
-      legalText={
-        <>
-          Donations processed securely via Bachs or NOWPayments.{" "}
+      legalText={t.rich("legal", {
+        terms: (chunks) => (
           <a href="/terms" className="underline hover:text-zinc-600">
-            Terms
-          </a>{" "}
-          ·{" "}
-          <a href="/privacy" className="underline hover:text-zinc-600">
-            Privacy Policy
+            {chunks}
           </a>
-          .
-        </>
-      }
+        ),
+        privacy: (chunks) => (
+          <a href="/privacy" className="underline hover:text-zinc-600">
+            {chunks}
+          </a>
+        ),
+      })}
     />
   );
 }
