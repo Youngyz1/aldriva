@@ -74,6 +74,8 @@ const cspDirectives = [
     "https://js.stripe.com",
     "https://*.js.stripe.com",
     "https://www.googletagmanager.com",
+    "https://checkout.bachs.io",
+    "https://sandbox-checkout.bachs.io",
     // Invitation music pill player SDKs (minimum required: Spotify iFrame
     // API + its runtime bundle + SoundCloud Widget API loader).
     "https://open.spotify.com",
@@ -135,6 +137,8 @@ const cspDirectives = [
     "https://js.stripe.com",
     "https://*.js.stripe.com",
     "https://hooks.stripe.com",
+    "https://checkout.bachs.io",
+    "https://sandbox-checkout.bachs.io",
     "https://link.com",
     "https://*.link.com",
     "https://www.youtube.com",

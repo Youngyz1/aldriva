@@ -31,7 +31,7 @@ export async function GET(
   // Retrieve donation
   const { data: donation, error: donError } = await supabaseAdmin
     .from("donations")
-    .select("id, donor_name, donor_email, amount, currency, created_at, payment_intent_id, fundraiser_id")
+    .select("id, donor_name, donor_email, amount, currency, created_at, payment_intent_id, payment_method, fundraiser_id")
     .eq("id", id)
     .single();
 
@@ -77,6 +77,19 @@ export async function GET(
     }
   }
 
+  // Check 1b: Bachs checkout ID (guest download right after a Bachs checkout).
+  // Same trust model as the Stripe session_id check above: the unguessable
+  // checkout ID proves the caller completed this checkout.
+  const bachsCheckoutId = sp.get("checkout_id");
+  if (
+    !authorized &&
+    bachsCheckoutId &&
+    /^[A-Za-z0-9_-]{1,255}$/.test(bachsCheckoutId) &&
+    donation.payment_method === "bachs" &&
+    donation.payment_intent_id === bachsCheckoutId
+  ) {
+    authorized = true;
+  }
   // Check 2: Authenticated user
   if (!authorized) {
     const supabase = await createSupabaseServer();

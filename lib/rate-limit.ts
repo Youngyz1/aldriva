@@ -69,6 +69,13 @@ export const RATE_LIMITS = {
   guestLookup: { limit: 10, windowSeconds: 600 },
 
   /**
+   * Bachs overlay confirmation polling. The UI polls once every two seconds
+   * for at most one minute (30 requests); this allows a complete poll window
+   * while still limiting checkout-ID enumeration by IP.
+   */
+  bachsDonationStatus: { limit: 40, windowSeconds: 600 },
+
+  /**
    * Shop digital-asset endpoints (upload-url, asset confirm/manage,
    * downloads). Abuse means billable storage egress. Generous: a creator
    * uploading a multi-file kit plus a buyer fetching each file stays well

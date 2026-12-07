@@ -246,10 +246,18 @@ export function validateBachsDonationPayment(
   const donationAmountCents = parseUsdCents(metadata.donation_amount);
   const tipCents = parseUsdCents(metadata.tip_amount);
   const metadataTotalCents = parseUsdCents(metadata.total_amount);
-  const eventAmountCents = parseUsdCents(eventData.amount);
+  // Local-currency payments (e.g. NGN bank transfer) report amount/currency in the
+  // payer's currency; settlement_* carries the USD amount we actually receive.
+  const eventChargeCurrency = requiredString(eventData, "currency")?.toUpperCase();
+  const eventSettlementCurrency = requiredString(eventData, "settlement_currency")?.toUpperCase();
+  const eventSettledInUsd =
+    eventChargeCurrency !== usdCode && eventSettlementCurrency === usdCode;
+  const eventAmountCents = parseUsdCents(
+    eventSettledInUsd ? eventData.settlement_amount : eventData.amount
+  );
   const checkoutAmountCents = parseUsdCents(checkout.amount);
   const metadataCurrency = requiredString(metadata, "currency")?.toUpperCase();
-  const eventCurrency = requiredString(eventData, "currency")?.toUpperCase();
+  const eventCurrency = eventSettledInUsd ? eventSettlementCurrency : eventChargeCurrency;
   const checkoutCurrency = requiredString(checkout, "currency")?.toUpperCase();
 
   if (

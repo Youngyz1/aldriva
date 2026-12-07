@@ -179,7 +179,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    return NextResponse.json({ checkoutUrl: session.checkout_url });
+    return NextResponse.json({
+      checkoutUrl: session.checkout_url,
+      checkoutId: session.checkout_id,
+    });
   } catch (error) {
     console.error(
       "[donate/bachs] Checkout creation failed:",
