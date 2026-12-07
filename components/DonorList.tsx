@@ -25,17 +25,19 @@ type Donation = {
 };
 
 import { formatMoney } from "@/lib/money";
+import { parseDbTimestamp } from "@/lib/db-timestamp.mjs";
 
 function money(value: string | number, currency?: string | null) {
   return formatMoney(value, currency ?? "USD");
 }
 
 function timeAgo(value: string) {
-  const days = Math.floor(
-    (Date.now() - new Date(value).getTime()) / (1000 * 60 * 60 * 24)
-  );
+  const parsed = parseDbTimestamp(value);
+  const diffMs = Date.now() - parsed.getTime();
+  if (diffMs < 0) return "just now";
+  const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
   if (days < 1) {
-    return new Date(value).toLocaleTimeString("en-US", {
+    return parsed.toLocaleTimeString("en-US", {
       hour: "numeric",
       minute: "2-digit",
     });
