@@ -12,7 +12,7 @@ export interface StorefrontRentalConfig {
   organizerId: string;
   businessId: string;
   businessName: string;
-  siteSlug: string;
+  siteSlug?: string;
   currency: string;
   settings: RentalSettings;
   categories: PublicRentalCategory[];

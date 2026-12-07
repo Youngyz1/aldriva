@@ -151,6 +151,7 @@ export async function BusinessProfilePage({ params }: Params) {
   const actions = buildBusinessProfileActions(business);
   const offerings = await getBusinessProfileOfferings({
     businessId: result.businessId,
+    businessSlug: business.slug,
     organizerId: result.organizerId,
     locale,
     contactActions: actions,

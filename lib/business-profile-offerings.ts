@@ -76,6 +76,7 @@ function makeOffering(
     itemCurrency?: unknown;
     siteCurrency: string | null;
     locale: string;
+    businessSlug?: string;
     website: WebsiteInfo;
     contactActions: ContactAction[];
     enquiryMessage: (name: string) => string;
@@ -98,6 +99,7 @@ function makeOffering(
     type,
     item,
     locale: options.locale,
+    businessSlug: options.businessSlug,
     website: options.website,
     contactActions: options.contactActions,
     enquiryMessage: options.enquiryMessage(title),
@@ -304,7 +306,7 @@ async function getMenuItems(
 }
 
 async function getRentals(admin: ReturnType<typeof createSupabaseAdmin>, businessId: string, options: {
-  website: WebsiteInfo; contactActions: ContactAction[]; locale: string; enquiryMessage: (name: string) => string;
+  businessSlug?: string; website: WebsiteInfo; contactActions: ContactAction[]; locale: string; enquiryMessage: (name: string) => string;
 }) {
   try {
     const { data, error } = await admin
@@ -330,6 +332,7 @@ async function getRentals(admin: ReturnType<typeof createSupabaseAdmin>, busines
         itemCurrency,
         siteCurrency: null,
         locale: options.locale,
+        businessSlug: options.businessSlug,
         website: options.website,
         contactActions: options.contactActions,
         enquiryMessage: options.enquiryMessage,
@@ -344,6 +347,7 @@ async function getRentals(admin: ReturnType<typeof createSupabaseAdmin>, busines
 
 export async function getBusinessProfileOfferings(options: {
   businessId: string;
+  businessSlug?: string;
   organizerId: string | null;
   locale: string;
   contactActions: ContactAction[];
@@ -358,6 +362,7 @@ export async function getBusinessProfileOfferings(options: {
 
   const website = await getWebsite(admin, options.organizerId);
   const shared = {
+    businessSlug: options.businessSlug,
     website,
     contactActions: options.contactActions,
     locale: options.locale,

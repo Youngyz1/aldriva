@@ -11,10 +11,14 @@ export function resolveBusinessProfileOfferingPrice(
   | { kind: "hidden" | "contact" }
   | { kind: "amount"; amount: number; currency: string; from: boolean };
 
+export function buildBusinessProfileHref(locale: string | null | undefined, businessSlug: string): string;
+export function buildBusinessRentalBookingHref(locale: string | null | undefined, businessSlug: string, categoryId: string): string;
+
 export function buildBusinessProfileOfferingAction(options: {
   type: "products" | "services" | "menu" | "rentals";
   item?: { id?: string | null; slug?: string | null; categoryId?: string | null; categorySlug?: string | null };
   locale?: string;
+  businessSlug?: string | null;
   website?: { slug: string; publishedPages: string[] } | null;
   contactActions?: readonly { kind?: string; href?: string | null }[];
   enquiryMessage?: string;

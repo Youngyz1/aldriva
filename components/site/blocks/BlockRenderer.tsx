@@ -80,6 +80,7 @@ import { BookingBarBlock } from "./rental/BookingBarBlock";
 import { FleetCardsBlock } from "./rental/FleetCardsBlock";
 import { FleetGridBlock } from "./rental/FleetGridBlock";
 import { BookingFormBlock } from "./rental/BookingFormBlock";
+import type { VehicleCategoryPreviewLabels } from "./rental/VehicleCategoryPreview";
 import { hasBrowseableItems, type BrowseGroup } from "@/lib/storefront-browse";
 import { getStoreProductStockState } from "@/lib/store-product-detail";
 import type { ValidatedPublicService } from "@/lib/services-public-data";
@@ -3939,14 +3940,39 @@ export async function BlockRenderer({
       );
       break;
     case "booking_form":
-      content = (
-        <BookingFormBlock
-          rentalConfig={rentalConfig}
-          siteSlug={siteSlug}
-          heading={(b as { heading?: string }).heading}
-          subheading={(b as { subheading?: string }).subheading}
-        />
-      );
+      {
+        let previewLabels: VehicleCategoryPreviewLabels | undefined;
+        if (rentalConfig?.enabled) {
+          const t = await getTranslations("RentalBooking.vehiclePreview");
+          previewLabels = {
+            heading: t("heading"),
+            dailyRate: t("dailyRate"),
+            deposit: t("deposit"),
+            specs: t("specs"),
+            seats: t("seats"),
+            transmission: t("transmission"),
+            automatic: t("automatic"),
+            manual: t("manual"),
+            doors: t("doors"),
+            luggage: t("luggage"),
+            airConditioning: t("airConditioning"),
+            yes: t("yes"),
+            no: t("no"),
+            galleryLabel: t("galleryLabel"),
+            photoLabel: t("photoLabel", { current: "{current}", total: "{total}" }),
+          };
+        }
+        content = (
+          <BookingFormBlock
+            rentalConfig={rentalConfig}
+            siteSlug={siteSlug}
+            heading={(b as { heading?: string }).heading}
+            subheading={(b as { subheading?: string }).subheading}
+            previewLabels={previewLabels}
+            currencyLocale={currencyLocale || "en-US"}
+          />
+        );
+      }
       break;
     default:
       console.warn(
