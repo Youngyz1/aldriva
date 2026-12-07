@@ -850,6 +850,14 @@
       "facebook": "Partager sur Facebook",
       "x": "Partager sur X",
       "linkedin": "Partager sur LinkedIn"
+    },
+    "donate": {
+      "cta": "Faire un don de {amount}",
+      "ctaNow": "Faire un don",
+      "trustPayWith": "Payez par carte, virement bancaire ou crypto",
+      "trustSecuredBy": "Sécurisé par Bachs",
+      "receiptSentTo": "Un reçu et un certificat seront envoyés à {email}",
+      "receiptPreparing": "Votre reçu est en cours de préparation."
     }
   },
   "Businesses": {
