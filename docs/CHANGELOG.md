@@ -1,5 +1,14 @@
 # Aldriva - Platform Changelog & Evolution History
 
+## [2026-12-06] - Bachs overlay payment confirmation
+
+- Added a rate-limited Bachs checkout status endpoint and frontend polling after the overlay's `checkout.completed` event. The endpoint confirms only a recorded completed Bachs donation and returns receipt details; the browser event itself never triggers success. Pending, cancelled, failed, and timed-out checkouts do not show success. Added registered API and polling tests.
+- Sandbox browser verification passed locally through a tunnel: the overlay opens, card and NGN bank-transfer payments complete, and the guest receipt downloads. Emails verified by calling the cron route by hand.
+- CSP script-src and frame-src allow checkout.bachs.io and sandbox-checkout.bachs.io. DonatePage passes the host of the returned checkoutUrl as baseUrl to loadBachs and Initialize, allowlisted to those two hosts.
+- Webhook validation compares settlement_amount and settlement_currency when the charge currency is not USD and settlement is USD, so local-currency payments (e.g. NGN bank transfer) are recorded. A wrong settlement amount or currency is still rejected.
+- /api/receipts/[id] authorizes a guest download when checkout_id matches the payment_intent_id of a Bachs donation. Wrong, missing or malformed IDs return 403.
+- Receipts, certificates, organizer notices and raised-total recalculation run only in /api/cron/bachs-donations, not in the webhook. Production needs a frequent scheduler calling that route (the daily Vercel cron is only a backup on Hobby) plus RESEND_API_KEY, RESEND_FROM_EMAIL and CRON_SECRET.
+
 ## [2026-12-05] - Fundraiser donation card
 
 - Popup follow-up keeps dialog state reactive to URL/history, confines scrolling to the donor list, raises the overlay above the sticky header, and uses viewport-safe sizing with a 44px close control. ESLint, TypeScript, and focused tests pass; browser interaction review is unavailable.
