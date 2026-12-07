@@ -10,7 +10,7 @@ import LocalBrandedPlaceholder from "@/components/ui/LocalBrandedPlaceholder";
 import Link from "next/link";
 import { IconShieldCheck as ShieldCheck, IconCreditCard as CreditCard, IconCoins as Coins, IconHeart as Heart } from "@tabler/icons-react";
 import { useTranslations } from "next-intl";
-import { LuCreditCard, LuLandmark, LuBitcoin } from "react-icons/lu";
+import { LuCreditCard, LuLandmark, LuBitcoin, LuLock } from "react-icons/lu";
 import { CheckoutShell, formatMoney } from "@/components/payments";
 import ProgressBar from "@/components/ui/ProgressBar";
 import { calculateFundraisingPercentage } from "@/lib/fundraising-progress";
@@ -823,19 +823,38 @@ export default function DonatePage({
       )}
 
       {!SHOW_PAYMENT_METHOD_PICKER && (
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-2.5">
-            <span
-              className="flex shrink-0 items-center gap-1.5 text-zinc-500"
-              aria-hidden="true"
-            >
-              <LuCreditCard className="h-4 w-4" />
-              <LuLandmark className="h-4 w-4" />
-              <LuBitcoin className="h-4 w-4" />
-            </span>
-            <p className="text-sm text-zinc-600">{t("trustPayWith")}</p>
-          </div>
-          <p className="text-xs text-zinc-400">{t("trustSecuredBy")}</p>
+        <div className="flex flex-col gap-3">
+          <p className="text-sm font-semibold text-zinc-800">
+            {t("trustPayWith")}
+          </p>
+          {/* Informational only: no hover, focus or selection affordances. */}
+          <ul
+            aria-label={t("trustPayWith")}
+            className="grid grid-cols-3 gap-3"
+          >
+            <li className="flex min-w-0 flex-col items-center gap-2 rounded-xl border border-zinc-200 bg-white px-2 py-5">
+              <LuCreditCard className="h-8 w-8 text-zinc-800" aria-hidden="true" />
+              <span className="min-w-0 break-words text-center text-sm font-semibold text-zinc-800">
+                {t("methodCard")}
+              </span>
+            </li>
+            <li className="flex min-w-0 flex-col items-center gap-2 rounded-xl border border-zinc-200 bg-white px-2 py-5">
+              <LuLandmark className="h-8 w-8 text-zinc-800" aria-hidden="true" />
+              <span className="min-w-0 break-words text-center text-sm font-semibold text-zinc-800">
+                {t("methodBank")}
+              </span>
+            </li>
+            <li className="flex min-w-0 flex-col items-center gap-2 rounded-xl border border-zinc-200 bg-white px-2 py-5">
+              <LuBitcoin className="h-8 w-8 text-zinc-800" aria-hidden="true" />
+              <span className="min-w-0 break-words text-center text-sm font-semibold text-zinc-800">
+                {t("methodCrypto")}
+              </span>
+            </li>
+          </ul>
+          <p className="flex items-center justify-center gap-1.5 text-xs font-medium text-zinc-600">
+            <LuLock className="h-4 w-4" aria-hidden="true" />
+            {t("trustSecuredBy")}
+          </p>
         </div>
       )}
 
@@ -894,18 +913,22 @@ export default function DonatePage({
       backLabel="Back to fundraiser"
       left={leftColumn}
       right={rightColumn}
-      legalText={t.rich("legal", {
-        terms: (chunks) => (
-          <a href="/terms" className="underline hover:text-zinc-600">
-            {chunks}
-          </a>
-        ),
-        privacy: (chunks) => (
-          <a href="/privacy" className="underline hover:text-zinc-600">
-            {chunks}
-          </a>
-        ),
-      })}
+      legalText={
+        <span className="block text-balance">
+          {t.rich("legal", {
+            terms: (chunks) => (
+              <a href="/terms" className="underline hover:text-zinc-600">
+                {chunks}
+              </a>
+            ),
+            privacy: (chunks) => (
+              <a href="/privacy" className="underline hover:text-zinc-600">
+                {chunks}
+              </a>
+            ),
+          })}
+        </span>
+      }
     />
   );
 }
