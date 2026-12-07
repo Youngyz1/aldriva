@@ -130,6 +130,7 @@
   "lib/__tests__/bachs-donation-cron.test.cjs",
   "lib/__tests__/bachs-donation-status.test.cjs",
   "lib/__tests__/bachs-donation-webhook.test.cjs",
+  "lib/__tests__/bachs-inline-processing.test.cjs",
   "lib/__tests__/receipt-route-bachs-checkout.test.cjs",
   "lib/__tests__/website-builder-g.test.cjs",
   "lib/__tests__/website-builder-g2.test.cjs",
