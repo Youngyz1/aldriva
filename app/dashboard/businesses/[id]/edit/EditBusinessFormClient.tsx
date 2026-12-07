@@ -34,7 +34,6 @@ type Business = {
   business_type: string | null;
   logo: string | null;
   hero_image: string | null;
-  hero_image_alt: string | null;
   tags: string[];
   opening_hours: unknown;
   timezone: string | null;
@@ -84,7 +83,6 @@ export default function EditBusinessFormClient({
     business_type: business.business_type || "",
     logo: business.logo || "",
     hero_image: business.hero_image || "",
-    hero_image_alt: business.hero_image_alt || "",
     tagsText: (business.tags || []).join(", "),
     opening_hours: createBusinessHoursEditorState(business.opening_hours),
     timezone: business.timezone || "",
@@ -170,7 +168,6 @@ export default function EditBusinessFormClient({
       business_type: form.business_type || null,
       logo: form.logo || null,
       hero_image: form.hero_image || null,
-      hero_image_alt: form.hero_image_alt.trim() || null,
       tags: parsedTags.tags,
       opening_hours: hoursTouched && hoursResult.valid ? hoursResult.hours : undefined,
       timezone: timezoneValue,
@@ -469,18 +466,6 @@ export default function EditBusinessFormClient({
               onUploaded={(url) => setForm((prev) => ({ ...prev, hero_image: url }))}
               onRemove={() => setForm((prev) => ({ ...prev, hero_image: "" }))}
             />
-          </div>
-          <div>
-            <label htmlFor="business-hero-alt" className="mb-1 block text-sm font-semibold text-zinc-700">{tProfile("heroAlt")}</label>
-            <input
-              id="business-hero-alt"
-              type="text"
-              value={form.hero_image_alt}
-              onChange={(event) => setForm((prev) => ({ ...prev, hero_image_alt: event.target.value }))}
-              aria-describedby="business-hero-alt-help"
-              className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
-            />
-            <p id="business-hero-alt-help" className="mt-1 text-sm leading-5 text-zinc-600">{tProfile("heroAltHelp")}</p>
           </div>
           <div>
             <label htmlFor="business-profile-tags" className="mb-1 block text-sm font-semibold text-zinc-700">{tProfile("tags")}</label>
