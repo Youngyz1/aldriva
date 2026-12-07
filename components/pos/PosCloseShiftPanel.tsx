@@ -17,7 +17,7 @@ type Props = {
   currency: string;
   canClose: boolean;
   blockedReason: "cart" | "busy" | null;
-  onClosed: (result: PosCloseShiftResult) => void;
+  onClosed: (result: PosCloseShiftResult, countedMinor: string) => void;
 };
 
 function makeAttemptKey(): string | null {
@@ -91,7 +91,7 @@ export function PosCloseShiftPanel({ businessId, shiftId, currency, canClose, bl
       }
 
       if (res.success) {
-        onClosed(res.data);
+        onClosed(res.data, counted.minor);
         return;
       }
 
