@@ -29,6 +29,7 @@ import { PosCartPanel } from "@/components/pos/PosCartPanel";
 import { PosPaymentPanel } from "@/components/pos/PosPaymentPanel";
 import { PosSaleSuccess } from "@/components/pos/PosSaleSuccess";
 import { PosCustomItemForm } from "@/components/pos/PosCustomItemForm";
+import { PosRecentSales } from "@/components/pos/PosRecentSales";
 import { PosCloseShiftPanel } from "@/components/pos/PosCloseShiftPanel";
 
 type Props = {
@@ -80,6 +81,7 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
   const [errorState, setErrorState] = useState<ErrorState>(EMPTY_ERROR);
   const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
+  const [salesRefresh, setSalesRefresh] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [hasPendingAttempt, setHasPendingAttempt] = useState(false);
   const [closedResult, setClosedResult] = useState<PosCloseShiftResult | null>(null);
@@ -264,6 +266,7 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
           /* ignore */
         }
         setRefreshToken((n) => n + 1);
+        setSalesRefresh((n) => n + 1);
         setRestoredNotice(null);
         return;
       }
@@ -443,6 +446,10 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
           )}
         </div>
       </div>
+
+      {closedResult === null ? (
+        <PosRecentSales businessId={businessId} shiftId={shiftId} refreshToken={salesRefresh} />
+      ) : null}
 
       <PosCloseShiftPanel
         businessId={businessId}
