@@ -24,6 +24,7 @@ import {
 } from "@/lib/fundraiser-donations";
 import { formatMoney } from "@/lib/money";
 import { formatCompactMoney } from "@/lib/compact-money";
+import { parseDbTimestamp } from "@/lib/db-timestamp.mjs";
 
 type DonorProfile = {
   id: string;
@@ -81,7 +82,7 @@ function formatAmount(value: string | number | null, currency: string | null, lo
 }
 
 function timeAgo(value: string, locale: string, justNow: string) {
-  const date = new Date(value);
+  const date = parseDbTimestamp(value);
   const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
   if (seconds < 60) return justNow;
 
