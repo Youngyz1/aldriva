@@ -1914,8 +1914,6 @@
     "unsupportedFileType": "Choisissez une image JPEG, PNG ou WebP.",
     "preparingImage": "Préparation...",
     "uploadingImage": "Envoi...",
-    "heroAlt": "Description de l’image de bannière",
-    "heroAltHelp": "Décrivez l’image pour les visiteurs qui utilisent un lecteur d’écran.",
     "tagsHelp": "Séparez les étiquettes par des virgules. Jusqu’à 8 étiquettes de 30 caractères chacune.",
     "tagCount": "{count} sur 8 étiquettes",
     "getDirections": "Obtenir l’itinéraire",
@@ -1983,7 +1981,7 @@
       "close": "Fermer",
       "previous": "Photo précédente",
       "next": "Photo suivante",
-      "position": "{current} sur {total}",
+      "position": "Photo {current} sur {total}",
       "uploader": {
         "queued": "En attente d’envoi",
         "processing": "Préparation de l’image",

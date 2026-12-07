@@ -75,7 +75,6 @@ async function getBusinessBySlug(slug: string) {
     industry: business.industry,
     category: business.category,
     hero_image: safeHeroImage,
-    hero_image_alt: typeof business.hero_image_alt === "string" ? business.hero_image_alt : null,
     logo: safeLogo,
     tags: tagResult.valid ? tagResult.tags : [],
     opening_hours: parseBusinessOpeningHours(business.opening_hours),
@@ -225,7 +224,7 @@ export async function BusinessProfilePage({ params }: Params) {
             {heroImage ? (
               <Image
                 src={heroImage}
-                alt={business.hero_image_alt?.trim() || business.name}
+                alt={business.name}
                 fill
                 unoptimized
                 sizes="(max-width: 1080px) 100vw, 1080px"
@@ -360,7 +359,7 @@ export async function BusinessProfilePage({ params }: Params) {
                 photos={gallery}
                 labels={{
                   title: t("gallery.title"), viewerTitle: t("gallery.viewerTitle"), close: t("gallery.close"),
-                  previous: t("gallery.previous"), next: t("gallery.next"), position: t("gallery.position"),
+                  previous: t("gallery.previous"), next: t("gallery.next"), position: t.raw("gallery.position"),
                 }}
               />
             )}

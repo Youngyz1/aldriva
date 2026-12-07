@@ -61,7 +61,7 @@ function ActionLink({ item, labels }: { item: BusinessProfileOffering; labels: L
   if (!item.action) return null;
   const text = actionLabel(item, labels);
   if (!text) return null;
-  const className = "mt-5 inline-flex min-h-11 items-center justify-center rounded-xl border border-orange-800 px-4 text-sm font-bold text-orange-900 transition-colors hover:bg-orange-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2 motion-reduce:transition-none";
+  const className = "inline-flex min-h-11 items-center justify-center rounded-xl border border-orange-800 px-4 text-sm font-bold text-orange-900 transition-colors hover:bg-orange-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2 motion-reduce:transition-none";
   if (item.action.kind === "whatsapp") {
     return <a href={item.action.href} target="_blank" rel="noopener noreferrer" className={className}>{text}<span className="sr-only">: {item.title}</span></a>;
   }
@@ -116,7 +116,9 @@ function OfferingCard({ item, businessName, logoUrl, labels }: {
             {availabilityLabel(item, labels)}
           </span>
         </div>
-        <ActionLink item={item} labels={labels} />
+        <div className="mt-auto pt-5">
+          <ActionLink item={item} labels={labels} />
+        </div>
       </div>
     </article>
   );

@@ -1914,8 +1914,6 @@
     "unsupportedFileType": "Choose a JPEG, PNG, or WebP image.",
     "preparingImage": "Preparing...",
     "uploadingImage": "Uploading...",
-    "heroAlt": "Hero image description",
-    "heroAltHelp": "Describe the image for visitors who use a screen reader.",
     "tagsHelp": "Separate tags with commas. Use up to 8 tags, each 30 characters or fewer.",
     "tagCount": "{count} of 8 tags",
     "getDirections": "Get directions",
@@ -1983,7 +1981,7 @@
       "close": "Close",
       "previous": "Previous photo",
       "next": "Next photo",
-      "position": "{current} of {total}",
+      "position": "Photo {current} of {total}",
       "uploader": {
         "queued": "Waiting to upload",
         "processing": "Preparing image",

@@ -7,6 +7,7 @@
 - Implemented the business-record hero image, alt text, and tags draft plus an EN/FR dashboard editor and shared public profile page.
 - Migration 312 remains unapplied; the forward mirror is byte-identical and existing RLS policies were not changed.
 - Changed-file ESLint and 26 focused tests pass. Full tsc --noEmit reports only the existing missing @bachs/sdk and @/public/logo-horizontal.png declarations, with no changed-file errors. Browser review was not run because localhost:3000 serves another worktree; the running server was left alone.
+- **2026-12-07 polish follow-up:** gallery captions use the raw localized template; the dashboard no longer edits or sends hero alt text, and public hero alt text uses the business name. Offering action links align at card bottoms. Related tests pass (22/22), ESLint reports 0 errors, targeted TypeScript passes, and the EN/FR profile/editor key audit found no missing keys. No database changes.
 
 ## STATUS (verified 2026-10-20)
 

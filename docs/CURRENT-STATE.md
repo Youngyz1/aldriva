@@ -1,5 +1,11 @@
 # Aldriva - Current Implementation State & Living Status
 
+## 2026-12-07 — Business profile polish follow-up
+
+- Gallery captions now receive raw EN/FR templates and render “Photo 1 of 3” / “Photo 1 sur 3”. The dashboard editor no longer edits or sends hero image alt text; the public hero uses the business name as its alt text. The existing database column is unchanged.
+- Offering card action links stay pinned to the bottom when descriptions are absent. The 132 static profile/editor translation references and both complete EN/FR namespaces were checked; no missing keys were found.
+- Related tests pass (22/22), changed-file ESLint passes (0 errors), and targeted TypeScript passes for the three changed TSX files. No SQL or migrations were changed.
+
 ## 2026-12-06 — Business profile (Stage 1 of 4, uncommitted)
 
 - The business record is the public profile source for hero image, alt text, and tags. The dashboard editor uses the existing CMS image pipeline; both public business routes share one mobile-first listing component and hero-first og:image.

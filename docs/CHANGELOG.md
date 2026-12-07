@@ -6,6 +6,11 @@
 
 # Aldriva - Platform Changelog & Evolution History
 
+## [2026-12-07] - Business profile polish
+
+- Fixed localized gallery counter interpolation, removed the dashboard hero description field, used the business name for public hero alt text, and pinned offering card actions to the bottom. No database changes.
+- EN/FR profile/editor key audit found no missing keys. Related tests pass (22/22), ESLint reports 0 errors, and targeted TypeScript passes for the changed TSX files.
+
 ## [2026-12-06] - Manual homepage hero card fallback
 
 - Added admin-only manual image/title publishing for unreadable, timed-out, or picture-less link previews, including pending request approvals. Manual submission checks link shape without fetching; uploaded images use the current CMS processing and storage driver.
