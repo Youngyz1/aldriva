@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useReducer, useRef, useState } from "react";
-import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { createPosSale } from "@/lib/actions/pos-sales";
 import type { PosCatalog, PosCloseShiftResult, PosSaleResult, PosStockShortItem } from "@/lib/pos/types";
@@ -30,6 +29,7 @@ import { PosCartPanel } from "@/components/pos/PosCartPanel";
 import { PosPaymentPanel } from "@/components/pos/PosPaymentPanel";
 import { PosSaleSuccess } from "@/components/pos/PosSaleSuccess";
 import { PosCustomItemForm } from "@/components/pos/PosCustomItemForm";
+import { PosRecentSales } from "@/components/pos/PosRecentSales";
 import { PosCloseShiftPanel } from "@/components/pos/PosCloseShiftPanel";
 
 type Props = {
@@ -81,9 +81,11 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
   const [errorState, setErrorState] = useState<ErrorState>(EMPTY_ERROR);
   const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
+  const [salesRefresh, setSalesRefresh] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [hasPendingAttempt, setHasPendingAttempt] = useState(false);
   const [closedResult, setClosedResult] = useState<PosCloseShiftResult | null>(null);
+  const [closedCountedMinor, setClosedCountedMinor] = useState<string | null>(null);
 
   const submittingRef = useRef(false);
   const attemptRef = useRef<SaleAttempt | null>(null);
@@ -264,6 +266,7 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
           /* ignore */
         }
         setRefreshToken((n) => n + 1);
+        setSalesRefresh((n) => n + 1);
         setRestoredNotice(null);
         return;
       }
@@ -330,26 +333,28 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
           ) : null}
         </div>
 
-        {closedResult.expectedCashMinor !== undefined ? (
-          <div className="space-y-2 text-sm">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-zinc-600">{t("closedExpected")}</span>
-              <span className="text-zinc-900">{formatMinorForDisplay(closedResult.expectedCashMinor, settings.currency) ?? closedResult.expectedCashMinor}</span>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-zinc-600">{t("closedCounted")}</span>
-              <span className="text-zinc-900">{closedResult.countedCashMinor ? (formatMinorForDisplay(closedResult.countedCashMinor, settings.currency) ?? closedResult.countedCashMinor) : "—"}</span>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-zinc-600">{t("closedDifference")}</span>
-              <span className="text-zinc-900">{closedResult.cashDifferenceMinor ? (formatSignedMinor(closedResult.cashDifferenceMinor, settings.currency) ?? closedResult.cashDifferenceMinor) : "—"}</span>
-            </div>
+        <div className="space-y-2 text-sm">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-zinc-600">{t("closedCounted")}</span>
+            <span className="text-zinc-900">{formatMinorForDisplay(closedCountedMinor ?? "", settings.currency) ?? closedCountedMinor ?? "—"}</span>
           </div>
-        ) : null}
+          {closedResult.expectedCashMinor !== undefined ? (
+            <>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-zinc-600">{t("closedExpected")}</span>
+                <span className="text-zinc-900">{formatMinorForDisplay(closedResult.expectedCashMinor, settings.currency) ?? closedResult.expectedCashMinor}</span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-zinc-600">{t("closedDifference")}</span>
+                <span className="text-zinc-900">{closedResult.cashDifferenceMinor ? (formatSignedMinor(closedResult.cashDifferenceMinor, settings.currency) ?? closedResult.cashDifferenceMinor) : "—"}</span>
+              </div>
+            </>
+          ) : null}
+        </div>
 
-        <Link href={backHref} className="text-sm font-medium text-zinc-900 underline">
+        <a href={backHref} className="text-sm font-medium text-zinc-900 underline">
           {t("backToRegisters")}
-        </Link>
+        </a>
       </div>
     );
   }
@@ -442,14 +447,19 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
         </div>
       </div>
 
+      {closedResult === null ? (
+        <PosRecentSales businessId={businessId} shiftId={shiftId} refreshToken={salesRefresh} />
+      ) : null}
+
       <PosCloseShiftPanel
         businessId={businessId}
         shiftId={shiftId}
         currency={settings.currency}
         canClose={canClose}
         blockedReason={closeBlockedReason}
-        onClosed={(result) => {
+        onClosed={(result, countedMinor) => {
           setClosedResult(result);
+          setClosedCountedMinor(countedMinor);
           try {
             removeCartRecord(storageKey);
           } catch {

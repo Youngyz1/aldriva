@@ -1,3 +1,5 @@
+import { isAllowedImageHostname } from "@/lib/image-host-rules.mjs";
+
 // Rejects known non-image media files (videos, audio).
 const NON_IMAGE_FILE_EXTENSION = /\.(mp4|m4v|mov|webm|mkv|avi|ogv|mp3|wav|m4a|flac)$/i;
 
@@ -27,25 +29,8 @@ export const PROXY_UNWRAP_RULES: ProxyUnwrapRule[] = [
   },
 ];
 
-function configuredMediaHostname(): string | null {
-  const value = process.env.NEXT_PUBLIC_MEDIA_BASE_URL;
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" ? url.hostname.toLowerCase() : null;
-  } catch {
-    return null;
-  }
-}
-
 function isAllowedImageHost(hostname: string) {
-  const normalized = hostname.toLowerCase();
-  const mediaHost = configuredMediaHostname();
-  return normalized === mediaHost ||
-    normalized === "supabase.co" ||
-    normalized === "supabase.in" ||
-    normalized.endsWith(".supabase.co") ||
-    normalized.endsWith(".supabase.in");
+  return isAllowedImageHostname(hostname, process.env.NEXT_PUBLIC_MEDIA_BASE_URL);
 }
 
 export function unwrapKnownImageProxy(url: URL): string | null {

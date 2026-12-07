@@ -1,5 +1,6 @@
 [
   "lib/__tests__/business-profile-rules.test.cjs",
+  "lib/__tests__/business-profile-details.test.cjs",
   "lib/__tests__/homepage-hero-card-eligibility.test.cjs",
   "lib/__tests__/homepage-hero-open-card-placement.test.cjs",
   "lib/__tests__/homepage-hero-requests.test.cjs",
@@ -457,5 +458,8 @@
   "lib/pos/__tests__/pos-sale-summary.test.ts",
   "lib/pos/__tests__/pos-tax-label.test.ts",
   "lib/pos/__tests__/pos-line-adjust.test.ts",
-  "lib/pos/__tests__/pos-close-shift-input.test.ts"
+  "lib/pos/__tests__/pos-close-shift-input.test.ts",
+  "lib/pos/__tests__/pos-receipt.test.ts",
+  "lib/pos/__tests__/pos-receipt-view.test.ts",
+  "lib/pos/__tests__/pos-receipt-guards.test.ts"
 ]
