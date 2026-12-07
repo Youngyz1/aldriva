@@ -856,6 +856,9 @@
       "ctaNow": "Faire un don",
       "trustPayWith": "Payez par carte, virement bancaire ou crypto",
       "trustSecuredBy": "Sécurisé par Bachs",
+      "methodCard": "Carte",
+      "methodBank": "Virement bancaire",
+      "methodCrypto": "Crypto",
       "legal": "En faisant un don, vous acceptez nos <terms>Conditions d'utilisation</terms> et notre <privacy>Politique de confidentialité</privacy>. Les paiements sont traités en toute sécurité par Bachs.",
       "receiptSentTo": "Un reçu et un certificat seront envoyés à {email}",
       "receiptPreparing": "Votre reçu est en cours de préparation."
@@ -1914,8 +1917,6 @@
     "unsupportedFileType": "Choisissez une image JPEG, PNG ou WebP.",
     "preparingImage": "Préparation...",
     "uploadingImage": "Envoi...",
-    "heroAlt": "Description de l’image de bannière",
-    "heroAltHelp": "Décrivez l’image pour les visiteurs qui utilisent un lecteur d’écran.",
     "tagsHelp": "Séparez les étiquettes par des virgules. Jusqu’à 8 étiquettes de 30 caractères chacune.",
     "tagCount": "{count} sur 8 étiquettes",
     "getDirections": "Obtenir l’itinéraire",
@@ -1983,7 +1984,7 @@
       "close": "Fermer",
       "previous": "Photo précédente",
       "next": "Photo suivante",
-      "position": "{current} sur {total}",
+      "position": "Photo {current} sur {total}",
       "uploader": {
         "queued": "En attente d’envoi",
         "processing": "Préparation de l’image",
