@@ -1,4 +1,5 @@
 import "server-only";
+import { after } from "next/server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { createBachsClient } from "@/lib/bachs";
 import {
@@ -7,6 +8,14 @@ import {
   validateBachsDonationPayment,
   verifyBachsWebhook,
 } from "@/lib/bachs-donation";
+import {
+  claimBachsDonationJobById,
+  processClaimedBachsDonationJob,
+} from "@/lib/bachs-donation-runner";
+
+// The inline pass can generate a receipt and certificate PDF and send three
+// emails, so it needs the same budget as the cron recovery route.
+export const maxDuration = 60;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -104,6 +113,39 @@ export async function POST(request: Request) {
       console.error("[bachs-webhook] Verified payment queued for fundraiser reconciliation.", {
         eventId: event.id,
       });
+    }
+
+    // Recorded payments are finished inline so the donor sees the comment,
+    // receipt, certificate, and organizer notice without waiting for cron. The
+    // cron route remains the safety net: it claims the same job lease, and any
+    // failure here is turned into retry state by the shared runner.
+    if (result.fundraiserFound && result.donationId) {
+      try {
+        after(async () => {
+          try {
+            const jobAdmin = createSupabaseAdmin();
+            const job = await claimBachsDonationJobById(jobAdmin, result.jobId);
+            if (!job) return;
+            await processClaimedBachsDonationJob(jobAdmin, job);
+          } catch (error) {
+            console.error(
+              "[bachs-webhook] Inline donation processing failed; the cron recovery job will retry.",
+              {
+                jobId: result.jobId,
+                errorName: error instanceof Error ? error.name : "UnknownError",
+              }
+            );
+          }
+        });
+      } catch (error) {
+        console.error(
+          "[bachs-webhook] Could not schedule inline donation processing; the cron recovery job will retry.",
+          {
+            jobId: result.jobId,
+            errorName: error instanceof Error ? error.name : "UnknownError",
+          }
+        );
+      }
     }
 
     return ack();

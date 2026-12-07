@@ -6,13 +6,24 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { updateBusiness } from "@/lib/actions/businesses";
 import { MediaUploadField } from "@/components/dashboard/website/builder/inspectors/common/MediaUploadField";
-import { ImageUploader } from "@/components/shared/ImageUploader";
+import Image from "next/image";
+import { ImageUploader, ImageUploaderMultiple } from "@/components/shared/ImageUploader";
+import type { ImageUploaderMultipleMessages } from "@/components/shared/ImageUploader";
 import { parseBusinessTagsInput } from "@/lib/business-profile-rules.mjs";
+import { BUSINESS_PROFILE_DAYS, BUSINESS_SOCIAL_PLATFORMS, createBusinessHoursEditorState, isValidBusinessTimezone, parseBusinessGallery, parseBusinessSocialLinks, validateBusinessGallery, validateBusinessOpeningHours, validateBusinessSocialLinks } from "@/lib/business-profile-details.mjs";
+import type { BusinessDayKey, BusinessHoursDay, BusinessSocialPlatform } from "@/lib/business-profile-details.mjs";
+import { safeAbsoluteImageSrc } from "@/lib/image-host-rules.mjs";
 import { INDUSTRIES, getCategoriesForIndustry, getBusinessTypesForCategory } from "@/lib/business-taxonomy";
 import { getBusinessOfferings } from "@/lib/business-offerings";
 import { getBuiltStorefrontFeaturesFromTemplates, storefrontFeatureForOffering } from "@/lib/storefront-features";
 import { FLAGSHIP_TEMPLATES } from "@/lib/website-template-v2";
 import { OfferingsFulfilmentWarning } from "@/components/dashboard/businesses/OfferingsFulfilmentWarning";
+
+function getIanaTimeZoneOptions(): string[] {
+  const intl = Intl as typeof Intl & { supportedValuesOf?: (key: "timeZone") => string[] };
+  const supported = intl.supportedValuesOf?.("timeZone") ?? [];
+  return [...new Set(["UTC", ...supported])].sort((left, right) => left.localeCompare(right));
+}
 
 type Business = {
   id: string;
@@ -23,8 +34,11 @@ type Business = {
   business_type: string | null;
   logo: string | null;
   hero_image: string | null;
-  hero_image_alt: string | null;
   tags: string[];
+  opening_hours: unknown;
+  timezone: string | null;
+  gallery: unknown;
+  social_links: unknown;
   website: string | null;
   email: string | null;
   phone: string | null;
@@ -53,6 +67,13 @@ export default function EditBusinessFormClient({
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [tagError, setTagError] = useState("");
+  const [hoursTouched, setHoursTouched] = useState(false);
+  const [hoursError, setHoursError] = useState("");
+  const [timezoneError, setTimezoneError] = useState("");
+  const [galleryError, setGalleryError] = useState("");
+  const [socialError, setSocialError] = useState("");
+  const [galleryUploadBusy, setGalleryUploadBusy] = useState(false);
+  const [timeZoneOptions] = useState(() => getIanaTimeZoneOptions());
 
   const [form, setForm] = useState({
     name: business.name,
@@ -62,8 +83,11 @@ export default function EditBusinessFormClient({
     business_type: business.business_type || "",
     logo: business.logo || "",
     hero_image: business.hero_image || "",
-    hero_image_alt: business.hero_image_alt || "",
     tagsText: (business.tags || []).join(", "),
+    opening_hours: createBusinessHoursEditorState(business.opening_hours),
+    timezone: business.timezone || "",
+    gallery: parseBusinessGallery(business.gallery) ?? [],
+    social_links: parseBusinessSocialLinks(business.social_links) ?? {},
     website: business.website || "",
     email: business.email || "",
     phone: business.phone || "",
@@ -77,18 +101,65 @@ export default function EditBusinessFormClient({
   });
   const builtFeatures = getBuiltStorefrontFeaturesFromTemplates(FLAGSHIP_TEMPLATES);
 
+  function updateBusinessHours(day: BusinessDayKey, schedule: BusinessHoursDay) {
+    setHoursTouched(true);
+    setHoursError("");
+    setForm((current) => ({ ...current, opening_hours: { ...current.opening_hours, [day]: schedule } }));
+  }
+
+  function moveGalleryPhoto(index: number, offset: number) {
+    const destination = index + offset;
+    setForm((current) => {
+      if (destination < 0 || destination >= current.gallery.length) return current;
+      const gallery = [...current.gallery];
+      [gallery[index], gallery[destination]] = [gallery[destination], gallery[index]];
+      return { ...current, gallery };
+    });
+  }
+
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    setHoursError("");
+    setTimezoneError("");
+    setGalleryError("");
+    setSocialError("");
+
     const parsedTags = parseBusinessTagsInput(form.tagsText);
     if (!parsedTags.valid) {
       setTagError(tProfile("tagErrors." + parsedTags.error));
       return;
     }
     setTagError("");
-    setLoading(true);
 
+    const timezoneValue = form.timezone === "" ? null : form.timezone;
+    if (!isValidBusinessTimezone(timezoneValue)) {
+      setTimezoneError(tProfile("hours.timeZoneInvalid"));
+      return;
+    }
+    const hoursResult = validateBusinessOpeningHours(form.opening_hours);
+    if (hoursTouched && !hoursResult.valid) {
+      setHoursError(tProfile(hoursResult.error === "overlap" ? "hours.overlap" : "hours.invalid"));
+      return;
+    }
+    const galleryResult = validateBusinessGallery(form.gallery);
+    if (!galleryResult.valid) {
+      setGalleryError(tProfile(galleryResult.error === "too_many" ? "gallery.tooMany" : galleryResult.error === "invalid_alt" ? "gallery.invalidAlt" : "gallery.invalidUrl"));
+      return;
+    }
+    const socialDraft = Object.fromEntries(
+      Object.entries(form.social_links)
+        .filter(([, url]) => typeof url === "string" && url.trim())
+        .map(([platform, url]) => [platform, (url as string).trim()])
+    ) as Partial<Record<BusinessSocialPlatform, string>>;
+    const socialResult = validateBusinessSocialLinks(socialDraft);
+    if (!socialResult.valid) {
+      setSocialError(tProfile("social.invalid"));
+      return;
+    }
+
+    setLoading(true);
     const res = await updateBusiness(business.id, {
       name: form.name,
       description: form.description,
@@ -97,8 +168,11 @@ export default function EditBusinessFormClient({
       business_type: form.business_type || null,
       logo: form.logo || null,
       hero_image: form.hero_image || null,
-      hero_image_alt: form.hero_image_alt.trim() || null,
       tags: parsedTags.tags,
+      opening_hours: hoursTouched && hoursResult.valid ? hoursResult.hours : undefined,
+      timezone: timezoneValue,
+      gallery: galleryResult.gallery,
+      social_links: socialResult.links,
       website: form.website || null,
       email: form.email || null,
       phone: form.phone || null,
@@ -117,9 +191,8 @@ export default function EditBusinessFormClient({
       const decision = (res as any).decision as string | undefined;
       const message = (res as any).message as string | undefined;
       if (decision === "re_screen_queued") {
-        setSuccess(message || "Your changes are under review — listing queued for manual review.");
+        setSuccess(message || "Your listing is under review — usually within minutes.");
         setError("");
-        // Stay on edit page so owner can see queued state, but also allow navigation
         setTimeout(() => {
           router.push("/dashboard/businesses");
           router.refresh();
@@ -131,6 +204,14 @@ export default function EditBusinessFormClient({
       }
       router.push("/dashboard/businesses");
       router.refresh();
+    } else if (res.error === "business_profile_timezone_invalid") {
+      setTimezoneError(tProfile("hours.timeZoneDatabaseError"));
+    } else if (res.error === "business_profile_hours_invalid") {
+      setHoursError(tProfile("hours.databaseError"));
+    } else if (res.error === "business_profile_gallery_invalid") {
+      setGalleryError(tProfile("gallery.databaseError"));
+    } else if (res.error === "business_profile_social_links_invalid") {
+      setSocialError(tProfile("social.invalid"));
     } else {
       setError(res.error || "Failed to update business details");
     }
@@ -387,18 +468,6 @@ export default function EditBusinessFormClient({
             />
           </div>
           <div>
-            <label htmlFor="business-hero-alt" className="mb-1 block text-sm font-semibold text-zinc-700">{tProfile("heroAlt")}</label>
-            <input
-              id="business-hero-alt"
-              type="text"
-              value={form.hero_image_alt}
-              onChange={(event) => setForm((prev) => ({ ...prev, hero_image_alt: event.target.value }))}
-              aria-describedby="business-hero-alt-help"
-              className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
-            />
-            <p id="business-hero-alt-help" className="mt-1 text-sm leading-5 text-zinc-600">{tProfile("heroAltHelp")}</p>
-          </div>
-          <div>
             <label htmlFor="business-profile-tags" className="mb-1 block text-sm font-semibold text-zinc-700">{tProfile("tags")}</label>
             <textarea
               id="business-profile-tags"
@@ -419,6 +488,236 @@ export default function EditBusinessFormClient({
             </div>
             {tagError && <p id="business-profile-tags-error" role="alert" className="mt-2 text-sm font-semibold text-red-700">{tagError}</p>}
           </div>
+        </section>
+
+        <section className="space-y-5 border-t border-zinc-200 pt-6" aria-labelledby="business-hours-editor-heading">
+          <div>
+            <h2 id="business-hours-editor-heading" className="text-lg font-bold text-slate-900">{tProfile("hours.title")}</h2>
+            <p className="mt-1 text-sm leading-6 text-slate-600">{tProfile("hours.help")}</p>
+          </div>
+          <div>
+            <label htmlFor="business-timezone" className="mb-1 block text-sm font-semibold text-zinc-700">{tProfile("hours.timeZone")}</label>
+            <input
+              id="business-timezone"
+              type="text"
+              list="business-timezone-options"
+              value={form.timezone}
+              onChange={(event) => {
+                setForm((current) => ({ ...current, timezone: event.target.value }));
+                setTimezoneError("");
+              }}
+              placeholder={tProfile("hours.timeZonePlaceholder")}
+              autoComplete="off"
+              aria-invalid={Boolean(timezoneError)}
+              aria-describedby={timezoneError ? "business-timezone-help business-timezone-error" : "business-timezone-help"}
+              className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+            />
+            <datalist id="business-timezone-options">
+              {timeZoneOptions.map((timeZone) => <option key={timeZone} value={timeZone} />)}
+            </datalist>
+            <p id="business-timezone-help" className="mt-1 text-sm leading-5 text-zinc-600">{tProfile("hours.timeZoneHelp")}</p>
+            {timezoneError && <p id="business-timezone-error" role="alert" className="mt-2 text-sm font-semibold text-red-700">{timezoneError}</p>}
+          </div>
+          <div className="divide-y divide-zinc-200">
+            {BUSINESS_PROFILE_DAYS.map((day) => {
+              const schedule = form.opening_hours[day];
+              const closed = !schedule || "closed" in schedule;
+              const ranges = schedule && "ranges" in schedule ? schedule.ranges : [];
+              const open24 = ranges.length === 1 && ranges[0].open === "00:00" && ranges[0].close === "23:59";
+              return (
+                <fieldset key={day} className="space-y-3 py-4" aria-describedby={hoursError ? "business-hours-error" : undefined}>
+                  <legend className="mb-2 text-base font-bold text-zinc-900">{tProfile("hours.days." + day)}</legend>
+                  <div className="flex flex-wrap gap-x-6 gap-y-2">
+                    <label className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-zinc-800">
+                      <input
+                        type="checkbox"
+                        checked={closed}
+                        onChange={(event) => updateBusinessHours(day, event.target.checked ? { closed: true } : { ranges: [{ open: "09:00", close: "17:00" }] })}
+                        className="h-4 w-4 accent-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                      />
+                      {tProfile("hours.closed")}
+                    </label>
+                    {!closed && (
+                      <label className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-zinc-800">
+                        <input
+                          type="checkbox"
+                          checked={open24}
+                          onChange={(event) => updateBusinessHours(day, event.target.checked ? { ranges: [{ open: "00:00", close: "23:59" }] } : { ranges: [{ open: "09:00", close: "17:00" }] })}
+                          className="h-4 w-4 accent-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                        />
+                        <span>{tProfile("hours.open24")} <span className="block text-xs font-medium text-zinc-600">{tProfile("hours.open24Help")}</span></span>
+                      </label>
+                    )}
+                  </div>
+                  {!closed && !open24 && (
+                    <div className="space-y-3 pl-1 sm:pl-4">
+                      {ranges.map((range, index) => (
+                        <div key={day + "-" + index} className="flex flex-wrap items-end gap-3">
+                          <div className="min-w-[8rem] flex-1">
+                            <label htmlFor={"business-hours-open-" + day + "-" + index} className="mb-1 block text-sm font-medium text-zinc-700">{tProfile("hours.openTime")}</label>
+                            <input
+                              id={"business-hours-open-" + day + "-" + index}
+                              type="time"
+                              value={range.open}
+                              onChange={(event) => {
+                                const next = [...ranges];
+                                next[index] = { ...range, open: event.target.value };
+                                updateBusinessHours(day, { ranges: next });
+                              }}
+                              aria-invalid={Boolean(hoursError)}
+                              className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 text-base text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                            />
+                          </div>
+                          <div className="min-w-[8rem] flex-1">
+                            <label htmlFor={"business-hours-close-" + day + "-" + index} className="mb-1 block text-sm font-medium text-zinc-700">{tProfile("hours.closeTime")}</label>
+                            <input
+                              id={"business-hours-close-" + day + "-" + index}
+                              type="time"
+                              value={range.close}
+                              onChange={(event) => {
+                                const next = [...ranges];
+                                next[index] = { ...range, close: event.target.value };
+                                updateBusinessHours(day, { ranges: next });
+                              }}
+                              aria-invalid={Boolean(hoursError)}
+                              className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 text-base text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                            />
+                          </div>
+                          {ranges.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => updateBusinessHours(day, { ranges: ranges.filter((_, rangeIndex) => rangeIndex !== index) })}
+                              className="min-h-11 rounded-xl border border-zinc-300 px-3 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                            >
+                              {tProfile("hours.removeRange")}
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => updateBusinessHours(day, { ranges: [...ranges, { open: "", close: "" }] })}
+                        className="min-h-11 rounded-xl px-2 text-sm font-semibold text-orange-800 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                      >
+                        {tProfile("hours.addRange")}
+                      </button>
+                    </div>
+                  )}
+                </fieldset>
+              );
+            })}
+          </div>
+          {hoursError && <p id="business-hours-error" role="alert" className="text-sm font-semibold text-red-700">{hoursError}</p>}
+        </section>
+
+        <section className="space-y-4 border-t border-zinc-200 pt-6" aria-labelledby="business-gallery-editor-heading">
+          <div>
+            <h2 id="business-gallery-editor-heading" className="text-lg font-bold text-slate-900">{tProfile("gallery.title")}</h2>
+            <p className="mt-1 text-sm leading-6 text-slate-600">{tProfile("gallery.help")}</p>
+            <p className="mt-1 text-sm text-zinc-600">{tProfile("gallery.limit", { count: form.gallery.length })}</p>
+          </div>
+          <ImageUploaderMultiple
+            bucket="cms-media"
+            folder={tenantId + "/business-profile/gallery"}
+            maxFiles={Math.max(0, 12 - form.gallery.length)}
+            maxLongEdge={1600}
+            label={tProfile("gallery.uploadLabel")}
+            hint={tProfile("gallery.uploadHint")}
+            disabled={form.gallery.length >= 12}
+            onBusyChange={setGalleryUploadBusy}
+            messages={{
+              queued: tProfile("gallery.uploader.queued"),
+              processing: tProfile("gallery.uploader.processing"),
+              uploading: tProfile("gallery.uploader.uploading"),
+              complete: tProfile("gallery.uploader.complete"),
+              retry: tProfile("gallery.uploader.retry"),
+              remove: tProfile("gallery.uploader.remove"),
+              unsupportedType: tProfile("gallery.uploader.unsupportedType"),
+              heicUnsupported: tProfile("gallery.uploader.heicUnsupported"),
+              overflow: (count) => tProfile("gallery.uploader.overflow", { count }),
+            } satisfies ImageUploaderMultipleMessages}
+            onUploaded={(url) => {
+              const safeUrl = safeAbsoluteImageSrc(url);
+              if (!safeUrl) {
+                setGalleryError(tProfile("gallery.invalidUrl"));
+                return;
+              }
+              setForm((current) => current.gallery.length >= 12 ? current : { ...current, gallery: [...current.gallery, { url: safeUrl, alt: "" }] });
+              setGalleryError("");
+            }}
+          />
+          {galleryUploadBusy && <p role="status" className="text-sm font-medium text-zinc-700">{tProfile("gallery.uploader.uploading")}</p>}
+          <p className="text-sm leading-5 text-zinc-600">{tProfile("gallery.removedStorageNote")}</p>
+          {form.gallery.length > 0 && (
+            <ol className="divide-y divide-zinc-200">
+              {form.gallery.map((photo, index) => {
+                const safeUrl = safeAbsoluteImageSrc(photo.url);
+                return (
+                  <li key={photo.url + ":" + index} className="grid gap-3 py-4 sm:grid-cols-[10rem_minmax(0,1fr)]">
+                    <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-zinc-100">
+                      {safeUrl ? <Image src={safeUrl} alt={photo.alt} fill unoptimized sizes="160px" className="object-cover" /> : <span className="flex h-full items-center justify-center px-3 text-sm text-zinc-600">{tProfile("gallery.invalidUrl")}</span>}
+                    </div>
+                    <div className="min-w-0 space-y-2">
+                      <label htmlFor={"business-gallery-alt-" + index} className="block text-sm font-semibold text-zinc-700">{tProfile("gallery.altLabel", { number: index + 1 })}</label>
+                      <input
+                        id={"business-gallery-alt-" + index}
+                        type="text"
+                        value={photo.alt}
+                        maxLength={300}
+                        onChange={(event) => setForm((current) => ({
+                          ...current,
+                          gallery: current.gallery.map((item, itemIndex) => itemIndex === index ? { ...item, alt: event.target.value } : item),
+                        }))}
+                        aria-invalid={Boolean(galleryError)}
+                        aria-describedby={galleryError ? "business-gallery-alt-help-" + index + " business-gallery-error" : "business-gallery-alt-help-" + index}
+                        className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                      />
+                      <p id={"business-gallery-alt-help-" + index} className="text-sm text-zinc-600">{tProfile("gallery.altHelp")}</p>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" disabled={index === 0} onClick={() => moveGalleryPhoto(index, -1)} className="min-h-11 rounded-xl border border-zinc-300 px-3 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 disabled:opacity-50">{tProfile("gallery.moveUp", { number: index + 1 })}</button>
+                        <button type="button" disabled={index === form.gallery.length - 1} onClick={() => moveGalleryPhoto(index, 1)} className="min-h-11 rounded-xl border border-zinc-300 px-3 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 disabled:opacity-50">{tProfile("gallery.moveDown", { number: index + 1 })}</button>
+                        <button type="button" onClick={() => setForm((current) => ({ ...current, gallery: current.gallery.filter((_, itemIndex) => itemIndex !== index) }))} className="min-h-11 rounded-xl px-3 text-sm font-semibold text-red-700 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600">{tProfile("gallery.remove", { number: index + 1 })}</button>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          {galleryError && <p id="business-gallery-error" role="alert" className="text-sm font-semibold text-red-700">{galleryError}</p>}
+        </section>
+
+        <section className="space-y-4 border-t border-zinc-200 pt-6" aria-labelledby="business-social-editor-heading">
+          <div>
+            <h2 id="business-social-editor-heading" className="text-lg font-bold text-slate-900">{tProfile("social.title")}</h2>
+            <p className="mt-1 text-sm leading-6 text-slate-600">{tProfile("social.help")}</p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {BUSINESS_SOCIAL_PLATFORMS.map((platform) => {
+              const id = "business-social-" + platform;
+              return (
+                <div key={platform}>
+                  <label htmlFor={id} className="mb-1 block text-sm font-semibold text-zinc-700">{tProfile("social.platforms." + platform)}</label>
+                  <input
+                    id={id}
+                    type="text"
+                    inputMode="url"
+                    autoComplete="url"
+                    value={form.social_links[platform] || ""}
+                    onChange={(event) => {
+                      setForm((current) => ({ ...current, social_links: { ...current.social_links, [platform]: event.target.value } }));
+                      setSocialError("");
+                    }}
+                    aria-invalid={Boolean(socialError)}
+                    aria-describedby={socialError ? "business-social-help business-social-error" : "business-social-help"}
+                    className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <p id="business-social-help" className="text-sm text-zinc-600">{tProfile("social.help")}</p>
+          {socialError && <p id="business-social-error" role="alert" className="text-sm font-semibold text-red-700">{socialError}</p>}
         </section>
 
         <section className="space-y-4 border-t border-zinc-200 pt-6" aria-labelledby="business-offerings-heading">
@@ -494,7 +793,7 @@ export default function EditBusinessFormClient({
           </Link>
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || galleryUploadBusy}
             className="rounded-xl bg-orange-600 px-6 py-2.5 text-sm font-black text-white hover:bg-orange-700 disabled:opacity-50 transition"
           >
             {loading ? "Saving Changes..." : "Save Changes"}

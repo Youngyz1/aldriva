@@ -174,6 +174,6 @@ export async function closePosShift(input: {
     console.error("[closePosShift] code=invalid_shape hint=none");
     return posFail("generic_error");
   }
-  revalidatePath(`/dashboard/businesses/${input.businessId}/pos`);
+  // No revalidate here: it would re-render the register page and unmount the closed panel.
   return posOk(mapped);
 }

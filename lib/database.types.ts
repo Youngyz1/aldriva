@@ -119,6 +119,10 @@ export type Database = {
           logo: string | null
           hero_image: string | null
           hero_image_alt: string | null
+          opening_hours: Json
+          timezone: string | null
+          gallery: Json
+          social_links: Json
           tags: string[]
           name: string
           offerings: string[]
@@ -151,6 +155,10 @@ export type Database = {
           logo?: string | null
           hero_image?: string | null
           hero_image_alt?: string | null
+          opening_hours?: Json
+          timezone?: string | null
+          gallery?: Json
+          social_links?: Json
           tags?: string[]
           name: string
           offerings?: string[]
@@ -183,6 +191,10 @@ export type Database = {
           logo?: string | null
           hero_image?: string | null
           hero_image_alt?: string | null
+          opening_hours?: Json
+          timezone?: string | null
+          gallery?: Json
+          social_links?: Json
           tags?: string[]
           name?: string
           offerings?: string[]

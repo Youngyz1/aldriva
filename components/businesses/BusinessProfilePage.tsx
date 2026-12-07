@@ -6,9 +6,16 @@ import { connection } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
 import ArticleCard from "@/components/ArticleCard";
 import { BusinessProfileActionBar } from "@/components/businesses/BusinessProfileActionBar";
+import { BusinessProfileGallery } from "@/components/businesses/BusinessProfileGallery";
+import { BusinessProfileHours } from "@/components/businesses/BusinessProfileHours";
+import { BusinessProfileSocialLinks } from "@/components/businesses/BusinessProfileSocialLinks";
+import { BusinessProfileOfferingsSection } from "@/components/businesses/BusinessProfileOfferingsSection";
+import { getBusinessProfileOfferings } from "@/lib/business-profile-offerings";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { createSupabaseServer } from "@/lib/supabase-server";
-import { buildBusinessProfileActions, getBusinessShareImage } from "@/lib/business-profile-rules.mjs";
+import { buildBusinessProfileActions, getBusinessShareImage, validateBusinessTags } from "@/lib/business-profile-rules.mjs";
+import { formatBusinessTime, getBusinessDayKey, getBusinessOpeningStatus, isValidBusinessTimezone, parseBusinessGallery, parseBusinessOpeningHours, parseBusinessSocialLinks } from "@/lib/business-profile-details.mjs";
+import { safeImageSrc } from "@/lib/image-url";
 import { compactJsonLd, jsonLdScriptValue } from "@/lib/structured-data";
 import { getSiteUrl } from "@/lib/site-url";
 
@@ -27,7 +34,7 @@ async function getBusinessBySlug(slug: string) {
 
   const { data: ownerProfile } = await adminClient
     .from("profiles")
-    .select("display_name, avatar_url")
+    .select("display_name")
     .eq("id", business.owner_id)
     .maybeSingle();
   const { data: { user } } = await userClient.auth.getUser();
@@ -52,10 +59,44 @@ async function getBusinessBySlug(slug: string) {
     .eq("visibility", "public")
     .order("published_at", { ascending: false });
 
+  const safeHeroImage = safeImageSrc(typeof business.hero_image === "string" ? business.hero_image : null);
+  const safeLogo = safeImageSrc(typeof business.logo === "string" ? business.logo : null);
+  const tagResult = validateBusinessTags(business.tags);
+  const timezone = typeof business.timezone === "string" && isValidBusinessTimezone(business.timezone)
+    ? business.timezone
+    : null;
+
+  // Keep service-role-only columns on the server. Only return fields intended for the public profile.
+  const publicBusiness = {
+    id: business.id,
+    slug: business.slug,
+    name: business.name,
+    description: typeof business.description === "string" ? business.description : "",
+    industry: business.industry,
+    category: business.category,
+    hero_image: safeHeroImage,
+    logo: safeLogo,
+    tags: tagResult.valid ? tagResult.tags : [],
+    opening_hours: parseBusinessOpeningHours(business.opening_hours),
+    timezone,
+    gallery: parseBusinessGallery(business.gallery),
+    social_links: parseBusinessSocialLinks(business.social_links),
+    website: typeof business.website === "string" ? business.website : null,
+    phone: typeof business.phone === "string" ? business.phone : null,
+    email: typeof business.email === "string" ? business.email : null,
+    address: typeof business.address === "string" ? business.address : null,
+    city: typeof business.city === "string" ? business.city : null,
+    state: typeof business.state === "string" ? business.state : null,
+    country: typeof business.country === "string" ? business.country : null,
+  };
+
   return {
-    business,
+    business: publicBusiness,
+    businessId: business.id,
+    organizerId: typeof business.organizer_id === "string" ? business.organizer_id : null,
     ownerProfile,
     isAuthorized,
+    previewStatus: isAuthorized ? business.status : null,
     isRestricted: business.status !== "active",
     isFlagged: business.is_flagged === true,
     articles: articles || [],
@@ -76,7 +117,10 @@ export async function getBusinessProfileMetadata(slug: string): Promise<Metadata
   const siteUrl = getSiteUrl();
   const title = business.seo_title || business.name + " — Aldriva Directory";
   const description = business.seo_description || (business.description || "").slice(0, 160);
-  const shareImage = getBusinessShareImage(business.hero_image, business.logo);
+  const shareImage = getBusinessShareImage(
+    safeImageSrc(typeof business.hero_image === "string" ? business.hero_image : null),
+    safeImageSrc(typeof business.logo === "string" ? business.logo : null),
+  );
   return {
     title: business.name + " — Aldriva Directory",
     description,
@@ -95,14 +139,43 @@ export async function BusinessProfilePage({ params }: Params) {
   const result = await getBusinessBySlug(slug);
   if (!result || ((result.isRestricted || result.isFlagged) && !result.isAuthorized)) notFound();
 
-  const { business, ownerProfile, isAuthorized, isRestricted, isFlagged, articles } = result;
+  const { business, ownerProfile, isAuthorized, previewStatus, isRestricted, isFlagged, articles } = result;
   const t = await getTranslations("BusinessProfile");
   const locale = await getLocale();
+  const dayLabels = {
+    mon: t("hours.days.mon"), tue: t("hours.days.tue"), wed: t("hours.days.wed"),
+    thu: t("hours.days.thu"), fri: t("hours.days.fri"), sat: t("hours.days.sat"), sun: t("hours.days.sun"),
+  };
   const directoryHref = locale === "en" ? "/businesses" : "/" + locale + "/businesses";
+  const actions = buildBusinessProfileActions(business);
+  const offerings = await getBusinessProfileOfferings({
+    businessId: result.businessId,
+    organizerId: result.organizerId,
+    locale,
+    contactActions: actions,
+    enquiryMessage: (name) => t("offerings.enquireMessage", { name }),
+  });
+  const websiteAction = actions.find((action) => action.kind === "website");
   const shareImage = getBusinessShareImage(business.hero_image, business.logo);
   const heroImage = business.hero_image;
   const logo = business.logo;
-  const tags: string[] = Array.isArray(business.tags) ? business.tags.filter((tag: unknown): tag is string => typeof tag === "string") : [];
+  const tags = business.tags;
+  const openingHours = business.opening_hours;
+  const validTimezone = typeof business.timezone === "string" && isValidBusinessTimezone(business.timezone);
+  const openingStatus = openingHours && validTimezone
+    ? getBusinessOpeningStatus(openingHours, business.timezone)
+    : null;
+  let openingStatusLabel = "";
+  if (openingStatus?.isOpen24Hours) {
+    openingStatusLabel = t("hours.open24");
+  } else if (openingStatus?.isOpen) {
+    openingStatusLabel = t("hours.statusOpen");
+  } else if (openingStatus) {
+    openingStatusLabel = t("hours.statusClosed");
+  }
+  const today = validTimezone ? getBusinessDayKey(new Date(), business.timezone) : null;
+  const gallery = business.gallery ?? [];
+  const socialLinks = business.social_links ?? {};
   const fullAddress = [business.address, business.city, business.state, business.country]
     .filter((part) => typeof part === "string" && part.trim())
     .join(", ");
@@ -114,7 +187,7 @@ export async function BusinessProfilePage({ params }: Params) {
     image: shareImage || undefined,
     telephone: business.phone || undefined,
     email: business.email || undefined,
-    url: business.website || getSiteUrl() + "/businesses/" + business.slug,
+    url: websiteAction?.href || getSiteUrl() + "/businesses/" + business.slug,
     address: {
       "@type": "PostalAddress",
       streetAddress: business.address || undefined,
@@ -123,7 +196,12 @@ export async function BusinessProfilePage({ params }: Params) {
       addressCountry: business.country || undefined,
     },
   });
-  const actions = buildBusinessProfileActions(business);
+  const directionsAction = actions.find((action) => action.kind === "directions");
+  const hasContactDetails = Boolean(business.phone || business.email);
+  const hasOwner = Boolean(ownerProfile?.display_name);
+  const hasContactSection = hasContactDetails || Boolean(fullAddress) || hasOwner;
+  const hasProfileContent = Boolean(business.description.trim() || (openingHours && Object.keys(openingHours).length > 0) || gallery.length || Object.keys(socialLinks).length);
+  const hasAsideContent = hasContactSection;
 
   return (
     <>
@@ -136,7 +214,7 @@ export async function BusinessProfilePage({ params }: Params) {
         {isAuthorized && (isRestricted || isFlagged) && (
           <div role="status" className="mt-5 border-l-4 border-orange-700 bg-orange-50 px-4 py-3 text-sm leading-relaxed text-zinc-800">
             <strong className="font-bold">{t("previewMode")}</strong>{" "}
-            {isRestricted && <span>{t("restrictedStatus", { status: business.status })} </span>}
+            {isRestricted && previewStatus && <span>{t("restrictedStatus", { status: previewStatus })} </span>}
             {isFlagged && <span>{t("flaggedStatus")}</span>}
           </div>
         )}
@@ -146,7 +224,7 @@ export async function BusinessProfilePage({ params }: Params) {
             {heroImage ? (
               <Image
                 src={heroImage}
-                alt={business.hero_image_alt?.trim() || business.name}
+                alt={business.name}
                 fill
                 unoptimized
                 sizes="(max-width: 1080px) 100vw, 1080px"
@@ -183,6 +261,21 @@ export async function BusinessProfilePage({ params }: Params) {
                     {tags.map((tag) => <li key={tag} className="rounded-full bg-orange-50 px-3 py-1 text-sm font-semibold text-orange-900">{tag}</li>)}
                   </ul>
                 )}
+                {openingStatus && (
+                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-bold" aria-live="polite">
+                    <span className={openingStatus.isOpen ? "text-green-800" : "text-zinc-700"}>
+                      {openingStatusLabel}
+                    </span>
+                    {!openingStatus.isOpen && openingStatus.nextOpen && (
+                      <span className="font-medium text-zinc-600">
+                        {t("hours.opensAt", {
+                          day: dayLabels[openingStatus.nextOpen.day],
+                          time: formatBusinessTime(openingStatus.nextOpen.minuteOfDay, locale),
+                        })}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
             {isAuthorized && (
@@ -212,22 +305,98 @@ export async function BusinessProfilePage({ params }: Params) {
           />
         </div>
 
-        <div className="mt-8 grid w-full min-w-0 gap-9 md:grid-cols-[minmax(0,1.6fr)_minmax(240px,0.8fr)] md:gap-12">
-          <section aria-labelledby="business-about-heading">
-            <h2 id="business-about-heading" className="text-xl font-bold tracking-tight text-zinc-950">{t("about")}</h2>
-            <p className="mt-3 whitespace-pre-line text-base leading-7 text-zinc-700">{business.description}</p>
-          </section>
+        <BusinessProfileOfferingsSection
+          groups={offerings}
+          businessName={business.name}
+          logoUrl={logo}
+          labels={{
+            title: t("offerings.title"),
+            products: t("offerings.products"),
+            services: t("offerings.services"),
+            menu: t("offerings.menu"),
+            rentals: t("offerings.rentals"),
+            contactForPrice: t("offerings.contactForPrice"),
+            from: t("offerings.from"),
+            available: t("offerings.available"),
+            soldOut: t("offerings.soldOut"),
+            booking: t("offerings.booking"),
+            viewProduct: t("offerings.viewProduct"),
+            viewService: t("offerings.viewService"),
+            viewMenu: t("offerings.viewMenu"),
+            bookRental: t("offerings.bookRental"),
+            enquireWhatsApp: t("offerings.enquireWhatsApp"),
+            callToEnquire: t("offerings.callToEnquire"),
+            imageFallback: t("offerings.imageFallback"),
+          }}
+        />
 
-          <section aria-labelledby="business-contact-heading" className="min-w-0 border-t border-zinc-200 pt-5 md:border-t-0 md:border-l md:pl-7 md:pt-0">
-            <h2 id="business-contact-heading" className="text-lg font-bold text-zinc-950">{t("contactLocation")}</h2>
-            <dl className="mt-4 space-y-4">
-              {business.phone && <div><dt className="text-sm font-semibold text-zinc-500">{t("phone")}</dt><dd className="mt-0.5 break-all text-base text-zinc-800">{business.phone}</dd></div>}
-              {business.email && <div><dt className="text-sm font-semibold text-zinc-500">{t("email")}</dt><dd className="mt-0.5 break-all text-base text-zinc-800">{business.email}</dd></div>}
-              {fullAddress && <div><dt className="text-sm font-semibold text-zinc-500">{t("address")}</dt><dd className="mt-0.5 text-base leading-6 text-zinc-800">{fullAddress}</dd></div>}
-              <div><dt className="text-sm font-semibold text-zinc-500">{t("owner")}</dt><dd className="mt-0.5 text-base text-zinc-800">{ownerProfile?.display_name || t("communityPartner")}</dd></div>
-            </dl>
-          </section>
-        </div>
+        {(hasProfileContent || hasAsideContent) && <div className={"mt-8 grid w-full min-w-0 gap-9 md:gap-12 " + (hasProfileContent && hasAsideContent ? "md:grid-cols-[minmax(0,1.6fr)_minmax(240px,0.8fr)]" : "md:grid-cols-1")}>
+          {hasProfileContent && <div className="min-w-0 space-y-8">
+            {business.description.trim() && (
+              <section aria-labelledby="business-about-heading">
+                <h2 id="business-about-heading" className="text-xl font-bold tracking-tight text-zinc-950">{t("about")}</h2>
+                <p className="mt-3 whitespace-pre-line text-base leading-7 text-zinc-700">{business.description}</p>
+              </section>
+            )}
+
+            {openingHours && Object.keys(openingHours).length > 0 && (
+              <BusinessProfileHours
+                hours={openingHours}
+                locale={locale}
+                today={today}
+                labels={{
+                  title: t("hours.title"),
+                  today: t("hours.today"),
+                  closed: t("hours.closed"),
+                  open24: t("hours.open24"),
+                  days: dayLabels,
+                }}
+              />
+            )}
+
+            {gallery.length > 0 && (
+              <BusinessProfileGallery
+                photos={gallery}
+                labels={{
+                  title: t("gallery.title"), viewerTitle: t("gallery.viewerTitle"), close: t("gallery.close"),
+                  previous: t("gallery.previous"), next: t("gallery.next"), position: t.raw("gallery.position"),
+                }}
+              />
+            )}
+
+            {Object.keys(socialLinks).length > 0 && (
+              <BusinessProfileSocialLinks links={socialLinks} labels={{ title: t("social.title"), platforms: {
+                facebook: t("social.platforms.facebook"), instagram: t("social.platforms.instagram"),
+                x: t("social.platforms.x"), tiktok: t("social.platforms.tiktok"),
+                youtube: t("social.platforms.youtube"), linkedin: t("social.platforms.linkedin"),
+              } }} />
+            )}
+          </div>}
+
+          {hasAsideContent && <div className={"min-w-0 border-t border-zinc-200 pt-5 md:border-t-0 md:pt-0 " + (hasProfileContent ? "md:border-l md:pl-7" : "")}>
+            {hasContactSection && (
+              <section aria-labelledby="business-contact-heading">
+                <h2 id="business-contact-heading" className="text-lg font-bold text-zinc-950">{t("contactDetails")}</h2>
+                <dl className="mt-4 space-y-4">
+                  {business.phone && <div><dt className="text-sm font-semibold text-zinc-500">{t("phone")}</dt><dd className="mt-0.5 break-all text-base text-zinc-800">{business.phone}</dd></div>}
+                  {business.email && <div><dt className="text-sm font-semibold text-zinc-500">{t("email")}</dt><dd className="mt-0.5 break-all text-base text-zinc-800">{business.email}</dd></div>}
+                  <div><dt className="text-sm font-semibold text-zinc-500">{t("owner")}</dt><dd className="mt-0.5 text-base text-zinc-800">{ownerProfile?.display_name || t("communityPartner")}</dd></div>
+                </dl>
+              </section>
+            )}
+
+            {fullAddress && directionsAction?.href && (
+              <section aria-labelledby="business-location-heading" className={hasContactSection ? "mt-8 border-t border-zinc-200 pt-6" : ""}>
+                <h2 id="business-location-heading" className="text-lg font-bold text-zinc-950">{t("location")}</h2>
+                <p className="mt-3 text-base leading-6 text-zinc-700">{fullAddress}</p>
+                <a href={directionsAction.href} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl border border-zinc-300 px-4 text-sm font-bold text-zinc-800 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2">
+                  {t("getDirections")}
+                </a>
+              </section>
+            )}
+
+          </div>}
+        </div>}
 
         {articles.length > 0 && (
           <section aria-labelledby="business-articles-heading" className="mt-10 border-t border-zinc-200 pt-7">
