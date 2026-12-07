@@ -1,0 +1,379 @@
+import { createSupabaseAdmin } from "@/lib/supabase-admin";
+import { safeImageSrc } from "@/lib/image-url";
+import { formatMoney } from "@/lib/money";
+import {
+  BUSINESS_PROFILE_OFFERING_LIMIT,
+  buildBusinessProfileOfferingAction,
+  getExplicitBusinessProfileCurrency,
+  normalizeBusinessProfileCurrency,
+  resolveBusinessProfileOfferingPrice,
+} from "@/lib/business-profile-offerings-rules.mjs";
+
+export type BusinessProfileOfferingType = "products" | "services" | "menu" | "rentals";
+export type BusinessProfileOfferingActionKind = "product" | "service" | "menu" | "rental" | "whatsapp" | "call";
+
+export interface BusinessProfileOffering {
+  id: string;
+  title: string;
+  description: string | null;
+  imageUrl: string | null;
+  eyebrow?: string | null;
+  priceKind: "amount" | "contact" | "hidden";
+  priceText?: string;
+  priceIsFrom?: boolean;
+  availability: "available" | "soldOut" | "booking";
+  action: { kind: BusinessProfileOfferingActionKind; href: string } | null;
+}
+
+export interface BusinessProfileOfferingGroup {
+  type: BusinessProfileOfferingType;
+  items: BusinessProfileOffering[];
+}
+
+type ContactAction = { kind: string; href: string | null };
+type WebsiteInfo = { slug: string; publishedPages: string[]; currency: string | null } | null;
+
+function isMissingSchema(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { code?: unknown; message?: unknown };
+  if (candidate.code === "42P01" || candidate.code === "42703" || candidate.code === "PGRST204") return true;
+  return typeof candidate.message === "string" &&
+    (candidate.message.includes("does not exist") || candidate.message.includes("schema cache"));
+}
+
+function cleanText(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function firstProductImage(value: unknown): string | null {
+  if (!Array.isArray(value)) return null;
+  return value.find((entry): entry is string => typeof entry === "string" && Boolean(entry.trim())) ?? null;
+}
+
+function publicPrice(
+  type: BusinessProfileOfferingType,
+  amount: unknown,
+  itemCurrency: unknown,
+  siteCurrency: string | null,
+  locale: string,
+) {
+  const price = resolveBusinessProfileOfferingPrice(type, amount, itemCurrency, siteCurrency);
+  if (price.kind !== "amount") return price;
+  return {
+    kind: "amount" as const,
+    text: formatMoney(price.amount, price.currency, locale),
+    from: price.from,
+  };
+}
+
+function makeOffering(
+  type: BusinessProfileOfferingType,
+  row: Record<string, unknown>,
+  options: {
+    image: unknown;
+    description: unknown;
+    amount: unknown;
+    itemCurrency?: unknown;
+    siteCurrency: string | null;
+    locale: string;
+    website: WebsiteInfo;
+    contactActions: ContactAction[];
+    enquiryMessage: (name: string) => string;
+    availability: BusinessProfileOffering["availability"];
+    eyebrow?: unknown;
+    categoryId?: unknown;
+    categorySlug?: unknown;
+  },
+): BusinessProfileOffering | null {
+  const title = cleanText(row.name) || cleanText(row.title);
+  const id = cleanText(row.id);
+  if (!title || !id) return null;
+  const item = {
+    id,
+    slug: cleanText(row.slug),
+    categoryId: cleanText(options.categoryId),
+    categorySlug: cleanText(options.categorySlug),
+  };
+  const action = buildBusinessProfileOfferingAction({
+    type,
+    item,
+    locale: options.locale,
+    website: options.website,
+    contactActions: options.contactActions,
+    enquiryMessage: options.enquiryMessage(title),
+  });
+  const price = publicPrice(type, options.amount, options.itemCurrency, options.siteCurrency, options.locale);
+  return {
+    id,
+    title,
+    description: cleanText(options.description),
+    imageUrl: safeImageSrc(typeof options.image === "string" ? options.image : null),
+    eyebrow: cleanText(options.eyebrow),
+    priceKind: price.kind,
+    ...(price.kind === "amount" ? { priceText: price.text, priceIsFrom: price.from } : {}),
+    availability: options.availability,
+    action,
+  };
+}
+
+async function getWebsite(admin: ReturnType<typeof createSupabaseAdmin>, organizerId: string | null): Promise<WebsiteInfo> {
+  if (!organizerId) return null;
+  try {
+    const { data, error } = await admin
+      .from("tenant_websites")
+      .select("id, slug, metadata")
+      .eq("tenant_id", organizerId)
+      .eq("status", "published")
+      .maybeSingle();
+    if (error || !data || typeof data.slug !== "string" || !data.slug) return null;
+    let publishedPages: string[] = [];
+    try {
+      const result = await admin
+        .from("website_pages")
+        .select("slug")
+        .eq("website_id", data.id)
+        .eq("status", "published")
+        .in("slug", ["services", "menu", "book"]);
+      if (!result.error && Array.isArray(result.data)) {
+        publishedPages = result.data.flatMap((row: { slug?: unknown }) =>
+          typeof row.slug === "string" ? [row.slug] : [],
+        );
+      }
+    } catch {
+      // A published website without a confirmed public route uses the safe enquiry fallback.
+    }
+    return { slug: data.slug, publishedPages, currency: getExplicitBusinessProfileCurrency(data.metadata) };
+  } catch {
+    return null;
+  }
+}
+
+async function getProducts(admin: ReturnType<typeof createSupabaseAdmin>, businessId: string, options: {
+  locale: string; website: WebsiteInfo; contactActions: ContactAction[]; enquiryMessage: (name: string) => string;
+}) {
+  try {
+    const { data, error } = await admin
+      .from("products")
+      .select("id, business_id, name, slug, description, images, cover_image_url, status, stock_quantity")
+      .eq("business_id", businessId)
+      .in("status", ["active", "out_of_stock"])
+      .order("created_at", { ascending: false })
+      .limit(BUSINESS_PROFILE_OFFERING_LIMIT);
+    if (error || !Array.isArray(data)) return [];
+    return data.flatMap((row: Record<string, unknown>) => {
+      const image = cleanText(row.cover_image_url) || firstProductImage(row.images);
+      const offering = makeOffering("products", row, {
+        image,
+        description: row.description,
+        amount: null,
+        siteCurrency: null,
+        locale: options.locale,
+        website: options.website,
+        contactActions: options.contactActions,
+        enquiryMessage: options.enquiryMessage,
+        availability: row.status === "out_of_stock" ? "soldOut" : "available",
+      });
+      return offering ? [offering] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function getServices(
+  admin: ReturnType<typeof createSupabaseAdmin>, organizerId: string, options: {
+    website: WebsiteInfo; contactActions: ContactAction[]; locale: string; enquiryMessage: (name: string) => string;
+  },
+) {
+  try {
+    const select = "id, slug, title, category_id, summary, description, price, image_url, hero_image_url, position, is_active";
+    const result = await admin
+      .from("services")
+      .select(select)
+      .eq("organizer_id", organizerId)
+      .eq("is_active", true)
+      .order("position", { ascending: true })
+      .limit(BUSINESS_PROFILE_OFFERING_LIMIT);
+    let serviceRows = result.data as Record<string, unknown>[] | null;
+    let serviceError = result.error;
+    if (result.error && isMissingSchema(result.error)) {
+      const fallback = await admin
+        .from("services")
+        .select("id, slug, title, price, image_url, is_active")
+        .eq("organizer_id", organizerId)
+        .eq("is_active", true)
+        .limit(BUSINESS_PROFILE_OFFERING_LIMIT);
+      serviceRows = fallback.data as Record<string, unknown>[] | null;
+      serviceError = fallback.error;
+    }
+    if (serviceError || !Array.isArray(serviceRows)) return [];
+    const categoryIds = [...new Set(serviceRows.flatMap((row: Record<string, unknown>) =>
+      typeof row.category_id === "string" ? [row.category_id] : [],
+    ))];
+    const categorySlugs = new Map<string, string>();
+    if (categoryIds.length) {
+      try {
+        const categories = await admin
+          .from("service_categories")
+          .select("id, slug, is_active")
+          .eq("organizer_id", organizerId)
+          .eq("is_active", true)
+          .in("id", categoryIds);
+        if (!categories.error && Array.isArray(categories.data)) {
+          for (const category of categories.data) {
+            if (typeof category.id === "string" && typeof category.slug === "string") categorySlugs.set(category.id, category.slug);
+          }
+        }
+      } catch {
+        // Service cards remain visible; a missing category only disables its direct route.
+      }
+    }
+    return serviceRows.flatMap((row: Record<string, unknown>) => {
+      const categoryId = typeof row.category_id === "string" ? row.category_id : null;
+      const amount = row.price;
+      const offering = makeOffering("services", row, {
+        image: cleanText(row.hero_image_url) || row.image_url,
+        description: row.summary || row.description,
+        amount,
+        siteCurrency: options.website?.currency ?? null,
+        locale: options.locale,
+        website: options.website,
+        contactActions: options.contactActions,
+        enquiryMessage: options.enquiryMessage,
+        availability: "available",
+        categoryId,
+        categorySlug: categoryId ? categorySlugs.get(categoryId) : null,
+      });
+      return offering ? [offering] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function getMenuItems(
+  admin: ReturnType<typeof createSupabaseAdmin>, organizerId: string, options: {
+    website: WebsiteInfo; contactActions: ContactAction[]; locale: string; enquiryMessage: (name: string) => string;
+  },
+) {
+  try {
+    const sectionsResult = await admin
+      .from("menu_sections")
+      .select("id, name, is_active, position")
+      .eq("organizer_id", organizerId)
+      .eq("is_active", true)
+      .order("position", { ascending: true });
+    if (sectionsResult.error || !Array.isArray(sectionsResult.data) || !sectionsResult.data.length) return [];
+    const sectionNames = new Map<string, string>();
+    for (const section of sectionsResult.data) {
+      if (typeof section.id === "string" && typeof section.name === "string") sectionNames.set(section.id, section.name);
+    }
+    const sectionIds = [...sectionNames.keys()];
+    const itemsResult = await admin
+      .from("menu_items")
+      .select("id, organizer_id, section_id, name, description, price, promo_price, is_sold_out, image_url, is_active, position")
+      .eq("organizer_id", organizerId)
+      .in("section_id", sectionIds)
+      .eq("is_active", true)
+      .order("position", { ascending: true })
+      .limit(BUSINESS_PROFILE_OFFERING_LIMIT);
+    if (itemsResult.error || !Array.isArray(itemsResult.data)) return [];
+    return itemsResult.data.flatMap((row: Record<string, unknown>) => {
+      const promo = Number(row.promo_price);
+      const regular = Number(row.price);
+      const amount = Number.isFinite(promo) && promo > 0 && (!Number.isFinite(regular) || promo < regular)
+        ? promo
+        : row.price;
+      const offering = makeOffering("menu", row, {
+        image: row.image_url,
+        description: row.description,
+        amount,
+        siteCurrency: options.website?.currency ?? null,
+        locale: options.locale,
+        website: options.website,
+        contactActions: options.contactActions,
+        enquiryMessage: options.enquiryMessage,
+        availability: row.is_sold_out === true ? "soldOut" : "available",
+        eyebrow: typeof row.section_id === "string" ? sectionNames.get(row.section_id) : null,
+      });
+      return offering ? [offering] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function getRentals(admin: ReturnType<typeof createSupabaseAdmin>, businessId: string, options: {
+  website: WebsiteInfo; contactActions: ContactAction[]; locale: string; enquiryMessage: (name: string) => string;
+}) {
+  try {
+    const { data, error } = await admin
+      .from("vehicle_categories")
+      .select("id, business_id, name, slug, description, daily_rate, weekly_rate, currency, photo_url, sort_order, is_active")
+      .eq("business_id", businessId)
+      .eq("is_active", true)
+      .order("sort_order", { ascending: true })
+      .order("name", { ascending: true })
+      .limit(BUSINESS_PROFILE_OFFERING_LIMIT);
+    if (error || !Array.isArray(data)) return [];
+    return data.flatMap((row: Record<string, unknown>) => {
+      const dailyRate = Number(row.daily_rate);
+      const weeklyRate = Number(row.weekly_rate);
+      const amount = Number.isFinite(dailyRate) && dailyRate > 0
+        ? dailyRate
+        : Number.isFinite(weeklyRate) && weeklyRate > 0 ? weeklyRate : null;
+      const itemCurrency = normalizeBusinessProfileCurrency(row.currency);
+      const offering = makeOffering("rentals", row, {
+        image: row.photo_url,
+        description: row.description,
+        amount,
+        itemCurrency,
+        siteCurrency: null,
+        locale: options.locale,
+        website: options.website,
+        contactActions: options.contactActions,
+        enquiryMessage: options.enquiryMessage,
+        availability: "booking",
+      });
+      return offering ? [offering] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function getBusinessProfileOfferings(options: {
+  businessId: string;
+  organizerId: string | null;
+  locale: string;
+  contactActions: ContactAction[];
+  enquiryMessage: (name: string) => string;
+}): Promise<BusinessProfileOfferingGroup[]> {
+  let admin: ReturnType<typeof createSupabaseAdmin>;
+  try {
+    admin = createSupabaseAdmin();
+  } catch {
+    return [];
+  }
+
+  const website = await getWebsite(admin, options.organizerId);
+  const shared = {
+    website,
+    contactActions: options.contactActions,
+    locale: options.locale,
+    enquiryMessage: options.enquiryMessage,
+  };
+  const [products, services, menu, rentals] = await Promise.all([
+    getProducts(admin, options.businessId, shared),
+    options.organizerId ? getServices(admin, options.organizerId, shared) : Promise.resolve([]),
+    options.organizerId ? getMenuItems(admin, options.organizerId, shared) : Promise.resolve([]),
+    getRentals(admin, options.businessId, shared),
+  ]);
+
+  return ([
+    { type: "products" as const, items: products },
+    { type: "services" as const, items: services },
+    { type: "menu" as const, items: menu },
+    { type: "rentals" as const, items: rentals },
+  ]).filter((group) => group.items.length > 0);
+}
