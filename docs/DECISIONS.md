@@ -771,3 +771,12 @@ Verification: changed-file ESLint clean; `tsc --noEmit` clean for changed files;
   - Bachs uses `/api/donate/bachs`, `/api/webhooks/bachs`, and `/api/cron/bachs-donations`; API keys and webhook secrets stay server-side.
   - Apply migration 309 before deploying code that calls its RPCs or reads its table.
   - Stripe and NOWPayments behavior must remain intact.
+
+
+## DEC-0074 — Business records own public directory profiles
+
+**Decision:** The businesses row is the source of truth for the public business profile. Hero image, alt text, and tags live on that record; a directory profile does not depend on website-builder pages. The website builder remains a separate product surface.
+
+**Reason:** Directory listings must work for businesses that have no site, while the homepage link-preview flow can consume the profile share image through og:image.
+
+**Access:** No table grants or RLS policy changed. The existing update action permits the business owner or an admin for these fields and explicitly rejects tenant-manager writes before its service-role update.

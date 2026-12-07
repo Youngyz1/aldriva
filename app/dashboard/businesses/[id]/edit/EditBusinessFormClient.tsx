@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { updateBusiness } from "@/lib/actions/businesses";
 import { MediaUploadField } from "@/components/dashboard/website/builder/inspectors/common/MediaUploadField";
+import { ImageUploader } from "@/components/shared/ImageUploader";
+import { parseBusinessTagsInput } from "@/lib/business-profile-rules.mjs";
 import { INDUSTRIES, getCategoriesForIndustry, getBusinessTypesForCategory } from "@/lib/business-taxonomy";
 import { getBusinessOfferings } from "@/lib/business-offerings";
 import { getBuiltStorefrontFeaturesFromTemplates, storefrontFeatureForOffering } from "@/lib/storefront-features";
@@ -20,6 +22,9 @@ type Business = {
   category: string;
   business_type: string | null;
   logo: string | null;
+  hero_image: string | null;
+  hero_image_alt: string | null;
+  tags: string[];
   website: string | null;
   email: string | null;
   phone: string | null;
@@ -42,10 +47,12 @@ export default function EditBusinessFormClient({
 }) {
   const router = useRouter();
   const tOfferings = useTranslations("BusinessOfferings");
+  const tProfile = useTranslations("BusinessProfile") as unknown as (key: string, values?: Record<string, string | number>) => string;
   const getOfferingLabel = tOfferings as unknown as (key: string) => string;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [tagError, setTagError] = useState("");
 
   const [form, setForm] = useState({
     name: business.name,
@@ -54,6 +61,9 @@ export default function EditBusinessFormClient({
     category: business.category,
     business_type: business.business_type || "",
     logo: business.logo || "",
+    hero_image: business.hero_image || "",
+    hero_image_alt: business.hero_image_alt || "",
+    tagsText: (business.tags || []).join(", "),
     website: business.website || "",
     email: business.email || "",
     phone: business.phone || "",
@@ -70,8 +80,14 @@ export default function EditBusinessFormClient({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
     setError("");
+    const parsedTags = parseBusinessTagsInput(form.tagsText);
+    if (!parsedTags.valid) {
+      setTagError(tProfile("tagErrors." + parsedTags.error));
+      return;
+    }
+    setTagError("");
+    setLoading(true);
 
     const res = await updateBusiness(business.id, {
       name: form.name,
@@ -80,6 +96,9 @@ export default function EditBusinessFormClient({
       category: form.category,
       business_type: form.business_type || null,
       logo: form.logo || null,
+      hero_image: form.hero_image || null,
+      hero_image_alt: form.hero_image_alt.trim() || null,
+      tags: parsedTags.tags,
       website: form.website || null,
       email: form.email || null,
       phone: form.phone || null,
@@ -140,7 +159,7 @@ export default function EditBusinessFormClient({
       </div>
 
       {error && (
-        <div className="rounded-xl bg-red-50 border border-red-200 p-4 text-sm font-semibold text-red-800">
+        <div role="alert" aria-live="assertive" className="rounded-xl bg-red-50 border border-red-200 p-4 text-sm font-semibold text-red-800">
           {error}
         </div>
       )}
@@ -341,6 +360,66 @@ export default function EditBusinessFormClient({
             </div>
           </div>
         </div>
+
+        <section className="space-y-4 border-t border-zinc-200 pt-6" aria-labelledby="business-profile-hero-heading">
+          <div>
+            <h2 id="business-profile-hero-heading" className="text-lg font-bold text-slate-900">{tProfile("profileHeroTitle")}</h2>
+            <p className="mt-1 text-sm leading-6 text-slate-600">{tProfile("profileHeroHelp")}</p>
+          </div>
+          <div>
+            <p className="mb-2 text-sm font-semibold text-zinc-700">{tProfile("heroImage")}</p>
+            <ImageUploader
+              bucket="cms-media"
+              folder={tenantId + "/business-profile/hero"}
+              value={form.hero_image}
+              aspect="free"
+              maxLongEdge={1600}
+              outputType="auto"
+              label={tProfile("heroImage")}
+              hint={tProfile("heroImageHint")}
+              confirmLabel={tProfile("useImage")}
+              removeLabel={tProfile("removeImage")}
+              unsupportedFileMessage={tProfile("unsupportedFileType")}
+              preparingLabel={tProfile("preparingImage")}
+              uploadingLabel={tProfile("uploadingImage")}
+              onUploaded={(url) => setForm((prev) => ({ ...prev, hero_image: url }))}
+              onRemove={() => setForm((prev) => ({ ...prev, hero_image: "" }))}
+            />
+          </div>
+          <div>
+            <label htmlFor="business-hero-alt" className="mb-1 block text-sm font-semibold text-zinc-700">{tProfile("heroAlt")}</label>
+            <input
+              id="business-hero-alt"
+              type="text"
+              value={form.hero_image_alt}
+              onChange={(event) => setForm((prev) => ({ ...prev, hero_image_alt: event.target.value }))}
+              aria-describedby="business-hero-alt-help"
+              className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+            />
+            <p id="business-hero-alt-help" className="mt-1 text-sm leading-5 text-zinc-600">{tProfile("heroAltHelp")}</p>
+          </div>
+          <div>
+            <label htmlFor="business-profile-tags" className="mb-1 block text-sm font-semibold text-zinc-700">{tProfile("tags")}</label>
+            <textarea
+              id="business-profile-tags"
+              value={form.tagsText}
+              onChange={(event) => {
+                setForm((prev) => ({ ...prev, tagsText: event.target.value }));
+                setTagError("");
+              }}
+              rows={3}
+              maxLength={300}
+              aria-invalid={Boolean(tagError)}
+              aria-describedby={tagError ? "business-profile-tags-help business-profile-tags-error" : "business-profile-tags-help"}
+              className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
+            />
+            <div className="mt-1 flex flex-wrap justify-between gap-2 text-sm text-zinc-600">
+              <p id="business-profile-tags-help">{tProfile("tagsHelp")}</p>
+              <p>{tProfile("tagCount", { count: form.tagsText.split(",").map((tag) => tag.trim()).filter(Boolean).length })}</p>
+            </div>
+            {tagError && <p id="business-profile-tags-error" role="alert" className="mt-2 text-sm font-semibold text-red-700">{tagError}</p>}
+          </div>
+        </section>
 
         <section className="space-y-4 border-t border-zinc-200 pt-6" aria-labelledby="business-offerings-heading">
           <div>

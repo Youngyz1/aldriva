@@ -109,6 +109,11 @@ export interface ImageUploaderProps {
   onCropped?: (file: File, previewUrl: string) => void;
   /** Confirm button label (default "Use photo"). */
   confirmLabel?: string;
+  /** Localized control labels; defaults preserve existing callers. */
+  removeLabel?: string;
+  unsupportedFileMessage?: string;
+  preparingLabel?: string;
+  uploadingLabel?: string;
   /** Localized invitation-specific rejection for HEIC/HEIF source files. */
   heicUnsupportedMessage?: string;
   /**
@@ -279,6 +284,10 @@ export const ImageUploader = forwardRef<ImageUploaderHandle, ImageUploaderProps>
     onRemove,
     onCropped,
     confirmLabel = "Use photo",
+    removeLabel = "Remove",
+    unsupportedFileMessage,
+    preparingLabel = "Reading...",
+    uploadingLabel = "Uploading...",
     heicUnsupportedMessage,
     minWidth,
     minHeight,
@@ -344,7 +353,7 @@ export const ImageUploader = forwardRef<ImageUploaderHandle, ImageUploaderProps>
       reportError(
         isHeicImageFile(file) && heicUnsupportedMessage
           ? heicUnsupportedMessage
-          : "Unsupported file type. Please upload a JPEG, PNG, or WebP image."
+          : (unsupportedFileMessage || "Unsupported file type. Please upload a JPEG, PNG, or WebP image.")
       );
       return;
     }
@@ -468,7 +477,7 @@ export const ImageUploader = forwardRef<ImageUploaderHandle, ImageUploaderProps>
               className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-xs font-black text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50"
             >
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-              {preparing ? "Reading..." : uploading ? "Uploading..." : label}
+              {preparing ? preparingLabel : uploading ? uploadingLabel : label}
             </button>
             {previewSrc && onRemove && (
               <button
@@ -478,7 +487,7 @@ export const ImageUploader = forwardRef<ImageUploaderHandle, ImageUploaderProps>
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-white px-4 py-2.5 text-xs font-black text-red-600 transition hover:bg-red-50 disabled:opacity-50"
               >
                 <X className="h-3.5 w-3.5" />
-                Remove
+                {removeLabel}
               </button>
             )}
           </div>
@@ -602,7 +611,7 @@ export const ImageUploader = forwardRef<ImageUploaderHandle, ImageUploaderProps>
               className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-orange-600 px-5 py-2 text-xs font-bold text-white transition hover:bg-orange-700 disabled:opacity-50"
             >
               {uploading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {uploading ? "Uploading..." : confirmLabel}
+              {uploading ? uploadingLabel : confirmLabel}
             </button>
           </div>
         </div>

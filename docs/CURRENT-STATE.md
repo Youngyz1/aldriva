@@ -1,13 +1,14 @@
 # Aldriva - Current Implementation State & Living Status
 
-## 2026-12-06 — Bachs overlay confirmation
+## 2026-12-06 — Business profile (Stage 1 of 4, uncommitted)
 
-- `checkout.completed` starts frontend polling against a rate-limited server status route. Only a completed donation record tagged `payment_method='bachs'` can release the existing success/receipt screen; browser checkout events never establish payment. Pending, cancelled, failed, and timed-out states remain non-successful, with timed-out checkouts offering a status recheck. Focused status endpoint and polling tests are registered.
-- Sandbox browser verification passed locally through a tunnel: the overlay opens, card and NGN bank-transfer payments complete, and the guest receipt downloads. Emails verified by calling the cron route by hand.
-- CSP script-src and frame-src allow checkout.bachs.io and sandbox-checkout.bachs.io. DonatePage passes the host of the returned checkoutUrl as baseUrl to loadBachs and Initialize, allowlisted to those two hosts.
-- Webhook validation compares settlement_amount and settlement_currency when the charge currency is not USD and settlement is USD, so local-currency payments (e.g. NGN bank transfer) are recorded. A wrong settlement amount or currency is still rejected.
-- /api/receipts/[id] authorizes a guest download when checkout_id matches the payment_intent_id of a Bachs donation. Wrong, missing or malformed IDs return 403.
-- Receipts, certificates, organizer notices and raised-total recalculation run only in /api/cron/bachs-donations, not in the webhook. Production needs a frequent scheduler calling that route (the daily Vercel cron is only a backup on Hobby) plus RESEND_API_KEY, RESEND_FROM_EMAIL and CRON_SECRET.
+- The business record is the public profile source for hero image, alt text, and tags. The dashboard editor uses the existing CMS image pipeline; both public business routes share one mobile-first listing component and hero-first og:image.
+- Migration 312 and rollback are drafts only; the Supabase forward mirror is byte-identical. Existing business RLS/grants and the website builder were not changed. Changed-file ESLint and 26 focused tests pass. Full tsc --noEmit reports only the existing missing @bachs/sdk and @/public/logo-horizontal.png declarations, with no changed-file errors. Browser review was not run because localhost:3000 serves another worktree; the running server was left alone.
+
+## 2026-12-06 — Requester media for homepage promotion (draft)
+
+- On isolated branch `codex/hero-requester-media`, `/advertise` checks links through the existing signed-in, rate-limited safe reader and offers a title/picture fallback only when a preview cannot be read. Request images are re-encoded through the current CMS driver, associated with the request, and published into an open slot when an admin accepts; declines/deletes trigger best-effort orphan cleanup and requester notifications.
+- Drafted migration 311 and rollback plus a byte-identical Supabase forward mirror. Nothing was applied. Focused request-rule tests pass and changed-file ESLint passes. `tsc` reports only the existing missing `@bachs/sdk` and `@/public/logo-horizontal.png` declarations; browser review was not run because localhost:3000 serves another worktree and was left running.
 
 ## 2026-12-05 — Fundraiser donation card (uncommitted)
 
@@ -16,6 +17,11 @@
 - Reworked public fundraiser pages into a desktop story + sticky donation panel and a phone single-column flow. Added a URL-addressable EN/FR donations dialog with All/Top sorting and paging; retained the floating phone donate bar and share metadata.
 - Anonymous donor identities are masked in the public API and page data. Top gifts are compared in USD; gift records can use other currencies, which remain visible in All.
 - Corrected fundraiser media carousel sizing to remove the grey strip. Focused tests pass (35/35), ESLint passes, and `tsc --noEmit` passes with the standard generated Next image type references. Browser review is unverified. No SQL, dependency install, or commit.
+
+## 2026-12-06 — Manual homepage hero cards
+
+- Admins can recover from unreadable, timed-out, or picture-less hero links by uploading a CMS-processed image and entering an English title with optional French. Manual saves validate link shape only and never read the linked page; promotion requests stay pending until the card and approval update both succeed.
+- Manual cards remain `kind: media`; a dedicated CMS path marks them in the admin without a schema change. Focused rules tests pass (15/15) and ESLint passes. `tsc --noEmit` reports the staging baseline's missing `public/logo-horizontal.png` import in `components/BrandMark.tsx`; browser review was unavailable for this worktree.
 
 ## 2026-12-05 — Homepage promotion requests
 

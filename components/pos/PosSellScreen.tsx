@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useReducer, useRef, useState } from "react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { createPosSale } from "@/lib/actions/pos-sales";
-import type { PosCatalog, PosSaleResult, PosStockShortItem } from "@/lib/pos/types";
+import type { PosCatalog, PosCloseShiftResult, PosSaleResult, PosStockShortItem } from "@/lib/pos/types";
 import {
   buildSaleLinesFromCart,
   cartReducer,
@@ -22,10 +23,14 @@ import {
   type StoredPaymentDraft,
 } from "@/lib/pos/cart-storage";
 import { toPosErrorMessageKey } from "@/lib/pos/error-key";
+import { formatMinorForDisplay } from "@/lib/pos/open-shift-input";
+import { formatSignedMinor } from "@/lib/pos/close-shift-input";
 import { PosCatalogPanel } from "@/components/pos/PosCatalogPanel";
 import { PosCartPanel } from "@/components/pos/PosCartPanel";
 import { PosPaymentPanel } from "@/components/pos/PosPaymentPanel";
 import { PosSaleSuccess } from "@/components/pos/PosSaleSuccess";
+import { PosCustomItemForm } from "@/components/pos/PosCustomItemForm";
+import { PosCloseShiftPanel } from "@/components/pos/PosCloseShiftPanel";
 
 type Props = {
   businessId: string;
@@ -34,6 +39,10 @@ type Props = {
   backHref: string;
   settings: SellSettings;
   initialCatalog: PosCatalog;
+  canDiscount: boolean;
+  canPriceOverride: boolean;
+  canCustom: boolean;
+  canClose: boolean;
 };
 
 type ErrorState = {
@@ -61,7 +70,7 @@ function makeAttemptKey(): string | null {
   return null;
 }
 
-export function PosSellScreen({ businessId, registerId, shiftId, backHref, settings, initialCatalog }: Props) {
+export function PosSellScreen({ businessId, registerId, shiftId, backHref, settings, initialCatalog, canDiscount, canPriceOverride, canCustom, canClose }: Props) {
   const t = useTranslations("Pos");
 
   const [cart, dispatch] = useReducer(cartReducer, undefined, createEmptyCart);
@@ -74,6 +83,7 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
   const [refreshToken, setRefreshToken] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [hasPendingAttempt, setHasPendingAttempt] = useState(false);
+  const [closedResult, setClosedResult] = useState<PosCloseShiftResult | null>(null);
 
   const submittingRef = useRef(false);
   const attemptRef = useRef<SaleAttempt | null>(null);
@@ -87,8 +97,21 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
       purgeStaleCartRecords("aldriva:pos:cart:v1:", nowMs);
       const stored = loadCartRecord(storageKey, nowMs);
       if (stored) {
-        if (stored.cart.lines.length > 0) {
-          dispatch({ type: "REPLACE", cart: stored.cart });
+        const rawLines = stored.cart.lines;
+        let extraDropped = 0;
+        const sanitizedLines = rawLines.flatMap((line) => {
+          if (!canCustom && line.kind === "custom") {
+            extraDropped += 1;
+            return [];
+          }
+          const next = { ...line };
+          if (!canDiscount) delete next.discountText;
+          if (!canPriceOverride) delete next.priceText;
+          return [next];
+        });
+        const droppedTotal = stored.dropped + extraDropped;
+        if (sanitizedLines.length > 0) {
+          dispatch({ type: "REPLACE", cart: { lines: sanitizedLines } });
         }
         if (stored.payment) {
           setPaymentMethod(stored.payment.method);
@@ -99,11 +122,11 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
           setHasPendingAttempt(true);
         }
         const notes: string[] = [];
-        if (stored.cart.lines.length > 0 || stored.attempt) {
+        if (sanitizedLines.length > 0 || stored.attempt) {
           notes.push(t("cartRestored"));
         }
-        if (stored.dropped > 0) {
-          notes.push(t("cartRestoredDropped", { count: stored.dropped }));
+        if (droppedTotal > 0) {
+          notes.push(t("cartRestoredDropped", { count: droppedTotal }));
         }
         if (notes.length > 0) setRestoredNotice(notes.join(" "));
       }
@@ -177,7 +200,11 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
 
     try {
       const preview = previewCart(cart, settings);
-      const lines = buildSaleLinesFromCart(cart);
+      const lines = buildSaleLinesFromCart(cart, settings.currency);
+      if (lines.length !== cart.lines.length) {
+        setErrorState({ messageKey: "invalid_input", showUncertain: false, stockShort: [], showShiftLink: false });
+        return;
+      }
       const payment = buildPaymentInput(paymentMethod, tenderedText, settings.currency);
       const allowed = canSubmitPayment({
         previewOk: preview.ok,
@@ -290,6 +317,42 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
   const cartLocked = submitting || phase === "success";
   const pendingAttemptNotice = hasPendingAttempt ? t("payPendingNotice") : null;
   const showRestoredNotice = restoredNotice;
+  const closeBlockedReason = cart.lines.length > 0 ? "cart" : (submitting || hasPendingAttempt ? "busy" : null);
+
+  if (closedResult) {
+    return (
+      <div className="space-y-4">
+        <div className="space-y-2">
+          <h2 className="text-base font-semibold text-zinc-900">{t("closedTitle")}</h2>
+          <p className="text-sm text-zinc-700">{t("closedBody")}</p>
+          {closedResult.replayed ? (
+            <p className="text-sm text-amber-700" role="status">{t("closedReplayed")}</p>
+          ) : null}
+        </div>
+
+        {closedResult.expectedCashMinor !== undefined ? (
+          <div className="space-y-2 text-sm">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-zinc-600">{t("closedExpected")}</span>
+              <span className="text-zinc-900">{formatMinorForDisplay(closedResult.expectedCashMinor, settings.currency) ?? closedResult.expectedCashMinor}</span>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-zinc-600">{t("closedCounted")}</span>
+              <span className="text-zinc-900">{closedResult.countedCashMinor ? (formatMinorForDisplay(closedResult.countedCashMinor, settings.currency) ?? closedResult.countedCashMinor) : "—"}</span>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-zinc-600">{t("closedDifference")}</span>
+              <span className="text-zinc-900">{closedResult.cashDifferenceMinor ? (formatSignedMinor(closedResult.cashDifferenceMinor, settings.currency) ?? closedResult.cashDifferenceMinor) : "—"}</span>
+            </div>
+          </div>
+        ) : null}
+
+        <Link href={backHref} className="text-sm font-medium text-zinc-900 underline">
+          {t("backToRegisters")}
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -325,6 +388,8 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
                   resetError();
                 }}
                 locked={cartLocked}
+                canDiscount={canDiscount}
+                canPriceOverride={canPriceOverride}
                 onClear={() => {
                   if (cartLocked) return;
                   dispatch({ type: "CLEAR" });
@@ -340,6 +405,23 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
                   resetError();
                 }}
               />
+
+              {canCustom && !cartLocked ? (
+                <PosCustomItemForm
+                  currency={settings.currency}
+                  disabled={cartLocked}
+                  onAdd={(name, priceMinor) => {
+                    if (cartLocked) return;
+                    const id = makeAttemptKey();
+                    if (!id) {
+                      setErrorState({ messageKey: "generic_error", showUncertain: false, stockShort: [], showShiftLink: false });
+                      return;
+                    }
+                    dispatch({ type: "ADD_CUSTOM", lineId: id, name, priceMinor });
+                    resetError();
+                  }}
+                />
+              ) : null}
 
               <PosPaymentPanel
                 cart={cart}
@@ -359,6 +441,23 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
           )}
         </div>
       </div>
+
+      <PosCloseShiftPanel
+        businessId={businessId}
+        shiftId={shiftId}
+        currency={settings.currency}
+        canClose={canClose}
+        blockedReason={closeBlockedReason}
+        onClosed={(result) => {
+          setClosedResult(result);
+          try {
+            removeCartRecord(storageKey);
+          } catch {
+            /* ignore */
+          }
+          attemptRef.current = null;
+        }}
+      />
     </div>
   );
 }

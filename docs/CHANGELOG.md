@@ -1,13 +1,15 @@
+## 2026-12-06 — Business profile Stage 1
+
+- Added draft migration 312 with rollback and a byte-identical Supabase forward mirror. It adds business hero media, alternative text, and validated tags without changing the website builder, table grants, or RLS. SQL was not applied.
+- Added the owner/admin profile hero editor and shared EN/FR public business profile with data-driven contact actions, a safe mobile action bar, and hero-to-logo share-image fallback. Added focused rules tests.
+- Changed-file ESLint and 26 focused tests pass. Full tsc --noEmit reports only the existing missing @bachs/sdk and @/public/logo-horizontal.png declarations, with no changed-file errors. Browser review was not run because localhost:3000 serves another worktree; the running server was left alone. No server was stopped.
+
 # Aldriva - Platform Changelog & Evolution History
 
-## [2026-12-06] - Bachs overlay payment confirmation
+## [2026-12-06] - Manual homepage hero card fallback
 
-- Added a rate-limited Bachs checkout status endpoint and frontend polling after the overlay's `checkout.completed` event. The endpoint confirms only a recorded completed Bachs donation and returns receipt details; the browser event itself never triggers success. Pending, cancelled, failed, and timed-out checkouts do not show success. Added registered API and polling tests.
-- Sandbox browser verification passed locally through a tunnel: the overlay opens, card and NGN bank-transfer payments complete, and the guest receipt downloads. Emails verified by calling the cron route by hand.
-- CSP script-src and frame-src allow checkout.bachs.io and sandbox-checkout.bachs.io. DonatePage passes the host of the returned checkoutUrl as baseUrl to loadBachs and Initialize, allowlisted to those two hosts.
-- Webhook validation compares settlement_amount and settlement_currency when the charge currency is not USD and settlement is USD, so local-currency payments (e.g. NGN bank transfer) are recorded. A wrong settlement amount or currency is still rejected.
-- /api/receipts/[id] authorizes a guest download when checkout_id matches the payment_intent_id of a Bachs donation. Wrong, missing or malformed IDs return 403.
-- Receipts, certificates, organizer notices and raised-total recalculation run only in /api/cron/bachs-donations, not in the webhook. Production needs a frequent scheduler calling that route (the daily Vercel cron is only a backup on Hobby) plus RESEND_API_KEY, RESEND_FROM_EMAIL and CRON_SECRET.
+- Added admin-only manual image/title publishing for unreadable, timed-out, or picture-less link previews, including pending request approvals. Manual submission checks link shape without fetching; uploaded images use the current CMS processing and storage driver.
+- Reused `kind: media` and a dedicated CMS path for the admin `Manual` marker; no migration or SQL application. Focused rules tests pass (15/15), changed-file ESLint passes, and TypeScript is blocked by the staging baseline's missing `public/logo-horizontal.png` import in `components/BrandMark.tsx`. Browser review was unavailable for this worktree.
 
 ## [2026-12-05] - Fundraiser donation card
 
@@ -19,6 +21,12 @@
 
 > **Status**: Verified Historical Record  
 > **Format**: Chronological reverse order (Newest first)
+
+## [2026-12-06] - Requester media for homepage promotion (draft)
+
+- Added signed-in, rate-limited link preview on `/advertise`, a request-owned picture/title fallback using the current processed CMS storage pipeline, and bilingual requester/admin controls.
+- Admin acceptance publishes into an open slot using requester media when present; failed previews retain the admin manual-picture fallback. Decline/delete performs best-effort orphan cleanup, and accept/decline sends an in-app requester notification.
+- Drafted migration 311, rollback, and byte-identical Supabase forward mirror. SQL was not applied. Focused request-rule tests pass and ESLint passes. TypeScript is blocked only by existing missing `@bachs/sdk` and `@/public/logo-horizontal.png` declarations; browser review was not run because the live localhost serves another worktree.
 
 ## [2026-12-05] - Homepage promotion requests
 

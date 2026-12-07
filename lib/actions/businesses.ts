@@ -9,6 +9,7 @@ import { screenBusiness } from "@/lib/business-screening";
 import { getBusinessOfferings, validateBusinessOfferings } from "@/lib/business-offerings";
 import { isAdmin } from "@/lib/auth";
 import { checkTenantAccess, ENTITY_ROLES_MANAGE } from "@/lib/entity-auth";
+import { validateBusinessTags } from "@/lib/business-profile-rules.mjs";
 
 async function getUniqueSlug(name: string, supabase: any, excludeId?: string): Promise<string> {
   let baseSlug = createSlug(name);
@@ -42,6 +43,9 @@ export type BusinessInput = {
   category: string;
   business_type?: string | null;
   logo?: string | null;
+  hero_image?: string | null;
+  hero_image_alt?: string | null;
+  tags?: string[] | null;
   website?: string | null;
   email?: string | null;
   phone?: string | null;
@@ -314,6 +318,10 @@ export async function updateBusiness(id: string, input: Partial<BusinessInput>) 
   if (!isOwner && !isSuperAdmin && !hasEntityManage) {
     return { success: false, error: "Unauthorized" };
   }
+  const profileFieldsProvided = input.hero_image !== undefined || input.hero_image_alt !== undefined || input.tags !== undefined;
+  if (profileFieldsProvided && !isOwner && !isSuperAdmin) {
+    return { success: false, error: "Only the business owner or an admin can update public profile media and tags." };
+  }
 
   const updates: Record<string, any> = {};
 
@@ -418,6 +426,22 @@ export async function updateBusiness(id: string, input: Partial<BusinessInput>) 
   }
 
   if (input.logo !== undefined) updates.logo = input.logo || null;
+  if (input.hero_image !== undefined) updates.hero_image = input.hero_image?.trim() || null;
+  if (input.hero_image_alt !== undefined) updates.hero_image_alt = input.hero_image_alt?.trim() || null;
+  if (input.tags !== undefined) {
+    const tagsResult = validateBusinessTags(input.tags ?? []);
+    if (!tagsResult.valid) {
+      const messages: Record<string, string> = {
+        invalid: "Tags must be a list of text values.",
+        too_many: "A business profile can have at most 8 tags.",
+        too_long: "Each business profile tag can be at most 30 characters.",
+        empty: "Business profile tags cannot be blank.",
+        duplicate: "Business profile tags must be unique.",
+      };
+      return { success: false, error: messages[tagsResult.error] || "Invalid business profile tags." };
+    }
+    updates.tags = tagsResult.tags;
+  }
   if (input.website !== undefined) updates.website = input.website || null;
   if (input.email !== undefined) updates.email = input.email || null;
   if (input.phone !== undefined) updates.phone = input.phone || null;

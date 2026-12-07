@@ -50,6 +50,7 @@ test("previewCart exclusive 750 bps with qty 1.5", () => {
     taxMinor: "113",
     totalMinor: "1613",
     stockWarning: null,
+    adjustmentIssue: null,
   });
   // R2 sums: subtotal += gross (1500), discount += 0, tax += 113, total += line_total (1613)
   assert.equal(result.subtotalMinor, "1500");
@@ -92,6 +93,7 @@ test("previewCart inclusive 1800 bps with qty 3", () => {
     taxMinor: "1525",
     totalMinor: "9999",
     stockWarning: null,
+    adjustmentIssue: null,
   });
   assert.equal(result.subtotalMinor, "9999");
   assert.equal(result.discountTotalMinor, "0");
@@ -129,6 +131,7 @@ test("previewCart half-way rounding case (price 1050, qty 0.333, rate 0)", () =>
     taxMinor: "0",
     totalMinor: "350",
     stockWarning: null,
+    adjustmentIssue: null,
   });
   assert.equal(result.totalMinor, "350");
 });
@@ -237,3 +240,230 @@ test("previewCart reports stock warning when requested exceeds on hand", () => {
 function createEmptyCartLike(): Cart {
   return { lines: [] };
 }
+
+test("previewCart exclusive 750 bps with discount (2 x 24.99, discount 5.00)", () => {
+  // unit=2499, qty=2 (2000 thousandths), discount=500, rate=750 bps exclusive
+  // gross = round(2499 * 2000 / 1000) = 4998
+  // net = 4998 - 500 = 4498
+  // tax = round(4498 * 750 / 10000) = round(3373500/10000) = round(337.35) = 337
+  // total = 4498 + 337 = 4835
+  const result = previewCart(
+    cartWith([
+      {
+        lineId: "ld1",
+        itemId: "11111111-1111-4111-8111-111111111111",
+        name: "Item",
+        sku: null,
+        unit: null,
+        catalogPriceMinor: "2499",
+        onHand: "10",
+        quantity: "2",
+        discountText: "5.00",
+      },
+    ]),
+    settings({ taxRateBps: 750, pricesIncludeTax: false }),
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.lines[0], {
+    lineId: "ld1",
+    grossMinor: "4998",
+    discountMinor: "500",
+    netMinor: "4498",
+    taxMinor: "337",
+    totalMinor: "4835",
+    stockWarning: null,
+    adjustmentIssue: null,
+  });
+  assert.equal(result.subtotalMinor, "4998");
+  assert.equal(result.discountTotalMinor, "500");
+  assert.equal(result.taxTotalMinor, "337");
+  assert.equal(result.totalMinor, "4835");
+});
+
+test("previewCart inclusive 750 bps with discount (2 x 24.99, discount 5.00)", () => {
+  // gross=4998, discount=500, net=4498
+  // tax = net - round(net * 10000 / (10000 + 750)) = 4498 - round(44980000/10750) = 4498 - 4184 = 314
+  // total = net = 4498
+  const result = previewCart(
+    cartWith([
+      {
+        lineId: "ld2",
+        itemId: "11111111-1111-4111-8111-111111111111",
+        name: "Item",
+        sku: null,
+        unit: null,
+        catalogPriceMinor: "2499",
+        onHand: "10",
+        quantity: "2",
+        discountText: "5.00",
+      },
+    ]),
+    settings({ taxRateBps: 750, pricesIncludeTax: true }),
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.lines[0], {
+    lineId: "ld2",
+    grossMinor: "4998",
+    discountMinor: "500",
+    netMinor: "4498",
+    taxMinor: "314",
+    totalMinor: "4498",
+    stockWarning: null,
+    adjustmentIssue: null,
+  });
+  assert.equal(result.subtotalMinor, "4998");
+  assert.equal(result.discountTotalMinor, "500");
+  assert.equal(result.taxTotalMinor, "314");
+  assert.equal(result.totalMinor, "4498");
+});
+
+test("previewCart price override changes total", () => {
+  const result = previewCart(
+    cartWith([
+      {
+        lineId: "lp1",
+        itemId: "11111111-1111-4111-8111-111111111111",
+        name: "Item",
+        sku: null,
+        unit: null,
+        catalogPriceMinor: "1000",
+        onHand: "10",
+        quantity: "2",
+        priceText: "12.00",
+      },
+    ]),
+    settings({ taxRateBps: 0, pricesIncludeTax: false }),
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.lines[0]?.grossMinor, "2400");
+  assert.equal(result.totalMinor, "2400");
+});
+
+test("previewCart discount larger than gross marks discount_too_large and excludes line from totals", () => {
+  const result = previewCart(
+    cartWith([
+      {
+        lineId: "ld3",
+        itemId: "11111111-1111-4111-8111-111111111111",
+        name: "Item",
+        sku: null,
+        unit: null,
+        catalogPriceMinor: "1000",
+        onHand: "10",
+        quantity: "1",
+        discountText: "20.00",
+      },
+    ]),
+    settings({ taxRateBps: 0, pricesIncludeTax: false }),
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.issues.includes("discount_too_large"), true);
+  assert.equal(result.lines[0]?.adjustmentIssue, "discount_too_large");
+  assert.equal(result.totalMinor, "0");
+});
+
+test("previewCart invalid adjustment text marks invalid_adjustment and excludes line from totals", () => {
+  const result = previewCart(
+    cartWith([
+      {
+        lineId: "la1",
+        itemId: "11111111-1111-4111-8111-111111111111",
+        name: "Item",
+        sku: null,
+        unit: null,
+        catalogPriceMinor: "1000",
+        onHand: "10",
+        quantity: "1",
+        discountText: "abc",
+      },
+    ]),
+    settings({ taxRateBps: 0, pricesIncludeTax: false }),
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.issues.includes("invalid_adjustment"), true);
+  assert.equal(result.lines[0]?.adjustmentIssue, "invalid_adjustment");
+  assert.equal(result.totalMinor, "0");
+});
+
+test("previewCart custom line has no stock warning and previews normally", () => {
+  const result = previewCart(
+    cartWith([
+      {
+        lineId: "22222222-2222-4222-8222-222222222222",
+        itemId: "22222222-2222-4222-8222-222222222222",
+        name: "Delivery",
+        sku: null,
+        unit: null,
+        catalogPriceMinor: "500",
+        onHand: "0",
+        quantity: "2",
+        kind: "custom",
+      },
+    ]),
+    settings({ taxRateBps: 0, pricesIncludeTax: false }),
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.lines[0]?.stockWarning, null);
+  assert.equal(result.lines[0]?.grossMinor, "1000");
+  assert.equal(result.lines[0]?.totalMinor, "1000");
+  assert.equal(result.lines[0]?.adjustmentIssue, null);
+});
+
+test("preview vector V1 exclusive 750 bps: 2499 x 2, discount 5.00", () => {
+  const result = previewCart(
+    cartWith([{ lineId: "v1", itemId: "11111111-1111-4111-8111-111111111111", name: "A", sku: null, unit: null, catalogPriceMinor: "2499", onHand: "10", quantity: "2", discountText: "5" }]),
+    settings({ taxRateBps: 750, pricesIncludeTax: false }),
+  );
+  assert.equal(result.subtotalMinor, "4998");
+  assert.equal(result.discountTotalMinor, "500");
+  assert.equal(result.taxTotalMinor, "337");
+  assert.equal(result.totalMinor, "4835");
+});
+
+test("preview vector V2 inclusive 750 bps: 2499 x 2, discount 5.00", () => {
+  const result = previewCart(
+    cartWith([{ lineId: "v2", itemId: "11111111-1111-4111-8111-111111111111", name: "A", sku: null, unit: null, catalogPriceMinor: "2499", onHand: "10", quantity: "2", discountText: "5" }]),
+    settings({ taxRateBps: 750, pricesIncludeTax: true }),
+  );
+  assert.equal(result.subtotalMinor, "4998");
+  assert.equal(result.discountTotalMinor, "500");
+  assert.equal(result.taxTotalMinor, "314");
+  assert.equal(result.totalMinor, "4498");
+});
+
+test("preview vector V3 exclusive 500 bps: 110 x 1, discount 1.00", () => {
+  const result = previewCart(
+    cartWith([{ lineId: "v3", itemId: "11111111-1111-4111-8111-111111111111", name: "A", sku: null, unit: null, catalogPriceMinor: "110", onHand: "10", quantity: "1", discountText: "1" }]),
+    settings({ taxRateBps: 500, pricesIncludeTax: false }),
+  );
+  assert.equal(result.subtotalMinor, "110");
+  assert.equal(result.discountTotalMinor, "100");
+  assert.equal(result.taxTotalMinor, "1");
+  assert.equal(result.totalMinor, "11");
+});
+
+test("preview vector V4 inclusive 750 bps: 500 x 1, discount 5.00 gives zero total", () => {
+  const result = previewCart(
+    cartWith([{ lineId: "v4", itemId: "11111111-1111-4111-8111-111111111111", name: "A", sku: null, unit: null, catalogPriceMinor: "500", onHand: "10", quantity: "1", discountText: "5" }]),
+    settings({ taxRateBps: 750, pricesIncludeTax: true }),
+  );
+  assert.equal(result.subtotalMinor, "500");
+  assert.equal(result.discountTotalMinor, "500");
+  assert.equal(result.taxTotalMinor, "0");
+  assert.equal(result.totalMinor, "0");
+  assert.equal(result.ok, false);
+  assert.equal(result.issues.includes("zero_total"), true);
+});
+
+test("preview vector V5 exclusive 750 bps: 2499 x 1.5, discount 2.49", () => {
+  const result = previewCart(
+    cartWith([{ lineId: "v5", itemId: "11111111-1111-4111-8111-111111111111", name: "A", sku: null, unit: null, catalogPriceMinor: "2499", onHand: "10", quantity: "1.5", discountText: "2.49" }]),
+    settings({ taxRateBps: 750, pricesIncludeTax: false }),
+  );
+  assert.equal(result.subtotalMinor, "3749");
+  assert.equal(result.discountTotalMinor, "249");
+  assert.equal(result.taxTotalMinor, "263");
+  assert.equal(result.totalMinor, "3763");
+});

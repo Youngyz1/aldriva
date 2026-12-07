@@ -96,11 +96,17 @@ function parseStoredLine(value: unknown): CartLine | null {
 
   if (!lineId || !itemId || !name || !catalogPriceMinor || !onHand || !quantity) return null;
 
+  const kind = value.kind === "custom" ? "custom" : undefined;
+  if (kind === "custom" && itemId !== lineId) return null;
+  if (kind === "custom" && onHand !== "0") return null;
+
   const sku = cleanOptionalText(value.sku, 100);
   const unit = cleanOptionalText(value.unit, 50);
+  const discountText = isString(value.discountText) ? value.discountText.slice(0, 30) : undefined;
+  const priceText = isString(value.priceText) ? value.priceText.slice(0, 30) : undefined;
 
-  // Never restore priceOverrideMinor or discountMinor.
-  return {
+  // Never restore legacy priceOverrideMinor or discountMinor.
+  const out: CartLine = {
     lineId,
     itemId,
     name,
@@ -110,6 +116,10 @@ function parseStoredLine(value: unknown): CartLine | null {
     onHand,
     quantity,
   };
+  if (kind) out.kind = kind;
+  if (discountText !== undefined && discountText !== "") out.discountText = discountText;
+  if (priceText !== undefined && priceText !== "") out.priceText = priceText;
+  return out;
 }
 
 export function cartStorageKey(businessId: string, registerId: string, shiftId: string): string {
@@ -122,17 +132,27 @@ export function serializeCartRecord(input: {
   payment: StoredPaymentDraft | null;
   attempt: SaleAttempt | null;
 }): string {
-  const lines: CartLine[] = input.cart.lines.slice(0, MAX_STORED_CART_LINES).map((l) => ({
-    lineId: l.lineId,
-    itemId: l.itemId,
-    name: l.name,
-    sku: l.sku,
-    unit: l.unit,
-    catalogPriceMinor: l.catalogPriceMinor,
-    onHand: l.onHand,
-    quantity: l.quantity,
-    // priceOverrideMinor and discountMinor intentionally omitted
-  }));
+  const lines: CartLine[] = input.cart.lines.slice(0, MAX_STORED_CART_LINES).map((l) => {
+    const out: CartLine = {
+      lineId: l.lineId,
+      itemId: l.itemId,
+      name: l.name,
+      sku: l.sku,
+      unit: l.unit,
+      catalogPriceMinor: l.catalogPriceMinor,
+      onHand: l.onHand,
+      quantity: l.quantity,
+      // legacy priceOverrideMinor and discountMinor intentionally omitted
+    };
+    if (l.kind === "custom") out.kind = "custom";
+    if (typeof l.discountText === "string" && l.discountText.length > 0) {
+      out.discountText = l.discountText.slice(0, 30);
+    }
+    if (typeof l.priceText === "string" && l.priceText.length > 0) {
+      out.priceText = l.priceText.slice(0, 30);
+    }
+    return out;
+  });
 
   const record: CartStorageRecord = {
     v: STORAGE_VERSION,

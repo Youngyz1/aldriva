@@ -3,11 +3,21 @@ import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
 import { getCurrentUser, isAdmin } from "@/lib/auth";
-import { cleanupHomepageHeroCardAssets, HomepageHeroLinkError, saveHomepageHeroLink } from "@/lib/homepage-hero-link-preview";
+import {
+  cleanupHomepageHeroCardAssets,
+  cleanupHomepageHeroRequestImage,
+  getHomepageHeroRequestImageUrl,
+  HomepageHeroLinkError,
+  saveHomepageHeroLink,
+  saveHomepageHeroRequestCard,
+} from "@/lib/homepage-hero-link-preview";
 import { invalidateHomepageHeroPublicStatusCache } from "@/lib/homepage-hero-cards";
 import { decideHomepageHeroRequest } from "@/lib/homepage-hero-request-rules.mjs";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { HeroLinkRequestTooLargeError, readBoundedHeroLinkJson } from "@/lib/homepage-hero-link-request";
+import { shouldOfferHomepageHeroManualFallback } from "@/lib/homepage-hero-manual-rules.mjs";
+import { createNotification } from "@/lib/notifications";
+import { resolveAiLocale } from "@/lib/ai/locale";
 
 export const maxDuration = 60;
 
@@ -18,7 +28,7 @@ function sameOrigin(request: NextRequest) {
 }
 
 function unavailable() {
-  return NextResponse.json({ error: "Promotion requests are unavailable. Apply the reviewed migration 308 first." }, { status: 503 });
+  return NextResponse.json({ error: "Promotion requests are unavailable. Apply the reviewed migration 311 first." }, { status: 503 });
 }
 
 function safeLinkError(error: unknown) {
@@ -46,6 +56,26 @@ function safeLinkError(error: unknown) {
   return { message: "We could not read the page or its share picture. The site may block previews; use a public link with a share picture.", status: 502 };
 }
 
+async function notifyRequester(userId: string, status: "published" | "declined", adminNote: string | null) {
+  try {
+    const locale = await resolveAiLocale(userId);
+    const published = status === "published";
+    await createNotification({
+      userId,
+      type: "homepage_hero_request",
+      title: locale === "fr"
+        ? published ? "Votre demande est publiée" : "Votre demande a été refusée"
+        : published ? "Your promotion request is published" : "Your promotion request was declined",
+      body: locale === "fr"
+        ? published ? "Votre page apparaît maintenant dans le carrousel de la page d’accueil." : adminNote || "L’équipe a examiné votre demande."
+        : published ? "Your page now appears in the homepage carousel." : adminNote || "The team has reviewed your request.",
+      link: "/advertise",
+    });
+  } catch {
+    // Notifications are best-effort; the request decision remains authoritative.
+  }
+}
+
 export async function GET() {
   if (!(await isAdmin())) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
 
@@ -54,7 +84,7 @@ export async function GET() {
     const [{ data: rows, error }, { data: occupiedRows, error: cardsError }, { count }] = await Promise.all([
       (admin as any)
         .from("homepage_hero_requests")
-        .select("id, user_id, link_url, status, slot, admin_note, created_at, decided_at, decided_by")
+        .select("id, user_id, link_url, status, slot, admin_note, created_at, decided_at, decided_by, request_title_en, request_title_fr, request_image_key")
         .order("created_at", { ascending: false })
         .limit(100),
       admin.from("homepage_hero_cards").select("slot").limit(30),
@@ -78,6 +108,9 @@ export async function GET() {
     const occupied = new Set((occupiedRows ?? []).map((row) => Number(row.slot)));
     const requests = requestRows.map((row) => ({
       ...row,
+      request_image_url: typeof row.request_image_key === "string"
+        ? getHomepageHeroRequestImageUrl(row.request_image_key, row.user_id)
+        : null,
       user_name: names.get(row.user_id) ?? `User ${String(row.user_id).slice(0, 8)}`,
     }));
     return NextResponse.json({
@@ -111,14 +144,14 @@ export async function POST(request: NextRequest) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
     return NextResponse.json({ error: "Choose a valid request." }, { status: 400 });
   }
-  if (action !== "approve" && action !== "decline") {
-    return NextResponse.json({ error: "Choose approve or decline." }, { status: 400 });
+  if (action !== "approve" && action !== "accept" && action !== "decline") {
+    return NextResponse.json({ error: "Choose accept or decline." }, { status: 400 });
   }
 
   const admin = createSupabaseAdmin();
   const { data: row, error: requestError } = await (admin as any)
     .from("homepage_hero_requests")
-    .select("id, link_url, status")
+    .select("id, user_id, link_url, status, request_title_en, request_title_fr, request_image_key")
     .eq("id", id)
     .maybeSingle();
   if (requestError) return unavailable();
@@ -135,13 +168,15 @@ export async function POST(request: NextRequest) {
     if (!decision.ok) return NextResponse.json({ error: "This request has already been decided." }, { status: 409 });
     const { data, error } = await (admin as any)
       .from("homepage_hero_requests")
-      .update({ status: decision.status, slot: null, admin_note: declineReason || null, decided_at: new Date().toISOString(), decided_by: adminUser.id })
+      .update({ status: decision.status, slot: null, admin_note: declineReason || null, request_image_key: null, decided_at: new Date().toISOString(), decided_by: adminUser.id })
       .eq("id", id)
       .eq("status", "pending")
       .select("id")
       .maybeSingle();
     if (error) return NextResponse.json({ error: "Could not decline this request. Try again." }, { status: 500 });
     if (!data) return NextResponse.json({ error: "This request has already been decided." }, { status: 409 });
+    if (row.request_image_key) await cleanupHomepageHeroRequestImage(row.request_image_key, row.user_id);
+    await notifyRequester(row.user_id, "declined", declineReason || null);
     return NextResponse.json({ success: true, status: "declined" }, { headers: { "Cache-Control": "no-store" } });
   }
 
@@ -156,6 +191,7 @@ export async function POST(request: NextRequest) {
   }
   if (!decision.ok) return NextResponse.json({ error: "That slot is no longer open. The request remains pending; refresh and choose an open slot." }, { status: 409 });
 
+  const requesterPicture = typeof row.request_image_key === "string" && typeof row.request_title_en === "string";
   try {
     // Recheck immediately before the existing save flow so a stale admin panel cannot replace a card.
     const { data: currentCard, error: currentCardError } = await admin
@@ -166,10 +202,12 @@ export async function POST(request: NextRequest) {
     if (currentCardError) return NextResponse.json({ error: "Could not verify that slot. The request remains pending." }, { status: 503 });
     if (currentCard) return NextResponse.json({ error: "That slot is no longer open. The request remains pending; refresh and choose an open slot." }, { status: 409 });
 
-    const savedCard = await saveHomepageHeroLink(row.link_url, decision.slot!, adminUser.id);
+    const savedCard = requesterPicture
+      ? await saveHomepageHeroRequestCard(row.link_url, decision.slot!, row.user_id, row.request_image_key, row.request_title_en, row.request_title_fr ?? "")
+      : await saveHomepageHeroLink(row.link_url, decision.slot!, adminUser.id);
     const { data: updated, error: updateError } = await (admin as any)
       .from("homepage_hero_requests")
-      .update({ status: "approved", slot: decision.slot, admin_note: null, decided_at: new Date().toISOString(), decided_by: adminUser.id })
+      .update({ status: "published", slot: decision.slot, admin_note: null, decided_at: new Date().toISOString(), decided_by: adminUser.id })
       .eq("id", id)
       .eq("status", "pending")
       .select("id")
@@ -183,17 +221,41 @@ export async function POST(request: NextRequest) {
         .eq("link_url", savedCard.link_url)
         .select("poster_url, video_url")
         .maybeSingle();
-      if (removed) await cleanupHomepageHeroCardAssets(decision.slot!, [removed.poster_url, removed.video_url]);
+      if (removed && !requesterPicture) await cleanupHomepageHeroCardAssets(decision.slot!, [removed.poster_url, removed.video_url]);
       invalidateHomepageHeroPublicStatusCache();
       revalidateTag("homepage-hero-cards", { expire: 0 });
-      return NextResponse.json({ error: "The request could not be approved. It remains pending. Refresh and try again." }, { status: 409 });
+      return NextResponse.json({ error: "The request could not be published. It remains pending. Refresh and try again." }, { status: 409 });
     }
 
     invalidateHomepageHeroPublicStatusCache();
     revalidateTag("homepage-hero-cards", { expire: 0 });
-    return NextResponse.json({ success: true, status: "approved", slot: decision.slot }, { headers: { "Cache-Control": "no-store" } });
+    await notifyRequester(row.user_id, "published", null);
+    return NextResponse.json({ success: true, status: "published", slot: decision.slot }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const result = safeLinkError(error);
-    return NextResponse.json({ error: `${result.message} Your request remains pending.` }, { status: result.status });
+    return NextResponse.json({
+      error: `${result.message} Your request remains pending.`,
+      manualFallbackAvailable: !requesterPicture && shouldOfferHomepageHeroManualFallback(error),
+    }, { status: result.status });
   }
+}
+
+export async function DELETE(request: NextRequest) {
+  if (!(await isAdmin())) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+  if (!sameOrigin(request)) return NextResponse.json({ error: "Invalid origin." }, { status: 403 });
+  const id = new URL(request.url).searchParams.get("id") ?? "";
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    return NextResponse.json({ error: "Choose a valid request." }, { status: 400 });
+  }
+  const admin = createSupabaseAdmin();
+  const { data: deleted, error } = await (admin as any)
+    .from("homepage_hero_requests")
+    .delete()
+    .eq("id", id)
+    .select("id, user_id, request_image_key")
+    .maybeSingle();
+  if (error) return NextResponse.json({ error: "Could not delete this request." }, { status: 500 });
+  if (!deleted) return NextResponse.json({ error: "Request not found." }, { status: 404 });
+  if (deleted.request_image_key) await cleanupHomepageHeroRequestImage(deleted.request_image_key, deleted.user_id);
+  return NextResponse.json({ success: true }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -1,5 +1,11 @@
 # Platform Homepage Hero
 
+## Requester media follow-up — 2026-12-06 (draft)
+
+- On `codex/hero-requester-media`, link checks use the current safe preview reader; signed-in requesters may provide an EN title, optional FR title, and processed JPEG/PNG/WebP/AVIF when reading fails. Request media is held on the request, shown to admins, published to an open slot on acceptance, and cleaned up best-effort after decline or deletion.
+- The former admin manual image flow remains available when ordinary link approval fails. Accept/decline notifies the requester through the existing in-app notification mechanism.
+- Migration 311 and rollback plus timestamped Supabase forward mirror are drafts only. No database apply, install, commit, or push. Focused rules tests and ESLint pass; TypeScript has only existing missing dependency/type declarations, and browser review is unavailable because localhost serves a different worktree.
+
 Date: 2026-12-04
 
 Status: Part A is implemented in the uncommitted `codex/homepage-hero` worktree. Part B is an audit and follow-up DDL draft only; it is not implemented. The owner reports migration 297 was applied manually to project `qyodwnefnploexgrbuhr`; this was not independently verified. No direct database tool or SQL command was used. The latest local screenshots loaded the normal homepage route and its card query; the configured backend target was not independently revalidated for that capture. Nothing was committed, pushed, or opened as a PR.
@@ -180,3 +186,9 @@ The link-only implementation remains uncommitted. Migrations 307 and 308 and the
 - Outside videos are copied into the `videos` bucket only when at most 5 MB; larger videos or copy failures leave the card on its picture. The CSP remains limited to configured media origins.
 - `node --test` for link safety, card eligibility, and video signature tests passes 18/18. Changed-file ESLint and `tsc --noEmit --pretty false` pass. `test-files.json` includes the new safety suite and parses as valid JSON.
 - The migration mirror was authored but no SQL was applied. Browser visual and signed-in admin workflow were not checked in this run; the user's dev server was not started or stopped.
+
+## Admin manual card fallback — 2026-12-06
+
+- Added an admin-only fallback for unreadable, timed-out, or picture-less link previews in card refresh/save and promotion-request approval. It accepts an Aldriva path or public HTTPS link by shape only, then processes the uploaded image through the existing CMS media pipeline and stores the admin-provided English/French titles.
+- The manual approval route rechecks request state and slot availability, and changes the request to approved only after the card is saved. Canceling the form sends no request; the promotion remains pending.
+- Manual provenance uses the `homepage-hero/manual` storage path while retaining `kind: media`, so there is no schema change. Rules tests pass (15/15), ESLint passes, TypeScript reports a missing staging asset import in `BrandMark.tsx`, and browser review is unavailable for this worktree. No SQL, install, or commit.
