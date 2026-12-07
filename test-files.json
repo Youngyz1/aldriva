@@ -1,6 +1,7 @@
 [
   "lib/__tests__/business-profile-rules.test.cjs",
   "lib/__tests__/business-profile-details.test.cjs",
+  "lib/__tests__/business-profile-offerings.test.cjs",
   "lib/__tests__/homepage-hero-card-eligibility.test.cjs",
   "lib/__tests__/homepage-hero-open-card-placement.test.cjs",
   "lib/__tests__/homepage-hero-requests.test.cjs",
