@@ -10,6 +10,7 @@ import { getBusinessOfferings, validateBusinessOfferings } from "@/lib/business-
 import { isAdmin } from "@/lib/auth";
 import { checkTenantAccess, ENTITY_ROLES_MANAGE } from "@/lib/entity-auth";
 import { validateBusinessTags } from "@/lib/business-profile-rules.mjs";
+import { isValidBusinessTimezone, validateBusinessGallery, validateBusinessOpeningHours, validateBusinessSocialLinks } from "@/lib/business-profile-details.mjs";
 
 async function getUniqueSlug(name: string, supabase: any, excludeId?: string): Promise<string> {
   let baseSlug = createSlug(name);
@@ -46,6 +47,10 @@ export type BusinessInput = {
   hero_image?: string | null;
   hero_image_alt?: string | null;
   tags?: string[] | null;
+  opening_hours?: unknown;
+  timezone?: string | null;
+  gallery?: unknown;
+  social_links?: unknown;
   website?: string | null;
   email?: string | null;
   phone?: string | null;
@@ -318,12 +323,34 @@ export async function updateBusiness(id: string, input: Partial<BusinessInput>) 
   if (!isOwner && !isSuperAdmin && !hasEntityManage) {
     return { success: false, error: "Unauthorized" };
   }
-  const profileFieldsProvided = input.hero_image !== undefined || input.hero_image_alt !== undefined || input.tags !== undefined;
+  const profileFieldsProvided = input.hero_image !== undefined || input.hero_image_alt !== undefined || input.tags !== undefined ||
+    input.opening_hours !== undefined || input.timezone !== undefined || input.gallery !== undefined || input.social_links !== undefined;
   if (profileFieldsProvided && !isOwner && !isSuperAdmin) {
     return { success: false, error: "Only the business owner or an admin can update public profile media and tags." };
   }
 
   const updates: Record<string, any> = {};
+
+  if (input.opening_hours !== undefined) {
+    const hoursResult = validateBusinessOpeningHours(input.opening_hours);
+    if (!hoursResult.valid) return { success: false, error: "business_profile_hours_invalid" };
+    updates.opening_hours = hoursResult.hours;
+  }
+  if (input.timezone !== undefined) {
+    const timezone = input.timezone === "" ? null : input.timezone;
+    if (!isValidBusinessTimezone(timezone)) return { success: false, error: "business_profile_timezone_invalid" };
+    updates.timezone = timezone;
+  }
+  if (input.gallery !== undefined) {
+    const galleryResult = validateBusinessGallery(input.gallery);
+    if (!galleryResult.valid) return { success: false, error: "business_profile_gallery_invalid" };
+    updates.gallery = galleryResult.gallery;
+  }
+  if (input.social_links !== undefined) {
+    const socialResult = validateBusinessSocialLinks(input.social_links);
+    if (!socialResult.valid) return { success: false, error: "business_profile_social_links_invalid" };
+    updates.social_links = socialResult.links;
+  }
 
   if (input.name !== undefined) {
     const trimmedName = input.name.trim();
@@ -460,6 +487,19 @@ export async function updateBusiness(id: string, input: Partial<BusinessInput>) 
 
   if (error) {
     console.error("Error updating business:", error);
+    const databaseMessage = [error.message, error.details, error.hint].filter(Boolean).join(" ");
+    if (/businesses_profile_timezone_iana|valid IANA time zone/i.test(databaseMessage)) {
+      return { success: false, error: "business_profile_timezone_invalid" };
+    }
+    if (/businesses_profile_hours_valid/i.test(databaseMessage)) {
+      return { success: false, error: "business_profile_hours_invalid" };
+    }
+    if (/businesses_profile_gallery_valid/i.test(databaseMessage)) {
+      return { success: false, error: "business_profile_gallery_invalid" };
+    }
+    if (/businesses_profile_social_links_valid/i.test(databaseMessage)) {
+      return { success: false, error: "business_profile_social_links_invalid" };
+    }
     return { success: false, error: "Could not update the business. Please try again." };
   }
 

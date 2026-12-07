@@ -644,6 +644,7 @@ export interface ImageUploaderMultipleProps {
   disabled?: boolean;
   messages: ImageUploaderMultipleMessages;
   onUploaded: (url: string) => void;
+  onBusyChange?: (busy: boolean) => void;
   /**
    * Defer mode: instead of uploading each file, hand the rendered File plus
    * an object-URL preview back to the caller per file. Pass either
@@ -675,6 +676,7 @@ export function ImageUploaderMultiple({
   disabled,
   messages,
   onUploaded,
+  onBusyChange,
   onCropped,
 }: ImageUploaderMultipleProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -687,6 +689,11 @@ export function ImageUploaderMultiple({
   }, [onUploaded]);
   const [jobs, setJobs] = useState<BatchJob[]>([]);
   const [overflowMessage, setOverflowMessage] = useState("");
+  const hasPendingUploads = jobs.some((job) => job.status === "queued" || job.status === "processing" || job.status === "uploading");
+
+  useEffect(() => {
+    onBusyChange?.(hasPendingUploads);
+  }, [hasPendingUploads, onBusyChange]);
 
   function commitJobs(update: (current: BatchJob[]) => BatchJob[]) {
     const next = update(jobsRef.current);
@@ -798,7 +805,7 @@ export function ImageUploaderMultiple({
         type="button"
         disabled={disabled || available === 0}
         onClick={() => inputRef.current?.click()}
-        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-xs font-black text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50"
+        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-700 transition hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2 disabled:opacity-50"
       >
         <Upload className="h-3.5 w-3.5" />
         {label}
@@ -829,11 +836,11 @@ export function ImageUploaderMultiple({
                   {job.status === "error" && (
                     <div className="flex shrink-0 gap-2">
                       {job.retryable && (
-                        <button type="button" onClick={() => retry(job)} className="text-[11px] font-bold text-orange-700 hover:underline">
+                        <button type="button" onClick={() => retry(job)} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-orange-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600">
                           {messages.retry}
                         </button>
                       )}
-                      <button type="button" onClick={() => remove(job)} className="text-[11px] font-bold text-zinc-500 hover:underline">
+                      <button type="button" onClick={() => remove(job)} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-zinc-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600">
                         {messages.remove}
                       </button>
                     </div>

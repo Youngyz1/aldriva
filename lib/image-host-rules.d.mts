@@ -1,0 +1,1 @@
+export function isAllowedImageHostname(hostname: string, mediaBaseUrl?: string | null): boolean;export function safeAbsoluteImageSrc(value: string | null | undefined, mediaBaseUrl?: string | null): string | null;
