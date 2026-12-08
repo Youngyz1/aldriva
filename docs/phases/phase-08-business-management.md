@@ -2,6 +2,13 @@
 
 ---
 
+## Rental category photo uploader (Part 1, 2026-12-08)
+
+- `CategoryFormDialog` now edits up to eight category photos through the shared media uploader; the first photo remains the legacy cover. An empty list preloads the old `photo_url` so editing does not lose it.
+- Create/update actions enforce HTTPS, shared allowed hosts, uniqueness, and the eight-photo cap. Removal only removes a URL from the category list; it does not delete the stored object.
+- Edit opens now initialize/reset all category fields from the selected row, and an empty name is blocked with a localized error.
+- EN/FR strings and keyboard reorder controls are included. Public readers and menu/service forms remain out of scope. Focused tests pass (25/25), changed-file ESLint passes, and targeted TypeScript passes for changed TS/TSX files.
+
 ## Business public profile (Stage 1 of 4)
 
 - Implemented the business-record hero image, alt text, and tags draft plus an EN/FR dashboard editor and shared public profile page.
