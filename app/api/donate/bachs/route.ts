@@ -7,9 +7,14 @@ import { getSiteUrl } from "@/lib/site-url";
 import { createBachsClient } from "@/lib/bachs";
 import {
   buildBachsDonationCheckout,
-  MAX_BACHS_AMOUNT_CENTS,
-  parseUsdCents,
+  maxBachsAmountMinor,
 } from "@/lib/bachs-donation";
+import {
+  formatMinorToMajor,
+  MIN_DONATION_MINOR,
+  normalizeCurrency,
+  parseMajorToMinor,
+} from "@/lib/currency.mjs";
 
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -81,9 +86,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid donation details." }, { status: 400 });
   }
 
-  const donationCents = parseUsdCents(body.amount);
-  const tipCents = body.tip === undefined ? 0 : parseUsdCents(body.tip);
-  const currency = typeof body.currency === "string" ? body.currency.toUpperCase() : "USD";
   const fundraiserSlug =
     typeof body.fundraiserSlug === "string" ? body.fundraiserSlug.trim() : "";
   const checkoutAttemptId =
@@ -94,14 +96,6 @@ export async function POST(request: NextRequest) {
   const anonymous = typeof body.anonymous === "boolean" ? body.anonymous : false;
 
   if (
-    donationCents === null ||
-    donationCents < 100 ||
-    tipCents === null ||
-    tipCents < 0 ||
-    !Number.isSafeInteger(donationCents + tipCents) ||
-    donationCents + tipCents > MAX_BACHS_AMOUNT_CENTS ||
-    (body.currency !== undefined && typeof body.currency !== "string") ||
-    currency !== "USD" ||
     !fundraiserSlug ||
     fundraiserSlug.length > 255 ||
     !uuidPattern.test(checkoutAttemptId) ||
@@ -125,7 +119,7 @@ export async function POST(request: NextRequest) {
   const admin = createSupabaseAdmin();
   const { data: fundraiser } = await admin
     .from("fundraisers")
-    .select("id, title, slug")
+    .select("id, title, slug, currency")
     .eq("slug", fundraiserSlug)
     .eq("status", "published")
     .is("deleted_at", null)
@@ -133,6 +127,33 @@ export async function POST(request: NextRequest) {
 
   if (!fundraiser) {
     return NextResponse.json({ error: "Fundraiser not found." }, { status: 404 });
+  }
+
+  // Campaign currency is authoritative. A body-supplied currency is ignored.
+  const currency = normalizeCurrency(fundraiser.currency);
+  if (!currency) {
+    return NextResponse.json(
+      { error: "This fundraiser has an unsupported currency." },
+      { status: 409 }
+    );
+  }
+  const donationMinor = parseMajorToMinor(body.amount, currency);
+  const tipMinor = body.tip === undefined ? BigInt(0) : parseMajorToMinor(body.tip, currency);
+  const totalMinor = donationMinor === null || tipMinor === null ? null : donationMinor + tipMinor;
+  const maxMinor = maxBachsAmountMinor(currency);
+  if (
+    donationMinor === null ||
+    donationMinor < MIN_DONATION_MINOR[currency] ||
+    tipMinor === null ||
+    tipMinor < BigInt(0) ||
+    totalMinor === null ||
+    maxMinor === null ||
+    totalMinor > maxMinor
+  ) {
+    return NextResponse.json(
+      { error: `Donation amount must be at least ${formatMinorToMajor(MIN_DONATION_MINOR[currency], currency)} ${currency}.` },
+      { status: 400 }
+    );
   }
 
   const siteUrl = getSiteUrl();
@@ -160,8 +181,9 @@ export async function POST(request: NextRequest) {
       donorUserId,
       message,
       anonymous,
-      donationCents,
-      tipCents,
+      donationMinor,
+      tipMinor,
+      currency,
       checkoutAttemptId,
       successUrl: fundraiserReturnUrl(fundraiser.slug, "pending", siteUrl),
       cancelUrl: fundraiserReturnUrl(fundraiser.slug, "cancelled", siteUrl),

@@ -17,7 +17,25 @@ export async function GET(_req: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: 'Fundraiser not found.' }, { status: 404 });
   }
 
-  return NextResponse.json({ fundraiser });
+  const [donationCount, jobCount] = await Promise.all([
+    supabaseAdmin
+      .from('donations')
+      .select('id', { count: 'exact', head: true })
+      .eq('fundraiser_id', id),
+    supabaseAdmin
+      .from('bachs_donation_processing_jobs')
+      .select('id', { count: 'exact', head: true })
+      .eq('fundraiser_id', id),
+  ]);
+
+  if (donationCount.error || jobCount.error) {
+    return NextResponse.json({ error: 'Unable to verify fundraiser currency lock.' }, { status: 500 });
+  }
+
+  return NextResponse.json({
+    fundraiser,
+    currencyLocked: (donationCount.count ?? 0) > 0 || (jobCount.count ?? 0) > 0,
+  });
 }
 
 export async function DELETE(_req: NextRequest, context: RouteContext) {

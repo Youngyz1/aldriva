@@ -13,7 +13,7 @@ import { FaFacebookF, FaWhatsapp, FaXTwitter, FaLinkedinIn } from "react-icons/f
 import { useState } from "react";
 import BrandMark from "@/components/BrandMark";
 import FundraiserProgressRing from "@/components/fundraisers/FundraiserProgressRing";
-import { formatCompactMoney } from "@/lib/compact-money";
+import { formatMinorCurrency, parseMajorToMinor } from "@/lib/currency.mjs";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { safeImageSrc } from "@/lib/image-url";
 import { calculateFundraisingPercentage } from "@/lib/fundraising-progress";
@@ -22,8 +22,8 @@ type FundraiserShareProps = {
   title: string;
   imageUrl?: string | null;
   organizerName: string;
-  raised: number;
-  goal: number;
+  raised: number | string;
+  goal: number | string;
   currency?: string;
   donateSlug?: string;
   hideButtons?: boolean;
@@ -47,7 +47,12 @@ export default function FundraiserShare({
   const t = useTranslations("Fundraisers.sharing");
 
   const percentage = calculateFundraisingPercentage(raised, goal);
-  const goalRemaining = formatCompactMoney(Math.max(0, goal - raised), currency, locale);
+  const goalMinor = parseMajorToMinor(goal, currency);
+  const raisedMinor = parseMajorToMinor(raised, currency);
+  const remainingMinor = goalMinor === null || raisedMinor === null
+    ? BigInt(0)
+    : goalMinor > raisedMinor ? goalMinor - raisedMinor : BigInt(0);
+  const goalRemaining = formatMinorCurrency(remainingMinor, currency, locale) ?? `0 ${currency}`;
   const safeSrc = !imgError ? safeImageSrc(imageUrl) : null;
   const isHero = variant === "hero";
 

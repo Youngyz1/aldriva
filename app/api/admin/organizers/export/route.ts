@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
       'status',
       'events',
       'fundraisers',
-      'revenue',
+      'revenue_by_currency',
       'created_at',
     ];
 
@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
       status: o.status,
       events: o.event_count,
       fundraisers: o.fundraiser_count,
-      revenue: o.revenue,
+      revenue_by_currency: JSON.stringify(o.revenue_by_currency),
       created_at: o.created_at,
     }));
 

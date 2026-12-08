@@ -16,7 +16,8 @@ import { adminPageCopy, buildStats } from "@/components/admin/page-strings";
 import type { AdminColumn, RowActionsConfig } from "@/components/admin/table/types";
 import { pageRange, pluralize, selectIdentityActions } from "@/components/admin/table/logic";
 import { tableStrings } from "@/components/admin/table/strings";
-import { formatAdminDate, formatAdminMoney } from "@/lib/admin-query";
+import { formatAdminDate } from "@/lib/admin-query";
+import { formatCurrencyTotals } from "@/lib/currency.mjs";
 import type {
   AdminUserDetail,
   AdminUserRow,
@@ -553,7 +554,7 @@ export default function UsersClient() {
                 ["Last Login", formatAdminDate(drawerUser.last_login)],
                 ["Events", drawerUser.event_count],
                 ["Fundraisers", drawerUser.fundraiser_count],
-                ["Revenue", formatAdminMoney(drawerUser.revenue)],
+                ["Revenue", formatCurrencyTotals(drawerUser.revenue_by_currency) || "—"],
               ].map(([label, value]) => (
                 <div key={String(label)} className="rounded-xl bg-zinc-50 p-3 ring-1 ring-zinc-200/70">
                   <p className="text-[10px] font-black uppercase tracking-wider text-zinc-400">{label}</p>

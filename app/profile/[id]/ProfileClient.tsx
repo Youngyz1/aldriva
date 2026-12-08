@@ -21,6 +21,7 @@ import FollowButton from "@/components/profile/FollowButton";
 import FollowsListModal from "@/components/profile/FollowsListModal";
 import LocalBrandedPlaceholder from "@/components/ui/LocalBrandedPlaceholder";
 import { formatDisplayDate } from "@/lib/format-date";
+import { formatExactCurrency, formatCurrencyTotals, sumMajorAmountsByCurrency } from "@/lib/currency.mjs";
 import type { ProfileMenuData } from "@/lib/profile-menu-data";
 
 type Fundraiser = {
@@ -32,6 +33,7 @@ type Fundraiser = {
   goal: number | string | null;
   raised: number | string | null;
   raised_amount: number | string | null;
+  currency: string | null;
   category: string | null;
   created_at: string | null;
   status?: string | null;
@@ -85,6 +87,7 @@ type ProductItem = {
 type DonationActivity = {
   id: string;
   amount: number | string | null;
+  currency: string;
   created_at: string;
   fundraiser: {
     title: string;
@@ -112,8 +115,8 @@ interface ProfileClientProps {
   menuData: ProfileMenuData | null;
 }
 
-function money(value: number | string | null) {
-  return "$" + Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
+function money(value: number | string | null, currency = "USD") {
+  return formatExactCurrency(value ?? "0", currency) ?? `${currency} ${value ?? "0"}`;
 }
 
 function dateLabel(value: string | null) {
@@ -121,7 +124,7 @@ function dateLabel(value: string | null) {
 }
 
 function fundraiserRaised(fundraiser: Fundraiser) {
-  return Number(fundraiser.raised_amount ?? fundraiser.raised ?? 0);
+  return String(fundraiser.raised_amount ?? fundraiser.raised ?? "0");
 }
 
 export default function ProfileClient({
@@ -149,8 +152,10 @@ export default function ProfileClient({
   const avatarInitial = name.charAt(0).toUpperCase() || "M";
 
   // Calculate real metrics for Digital Summary (no fabricated or meaningless zero stats)
-  const totalRaisedOnCampaigns = fundraisers.reduce((sum, f) => sum + fundraiserRaised(f), 0);
-  const totalDonated = donations.reduce((sum, d) => sum + Number(d.amount || 0), 0);
+  const totalRaisedOnCampaigns = formatCurrencyTotals(sumMajorAmountsByCurrency(
+    fundraisers.map((f) => ({ amount: fundraiserRaised(f), currency: f.currency || "USD" }))
+  ));
+  const totalDonated = formatCurrencyTotals(sumMajorAmountsByCurrency(donations, "amount", "currency"));
 
   // Define dynamic content tabs (only render tabs with real content)
   const availableTabs = [
@@ -340,14 +345,14 @@ export default function ProfileClient({
                   </div>
                 )}
 
-                {totalRaisedOnCampaigns > 0 && (
+                {totalRaisedOnCampaigns && (
                   <div className="rounded-xl border border-zinc-200/80 bg-white p-4 shadow-xs">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-zinc-500">Total Raised</span>
                       <TrendingUp className="h-4 w-4 text-emerald-600" />
                     </div>
                     <p className="mt-2 text-2xl font-black text-emerald-700 tabular-nums">
-                      {money(totalRaisedOnCampaigns)}
+                      {totalRaisedOnCampaigns}
                     </p>
                   </div>
                 )}
@@ -468,7 +473,7 @@ export default function ProfileClient({
                           >
                             <div className="flex items-center justify-between">
                               <span className="text-sm font-black text-zinc-950 tabular-nums">
-                                {money(donation.amount)}
+                                {money(donation.amount, donation.currency)}
                               </span>
                               <span className="text-[11px] font-semibold text-zinc-400">
                                 {dateLabel(donation.created_at)}
@@ -550,8 +555,8 @@ export default function ProfileClient({
                       </span>
                     )}
                     <p className="mt-2 text-xs font-semibold text-zinc-500 tabular-nums">
-                      {money(fundraiserRaised(fundraiser))} raised
-                      {fundraiser.goal ? " of " + money(fundraiser.goal) : ""}
+                      {money(fundraiserRaised(fundraiser), fundraiser.currency || "USD")} raised
+                      {fundraiser.goal ? " of " + money(fundraiser.goal, fundraiser.currency || "USD") : ""}
                     </p>
                   </div>
                 </Link>

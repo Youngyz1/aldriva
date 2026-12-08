@@ -4,10 +4,10 @@ import { COUNTED_DONATION_STATUSES } from "@/lib/fundraiser-dashboard";
 import {
   DONATIONS_MAX_PAGE_SIZE,
   DONATIONS_PAGE_SIZE,
-  FUNDRAISER_CURRENCY,
   isAnonymousDonorName,
   type DonationSort,
 } from "@/lib/fundraiser-donations";
+import { normalizeCurrency } from "@/lib/currency.mjs";
 
 const MAX_DONATION_OFFSET = 100_000;
 
@@ -40,6 +40,12 @@ export async function GET(
   const limit = Math.min(requestedLimit, DONATIONS_MAX_PAGE_SIZE);
   const sort: DonationSort = requestedSort;
   const supabaseAdmin = createSupabaseAdmin();
+  const { data: fundraiser } = await supabaseAdmin
+    .from("fundraisers")
+    .select("currency")
+    .eq("id", id)
+    .maybeSingle();
+  const fundraiserCurrency = normalizeCurrency(fundraiser?.currency) ?? "USD";
 
   // `user_id` is selected only for joining non-anonymous public profiles and
   // is stripped from the response. Anonymous rows are excluded from the join.
@@ -47,13 +53,11 @@ export async function GET(
     .from("donations")
     .select("id, donor_name, amount, currency, created_at, user_id")
     .eq("fundraiser_id", id)
+    .ilike("currency", fundraiserCurrency)
     .in("status", [...COUNTED_DONATION_STATUSES]);
 
   if (sort === "largest") {
-    // Fundraisers currently display a USD goal and have no per-record currency
-    // field. Other-currency gifts remain in All, but cannot be compared to USD.
     query = query
-      .in("currency", [FUNDRAISER_CURRENCY, FUNDRAISER_CURRENCY.toLowerCase()])
       .order("amount", { ascending: false })
       .order("id", { ascending: true });
   } else {

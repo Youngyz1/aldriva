@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { formatMinorToMajor, MIN_DONATION_MINOR, parseMajorToMinor } from "@/lib/currency.mjs";
 
 if (!process.env.STRIPE_SECRET_KEY) {
   throw new Error("STRIPE_SECRET_KEY is not set.");
@@ -28,7 +29,6 @@ export async function POST(req: NextRequest) {
       message,
       anonymous = false,
       saveCard = false,
-      currency = "usd",
       // UUID generated client-side at the moment the user clicks "Proceed".
       checkoutAttemptId,
     } = await req.json();
@@ -47,13 +47,7 @@ export async function POST(req: NextRequest) {
     const limited = await enforceRateLimit("paymentIntent", req, userId || null);
     if (limited) return limited;
 
-    const donationAmount = Number(amount);
-    // Clamped, not just defaulted — Number(tip) || 0 only catches
-    // 0/NaN/falsy, not a valid negative number, which could otherwise
-    // reduce totalCents below the validated donationAmount.
-    const tipAmount = Math.max(0, Number(tip) || 0);
-
-    if (!fundraiserSlug || !Number.isFinite(donationAmount) || donationAmount < 1) {
+    if (typeof fundraiserSlug !== "string" || !fundraiserSlug) {
       return NextResponse.json(
         { error: "Invalid donation details." },
         { status: 400 }
@@ -69,7 +63,7 @@ export async function POST(req: NextRequest) {
     // way, matching the existing message rather than introducing a new one.
     const { data: fundraiser } = await supabaseAdmin
       .from("fundraisers")
-      .select("id, title, slug")
+      .select("id, title, slug, currency")
       .eq("slug", fundraiserSlug)
       .eq("status", "published")
       .is("deleted_at", null)
@@ -82,7 +76,33 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const totalCents = Math.round((donationAmount + tipAmount) * 100);
+    const fundraiserCurrency = String(fundraiser.currency || "USD").toUpperCase();
+    if (fundraiserCurrency !== "USD") {
+      return NextResponse.json(
+        { error: `Stripe donation checkout is only available for USD fundraisers. This fundraiser accepts ${fundraiserCurrency} through its campaign checkout.` },
+        { status: 409 }
+      );
+    }
+
+    // Stripe's legacy donation route is USD-only. Parse decimal strings into
+    // integer cents and keep the metadata and amount sent to Stripe exact.
+    const donationMinor = parseMajorToMinor(amount, "USD");
+    const tipMinor = parseMajorToMinor(tip, "USD");
+    if (donationMinor === null || donationMinor < MIN_DONATION_MINOR.USD || tipMinor === null) {
+      return NextResponse.json(
+        { error: "Donation must be at least $1.00 and use no more than two decimal places." },
+        { status: 400 }
+      );
+    }
+    const totalMinor = donationMinor + tipMinor;
+    if (totalMinor > BigInt(Number.MAX_SAFE_INTEGER)) {
+      return NextResponse.json({ error: "Donation amount is too large." }, { status: 400 });
+    }
+    const totalCents = Number(totalMinor);
+    const donationAmount = formatMinorToMajor(donationMinor, "USD")!;
+    const tipAmount = formatMinorToMajor(tipMinor, "USD")!;
+    const totalAmount = formatMinorToMajor(totalMinor, "USD")!;
+
     const normalizedEmail =
       typeof donorEmail === "string" ? donorEmail.trim() : "";
     const normalizedName =
@@ -118,7 +138,7 @@ export async function POST(req: NextRequest) {
     const paymentIntent = await stripe.paymentIntents.create(
       {
         amount: totalCents,
-        currency: currency.toLowerCase(),
+        currency: "usd",
         automatic_payment_methods: { enabled: true },
         customer: customerId,
         setup_future_usage: saveCard ? "off_session" : undefined,
@@ -136,10 +156,10 @@ export async function POST(req: NextRequest) {
           donor_email: normalizedEmail,
           user_id: userId,
           message: message || "",
-          donation_amount: String(donationAmount),
-          tip_amount: String(tipAmount),
-          total_amount: String(((donationAmount + tipAmount))),
-          currency: currency.toLowerCase(),
+          donation_amount: donationAmount,
+          tip_amount: tipAmount,
+          total_amount: totalAmount,
+          currency: "usd",
           anonymous: String(anonymous),
           save_card: String(Boolean(saveCard)),
         },

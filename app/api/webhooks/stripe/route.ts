@@ -15,6 +15,7 @@ import { notifyOrganizerOfDonation as sendDonationNotification } from "@/lib/don
 import { BRAND } from "@/config/branding";
 import { getSiteUrl } from "@/lib/site-url";
 import { insertSystemEvent } from "@/lib/observability/system-events";
+import { formatMinorToMajor, parseMajorToMinor } from "@/lib/currency.mjs";
 
 // Service role: bypasses RLS — admin operations only
 const supabaseAdmin = createClient(
@@ -49,7 +50,7 @@ function metadataUserId(meta: Stripe.Metadata) {
 async function alertReconciliationFailure(params: {
   kind: string;
   stripePaymentIntentId: string;
-  amount: number;
+  amount: number | string;
   currency: string;
   buyerEmail: string | null;
   rawMetadata: Stripe.Metadata;
@@ -243,7 +244,7 @@ export async function notifyOrganizerOfTicketPurchase(params: {
 export async function notifyOrganizerOfDonation(params: {
   fundraiserId: string;
   donorName: string;
-  amount: number;
+  amount: number | string;
   currency: string;
   message: string | null;
   base: string;
@@ -515,19 +516,53 @@ async function handlePaymentIntentSucceeded(
   // ── Donation (inline PaymentElement flow) ─────────────────────────────────
   if (kind === "donation" && meta.fundraiser_id) {
     const resolvedUserId = metadataUserId(meta);
-
-    // SECURITY: Stripe's charge amount is the source of truth (see ticket
-    // branch above). Metadata is fallback-only.
-    const stripeDonationAmount =
-      typeof pi.amount === "number" && Number.isFinite(pi.amount) ? pi.amount / 100 : NaN;
-    const metaDonationAmount = parseFloat(meta.donation_amount);
-    const amount =
-      stripeDonationAmount > 0
-        ? stripeDonationAmount
-        : Number.isFinite(metaDonationAmount) && metaDonationAmount >= 0
-          ? metaDonationAmount
-          : 0;
     const currency = (pi.currency ?? meta.currency ?? "usd").toUpperCase();
+    const { data: fundraiser } = await supabaseAdmin
+      .from("fundraisers")
+      .select("currency")
+      .eq("id", meta.fundraiser_id)
+      .maybeSingle();
+
+    if (!fundraiser || (fundraiser.currency || "USD").toUpperCase() !== "USD" || currency !== "USD") {
+      const amount = typeof pi.amount === "number" && Number.isSafeInteger(pi.amount)
+        ? formatMinorToMajor(BigInt(pi.amount), "USD") ?? String(pi.amount)
+        : "0";
+      await alertReconciliationFailure({
+        kind: "donation",
+        stripePaymentIntentId: pi.id,
+        amount,
+        currency,
+        buyerEmail: meta.donor_email || null,
+        rawMetadata: meta,
+        errorMessage: "Legacy Stripe donation currency must match a USD fundraiser; payment was not recorded.",
+      });
+      return;
+    }
+
+    const amountMinor = typeof pi.amount === "number" && Number.isSafeInteger(pi.amount)
+      ? BigInt(pi.amount)
+      : null;
+    const metadataDonationMinor = parseMajorToMinor(meta.donation_amount, "USD");
+    const metadataTipMinor = parseMajorToMinor(meta.tip_amount || "0", "USD");
+    const metadataTotalMinor = meta.total_amount
+      ? parseMajorToMinor(meta.total_amount, "USD")
+      : metadataDonationMinor !== null && metadataTipMinor !== null
+        ? metadataDonationMinor + metadataTipMinor
+        : null;
+    if (amountMinor === null || amountMinor <= BigInt(0) || metadataTotalMinor !== amountMinor) {
+      const amount = amountMinor === null ? "0" : formatMinorToMajor(amountMinor, "USD")!;
+      await alertReconciliationFailure({
+        kind: "donation",
+        stripePaymentIntentId: pi.id,
+        amount,
+        currency,
+        buyerEmail: meta.donor_email || null,
+        rawMetadata: meta,
+        errorMessage: "Stripe donation total did not match the exact verified payment amount.",
+      });
+      return;
+    }
+    const amount = formatMinorToMajor(amountMinor, "USD")!;
 
     type DonationRpcRow = { donation_id: string; donor_user_id: string | null; is_new: boolean };
 

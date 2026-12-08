@@ -3,7 +3,7 @@ import { HOMEPAGE_SETTING_KEYS, getHomepageSettings } from "@/lib/homepage-hero"
 import { getCuratedFundraiserImages } from "@/lib/fundraiser-data";
 import { CURATED_HERO_FUNDRAISER_SLUGS } from "@/lib/fundraiser-hero-curation";
 import { normalizeImageUrl } from "@/lib/image-url";
-import { money } from "@/lib/format";
+import { formatCurrencyTotals, sumMajorAmountsByCurrency } from "@/lib/currency.mjs";
 import LandingHero from "@/components/fundraisers/LandingHero";
 import { cacheLife } from "next/cache";
 
@@ -20,10 +20,8 @@ async function getCachedFundraisersCms() {
   return getHomepageSettings(cmsRows);
 }
 
-// Platform-wide "total raised" figure for the hero stat. Prefers the DB-side
-// aggregate RPC (one number) over streaming every `raised` value to Node;
-// falls back to the Node sum if the function isn't deployed yet, so the page
-// stays correct before the migration is applied. Either way it's cached, so
+// Platform-wide totals stay separated by fundraiser currency. Prefers the
+// grouped DB aggregate and falls back to exact per-currency Node sums. Either way it's cached, so
 // the aggregate/scan runs at most once per revalidate window, not per request.
 async function getCachedTotalRaised() {
   "use cache";
@@ -31,16 +29,17 @@ async function getCachedTotalRaised() {
 
   const adminClient = createSupabaseAdmin();
 
-  const { data, error } = await adminClient.rpc("get_total_raised");
-  if (!error && data != null) {
-    return Number(data) || 0;
+  const { data, error } = await adminClient.rpc("get_total_raised_by_currency");
+  if (!error && Array.isArray(data)) {
+    const totals = Object.fromEntries(data.map((row) => [row.currency, String(row.total_raised ?? "0")]));
+    return formatCurrencyTotals(totals);
   }
 
   const { data: raisedData } = await adminClient
     .from("fundraisers")
-    .select("raised")
+    .select("raised, currency")
     .is("deleted_at", null);
-  return raisedData?.reduce((sum, f) => sum + Number(f.raised || 0), 0) || 0;
+  return formatCurrencyTotals(sumMajorAmountsByCurrency(raisedData ?? [], "raised", "currency"));
 }
 
 // Curated hero photo-fan images (fallback when no admin images are configured).
@@ -81,7 +80,7 @@ export default async function FundraisersHero() {
       primaryCta={{ label: "Start a Fundraiser", href: "/create-fundraiser" }}
       images={heroImages}
       benefitBadge="No platform fee to start"
-      impactStatValue={money(totalRaisedAmount)}
+      impactStatValue={totalRaisedAmount}
       impactStatCaption="raised so far by people rallying behind the causes they care about."
       impactDescription="Get started in just a few minutes - with helpful new tools, it’s easier than ever to pick the perfect title, write a compelling story, and share it with the world."
     />

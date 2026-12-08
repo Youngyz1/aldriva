@@ -15,16 +15,25 @@ export async function GET(req: NextRequest) {
   }
 
   const rows = [
-    { metric: 'Tickets Sold', value: data.stats.tickets },
-    { metric: 'Ticket Revenue', value: data.stats.revenue },
-    { metric: 'Donations', value: data.stats.donations },
-    ...(data.topEvents ?? []).map((e: { title: string; revenue: number }) => ({
-      metric: `Event: ${e.title}`,
-      value: e.revenue,
+    { metric: 'Tickets Sold', currency: '', value: data.stats.tickets },
+    ...Object.entries(data.stats.revenue_by_currency ?? {}).map(([currency, value]) => ({
+      metric: 'Ticket Revenue',
+      currency,
+      value,
+    })),
+    ...Object.entries(data.stats.donations_by_currency ?? {}).map(([currency, value]) => ({
+      metric: 'Donations',
+      currency,
+      value,
+    })),
+    ...(data.topEvents ?? []).map((event: { title: string; revenue: number }) => ({
+      metric: `USD Event: ${event.title}`,
+      currency: 'USD',
+      value: event.revenue,
     })),
   ];
 
-  const csv = toCsv(rows, ['metric', 'value']);
+  const csv = toCsv(rows, ['metric', 'currency', 'value']);
   const contentType =
     format === 'pdf'
       ? 'application/pdf'

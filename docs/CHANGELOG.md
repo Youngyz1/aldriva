@@ -6,6 +6,25 @@
 
 # Aldriva - Platform Changelog & Evolution History
 
+## [2026-12-08] - Fundraiser Bachs payment flexibility and polling
+
+- Removed fundraiser-currency payment-method restrictions while preserving campaign-currency pricing and `billing_currency`; webhook verification now accepts exact campaign-currency charges or exact campaign-currency settlements.
+- Added bounded confirmation polling with `Retry-After` handling and backoff. Raised the anonymous status bucket from 40 to 80 requests per 10 minutes because the initial 30-request poll plus the visible manual retry can total 60.
+- Replaced the D3 payment-corridor decision. No migration was applied.
+
+## [2026-12-08] - Fundraiser currency (Phase 2 implementation)
+
+- Added server-side campaign currency resolution, exact minor-unit Bachs checkout amounts, currency-specific payment corridors, and strict webhook validation across six currencies. Legacy Stripe and NOWPayments donation flows reject non-USD campaigns.
+- Added currency-aware create/edit goals, donation UI and payment strips, receipts, certificates, and donation emails. Grouped platform fundraising and dashboard summaries by currency.
+- Drafted migration 316 with rollback and a Supabase forward mirror for currency-matched raised totals, uppercase donation currency, job currency matching, and grouped total-raised RPC. Migration 316 was not applied.
+- Migration 315 staging status is owner-reported only. Provider corridor availability and minimums remain unverified.
+
+## [2026-12-07] - Fundraiser currency foundation (Phase 1)
+
+- Added pure exact-decimal bigint helpers for the six owner-approved fundraiser currencies, Bachs corridor configuration, and placeholder minimums; registered focused currency tests.
+- Drafted migration 315 with rollback and a byte-identical Supabase mirror. It adds a default-USD fundraiser currency, protects currency immutability after donation/job activity, and widens the Bachs job/enqueue currency format.
+- Runtime donation flows and SQL application remain outside this phase. See `docs/phases/phase-fundraiser-currency.md` for evidence, verification, and the Phase 2 touch list.
+
 ## [2026-12-07] - Business profile polish
 
 - Fixed localized gallery counter interpolation, removed the dashboard hero description field, used the business name for public hero alt text, and pinned offering card actions to the bottom. No database changes.

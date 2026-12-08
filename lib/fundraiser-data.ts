@@ -41,7 +41,7 @@ export const getFundraiserBySlug = cache(async (slug: string) => {
   const { data: fundraiser } = await supabase
     .from("fundraisers")
     .select(
-      "id, title, slug, banner, image_url, goal, raised, raised_amount, organizer_id, organizer, story, category, created_at, review_count, average_rating"
+      "id, title, slug, banner, image_url, goal, raised, raised_amount, currency, organizer_id, organizer, story, category, created_at, review_count, average_rating"
     )
     .eq("slug", slug)
     .is("deleted_at", null)

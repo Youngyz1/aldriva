@@ -40,8 +40,9 @@ export type DashboardFundraiserRow = {
   title: string;
   slug: string | null;
   category: string;
-  goal: number;
-  raised: number;
+  goal: string;
+  raised: string;
+  currency: string;
   donor_count: number;
   progress: number;
   status: 'active' | 'completed';
@@ -53,7 +54,7 @@ export type DashboardFundraiserStats = {
   total: number;
   active: number;
   completed: number;
-  raised: number;
+  raised_by_currency: Record<string, string>;
   donors: number;
 };
 
@@ -75,7 +76,7 @@ export type DashboardOrganizerRow = {
   follower_count: number;
   event_count: number;
   fundraiser_count: number;
-  revenue: number;
+  revenue_by_currency: Record<string, string>;
   created_at: string;
 };
 
@@ -84,7 +85,7 @@ export type DashboardOrganizerStats = {
   verified: number;
   pending: number;
   followers: number;
-  revenue: number;
+  revenue_by_currency: Record<string, string>;
 };
 
 export type DashboardOrganizerDetail = DashboardOrganizerRow & {
@@ -102,16 +103,15 @@ export type DashboardDonationRow = {
   campaign_id: string;
   campaign_title: string;
   campaign_slug: string | null;
-  amount: number;
+  amount: string;
+  currency: string;
   status: string;
   created_at: string;
 };
 
 export type DashboardDonationStats = {
-  total_raised: number;
+  amounts_by_currency: Record<string, { total: string; average: string; largest: string; count: number }>;
   donations: number;
-  average_gift: number;
-  largest_gift: number;
 };
 
 export type DashboardDonationDetail = DashboardDonationRow & {
