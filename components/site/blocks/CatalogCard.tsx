@@ -262,7 +262,7 @@ export function CatalogCard({ item, onSelect, onQuickAdd, className, currency = 
 
   if (onSelect) {
     return (
-      <div className="relative h-full">
+      <div className="relative h-full" data-menu-item-id={item.id}>
         <button
           type="button"
           className={`group flex h-full w-full flex-col text-left focus-visible:outline-2 focus-visible:outline-offset-2 ${isShowcase ? "focus-visible:outline-[var(--tf-accent)]" : "focus-visible:outline-[var(--ps-accent-hover)]"}`}

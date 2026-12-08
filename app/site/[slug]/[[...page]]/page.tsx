@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Fraunces } from "next/font/google";
+import Link from "next/link";
 import { savannahArimoFont } from "@/lib/site-fonts";
 import { notFound } from "next/navigation";
 import { cookies, headers } from "next/headers";
@@ -825,6 +826,11 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
     hasGeneralBookingFormOnPage && requestedServiceId && website.tenant_id
       ? await validatePublicServiceId(website.tenant_id, requestedServiceId)
       : null;
+  const hasInvalidServiceSelection = Boolean(hasGeneralBookingFormOnPage && requestedServiceId && !preselectedService);
+  const activeServicesForChooser = hasInvalidServiceSelection && website.tenant_id
+    ? (await getPublicServicesCatalog(website.tenant_id, false)).services.filter((service) => service.is_active)
+    : [];
+  const serviceChooserT = hasInvalidServiceSelection ? await getTranslations("Storefront") : null;
   const tableFlame = v2Template?.id === "restaurant-table-flame";
   const savannah = v2Template?.id === "restaurant-savannah";
   const backgroundPattern = tableFlame && v2Template
@@ -975,6 +981,49 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
           blocks.map((block, idx) => {
             const key = typeof block === "object" && block !== null && "id" in block ? String(block.id) : idx;
             const isServicesEmbed = typeof block === "object" && block !== null && (block as { type?: string }).type === "services_embed";
+            const isGeneralBookingForm = typeof block === "object" && block !== null && (block as { type?: string }).type === "general_booking_form";
+            if (hasInvalidServiceSelection && isGeneralBookingForm && serviceChooserT) {
+              return (
+                <section key={key} className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 sm:py-10" aria-labelledby="general-booking-service-chooser-title">
+                  <h2 id="general-booking-service-chooser-title" className="text-xl font-bold text-[var(--ps-text)] sm:text-2xl">
+                    {serviceChooserT("generalBookingServiceUnavailableTitle")}
+                  </h2>
+                  <p className="mt-2 text-base leading-6 text-[var(--ps-muted)]">
+                    {serviceChooserT("generalBookingServiceUnavailableBody")}
+                  </p>
+                  {activeServicesForChooser.length > 0 ? (
+                    <ul className="mt-5 divide-y divide-[var(--ps-border)] border-y border-[var(--ps-border)]">
+                      {activeServicesForChooser.map((service) => {
+                        const routeLocale = currencyLocale || "en";
+                        const serviceHref = `/${routeLocale}/site/${encodeURIComponent(website.slug)}${pageSlugArr?.length ? `/${pageSlugArr.map(encodeURIComponent).join("/")}` : ""}?service=${encodeURIComponent(service.id)}`;
+                        const servicePrice = service.price !== null && Number.isFinite(service.price)
+                          ? serviceChooserT("generalBookingServicePrice", {
+                              price: new Intl.NumberFormat(routeLocale, { style: "currency", currency }).format(service.price),
+                            })
+                          : null;
+                        const serviceDuration = service.duration_minutes !== null
+                          ? serviceChooserT("generalBookingServiceDuration", { duration: service.duration_minutes })
+                          : null;
+                        return (
+                          <li key={service.id}>
+                            <Link href={serviceHref} className="flex min-h-11 flex-col gap-1 py-3 text-[var(--ps-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ps-accent-hover)] focus-visible:ring-offset-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                              <span className="break-words text-base font-semibold">{service.title}</span>
+                              <span className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-[var(--ps-muted)]">
+                                {servicePrice ? <span>{servicePrice}</span> : null}
+                                {serviceDuration ? <span>{serviceDuration}</span> : null}
+                              </span>
+                              <span className="text-sm font-semibold text-[var(--ps-accent-hover)]">{serviceChooserT("generalBookingChooseService")}</span>
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="mt-5 text-sm text-[var(--ps-muted)]">{serviceChooserT("generalBookingNoActiveServices")}</p>
+                  )}
+                </section>
+              );
+            }
             if (isServicesIndexPage && isServicesEmbed && v2Content?.servicesCatalog) {
               const b = block as { heading?: string; subheading?: string };
               return (

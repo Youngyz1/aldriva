@@ -12,6 +12,12 @@
 
 # Aldriva - Platform Changelog & Evolution History
 
+## [2026-12-08] - Stage R2 selected-item locking
+
+- Locked a chosen public service through the general booking form, rejected invalid service IDs, and added a localized active-service chooser for stale links.
+- Required explicit ticket tiers for each selected seat or quantity without changing checkout request fields. Profile menu links now include the dish ID and open only that dish; invalid IDs leave the menu intact.
+- Reused the rental vehicle title formatter in booking preview headings and gallery accessible names. Added EN/FR messages and focused regression tests.
+
 ## [2026-12-08] - Fundraiser Bachs payment flexibility and polling
 
 - Removed fundraiser-currency payment-method restrictions while preserving campaign-currency pricing and `billing_currency`; webhook verification now accepts exact campaign-currency charges or exact campaign-currency settlements.

@@ -92,3 +92,8 @@ Deliver an enterprise-grade appointment scheduling and reservation engine for se
 
 ## 12. Next Step
 Run runtime QA for rental handover, then continue reservations scheduling work per register-assigned migration numbers.
+
+## 13. Stage R2 selected-item locking (2026-12-08)
+- A selected service is displayed as fixed content through general booking. The action validates any supplied service ID against the site's organizer and active service catalog; stale or foreign IDs are rejected. Invalid query IDs render the localized active-service chooser.
+- Rental booking preview headings and gallery fallback alt text use `formatRentalVehicleTitle`; the rental booking, quote, and availability flows are unchanged.
+- Focused tests, ESLint, and targeted TypeScript results are recorded in `docs/CURRENT-STATE.md` after verification.
