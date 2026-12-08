@@ -78,6 +78,7 @@ export type SubmitGeneralBookingResult =
         | "website_not_found"
         | "reservations_unavailable"
         | "invalid_customer_info"
+        | "invalid_service"
         | "invalid_time"
         | "too_many_open_requests"
         | "db_error"
@@ -144,10 +145,7 @@ export async function submitGeneralBookingRequestWithClient(
     if (customerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
       return { success: false, error: "invalid_customer_info", message: "Please provide a valid email address." };
     }
-    const serviceType = (input.serviceType || "").trim();
-    if (!serviceType) {
-      return { success: false, error: "invalid_customer_info", message: "Please select a service type." };
-    }
+    const submittedServiceType = (input.serviceType || "").trim();
     const customerNote = (input.specialRequest || "").trim().slice(0, 300) || null;
 
     // 5. Website -> organizer
@@ -202,12 +200,20 @@ export async function submitGeneralBookingRequestWithClient(
       return { success: false, error: "reservations_unavailable", message: NOT_AVAILABLE_MESSAGE };
     }
 
-    // 6c. Optional service reference (migration 217 booking_details): an id
-    // that doesn't resolve to this organizer's own active service is simply
-    // dropped, never rejected — the booking still proceeds.
-    const validatedService = input.serviceId
-      ? await validatePublicServiceId(organizerId, input.serviceId)
+    // 6c. Optional service reference (migration 217 booking_details): when
+    // supplied, it must resolve to this site's organizer and an active service.
+    const requestedServiceId = typeof input.serviceId === "string" ? input.serviceId.trim() : "";
+    const hasSuppliedServiceId = requestedServiceId.length > 0;
+    const validatedService = hasSuppliedServiceId
+      ? await validatePublicServiceId(organizerId, requestedServiceId)
       : null;
+    if (hasSuppliedServiceId && !validatedService) {
+      return { success: false, error: "invalid_service" };
+    }
+    const bookingServiceType = validatedService?.title ?? submittedServiceType;
+    if (!bookingServiceType) {
+      return { success: false, error: "invalid_customer_info", message: "Please select a service type." };
+    }
 
     // 7. Fetch website content hours (for time validation)
     const { data: contentRow } = await admin
@@ -327,7 +333,7 @@ export async function submitGeneralBookingRequestWithClient(
     };
 
     const bookingDetails = {
-      service_type: serviceType,
+      service_type: bookingServiceType,
       alt_starts_at: altStartsAtIso,
       terms_accepted_at: nowIso,
       marketing_opt_in: Boolean(input.marketingOptIn),
@@ -397,7 +403,7 @@ export async function submitGeneralBookingRequestWithClient(
         customer_name: customerName,
         customer_phone: cleanPhone,
         customer_email: customerEmail,
-        service_type: serviceType,
+        service_type: bookingServiceType,
         starts_at: startsAtIso,
         duration_minutes: durationMinutes,
         ends_at: endsAtIso,

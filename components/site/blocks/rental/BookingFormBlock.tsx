@@ -274,7 +274,7 @@ export function BookingFormBlock({
     : null;
   const previewData = selectedVehicle && selectedCategory ? {
     id: selectedVehicle.id,
-    name: `${selectedVehicle.year} ${selectedVehicle.make} ${selectedVehicle.model}`,
+    name: formatRentalVehicleTitle(selectedVehicle),
     description: selectedVehicle.categoryName,
     photoUrls: buildRentalVehiclePhotoUrls(selectedVehicle.photoUrl, selectedCategory.photoUrls),
     dailyRate: selectedCategory.dailyRate,

@@ -3354,12 +3354,16 @@ async function GeneralBookingFormBlockRenderer({
   siteSlug,
   businessName,
   coverImageUrl,
+  currency,
+  currencyLocale,
 }: {
   reservationConfig?: StorefrontGeneralBookingConfig;
   preselectedService?: ValidatedPublicService | null;
   siteSlug?: string;
   businessName?: string;
   coverImageUrl?: string | null;
+  currency?: string;
+  currencyLocale?: string;
 }) {
   const t = await getTranslations("Storefront");
   if (!reservationConfig?.enabled || !reservationConfig.settings.enabled) {
@@ -3385,6 +3389,9 @@ async function GeneralBookingFormBlockRenderer({
     submitLabel: t("generalBookingSubmitLabel"),
     submittingLabel: t("generalBookingSubmittingLabel"),
     selectedService: t("generalBookingSelectedService"),
+    invalidService: t("generalBookingInvalidService"),
+    servicePrice: t("generalBookingServicePrice", { price: "{price}" }),
+    serviceDuration: t("generalBookingServiceDuration", { duration: "{duration}" }),
     requestReceived: t("requestReceived"),
     requestReceivedSubtext: t("requestReceivedSubtext"),
     requestReference: t("requestReference"),
@@ -3416,6 +3423,8 @@ async function GeneralBookingFormBlockRenderer({
         siteSlug={siteSlug ?? reservationConfig.slug}
         businessName={businessName}
         coverImageUrl={coverImageUrl}
+        currency={currency}
+        currencyLocale={currencyLocale}
         preselectedService={preselectedService}
       />
     </section>
@@ -3906,6 +3915,8 @@ export async function BlockRenderer({
           siteSlug={siteSlug}
           businessName={businessName}
           coverImageUrl={coverImageUrl}
+          currency={currency}
+          currencyLocale={currencyLocale}
         />
       );
       break;

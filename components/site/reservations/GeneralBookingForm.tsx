@@ -80,6 +80,9 @@ export interface GeneralBookingFormLabels {
   guestNotes: string;
   noTimesAvailableLabel: string;
   hoursNotSetLabel: string;
+  invalidService: string;
+  servicePrice: string;
+  serviceDuration: string;
 }
 
 export interface GeneralBookingFormProps {
@@ -88,8 +91,10 @@ export interface GeneralBookingFormProps {
   siteSlug: string;
   businessName?: string;
   coverImageUrl?: string | null;
-  /** Validated ?service=<id>: pre-fills service type as a changeable selection. */
-  preselectedService?: { id: string; title: string; duration_minutes: number | null; booking_mode: "timed" | "date_only" | null } | null;
+  currency?: string;
+  currencyLocale?: string;
+  /** Validated ?service=<id>: fixed service choice for this booking. */
+  preselectedService?: { id: string; title: string; price: number | null; duration_minutes: number | null; booking_mode: "timed" | "date_only" | null } | null;
 }
 
 function addDaysYmd(ymd: string, days: number): string {
@@ -98,14 +103,13 @@ function addDaysYmd(ymd: string, days: number): string {
   return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
 }
 
-export function GeneralBookingForm({ config, labels, siteSlug, businessName, coverImageUrl, preselectedService }: GeneralBookingFormProps) {
+export function GeneralBookingForm({ config, labels, siteSlug, businessName, coverImageUrl, currency = "USD", currencyLocale = "en", preselectedService }: GeneralBookingFormProps) {
   const { settings, timeZone, hours } = config;
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [serviceType, setServiceType] = useState(preselectedService?.title ?? "");
-  const [serviceId, setServiceId] = useState<string | null>(preselectedService?.id ?? null);
-  const [bookingMode] = useState<"timed" | "date_only">(preselectedService?.booking_mode ?? "timed");
+  const bookingMode = preselectedService?.booking_mode ?? "timed";
   const [specialRequest, setSpecialRequest] = useState("");
   const [altStartsAt, setAltStartsAt] = useState<string | null>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -117,6 +121,7 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
 
   const todayYmd = useMemo(() => ymdInTimeZone(new Date(), timeZone), [timeZone]);
   const isDateOnly = bookingMode === "date_only";
+  const selectedServiceType = preselectedService?.title ?? serviceType;
   const [slot, setSlot] = useState<string | null>(null);
 
   const minYmd = todayYmd;
@@ -172,6 +177,8 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
         return labels.checkDetails;
       case "invalid_time":
         return fallback || labels.checkDetails;
+      case "invalid_service":
+        return labels.invalidService;
       case "too_many_open_requests":
         return labels.tooManyOpenRequests;
       default:
@@ -193,7 +200,7 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
       setFieldErrors((p) => ({ ...p, phone: labels.errorPhone }));
       invalid = true;
     }
-    if (!serviceType) {
+    if (!selectedServiceType) {
       setFieldErrors((p) => ({ ...p, service: labels.errorService }));
       invalid = true;
     }
@@ -222,8 +229,8 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
         customerName: name.trim(),
         customerPhone: phone.trim(),
         customerEmail: email.trim() || null,
-        serviceType,
-        serviceId,
+        serviceType: selectedServiceType,
+        serviceId: preselectedService?.id ?? null,
         preferredStartsAt: new Date(slotUtc).toISOString(),
         altStartsAt: altStartsAt ? new Date(altStartsAt).toISOString() : null,
         specialRequest: specialRequest.trim() || null,
@@ -382,26 +389,34 @@ export function GeneralBookingForm({ config, labels, siteSlug, businessName, cov
 
           <ReservationSection heading={labels.bookingDetails}>
             <ReservationField id="general-booking-service" label={labels.serviceType} required error={fieldErrors.service}>
-              {serviceId ? (
-                <p className="text-xs font-semibold text-[var(--ps-muted)] uppercase tracking-wider">
-                  {labels.selectedService}
-                </p>
-              ) : null}
-              <input
-                id="general-booking-service"
-                type="text"
-                required
-                maxLength={100}
-                value={serviceType}
-                onChange={(e) => {
-                  const value = e.target.value.trim();
-                  setServiceType(value);
-                  if (serviceId && value !== preselectedService?.title) setServiceId(null);
-                }}
-                aria-describedby={fieldErrors.service ? "general-booking-service-error" : undefined}
-                className={`w-full min-h-[44px] rounded-xl border border-[var(--ps-border)] px-[var(--ps-space-3)] text-base bg-[var(--ps-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ps-accent-hover)] focus-visible:ring-offset-2 ${fieldErrors.service ? "border-[var(--ps-error)]" : ""} disabled:cursor-not-allowed disabled:opacity-50`}
-                aria-invalid={fieldErrors.service ? "true" : undefined}
-              />
+              {preselectedService ? (
+                <div aria-describedby={fieldErrors.service ? "general-booking-service-error" : undefined}>
+                  <p className="text-xs font-semibold text-[var(--ps-muted)] uppercase tracking-wider">
+                    {labels.selectedService}
+                  </p>
+                  <p className="mt-1 break-words text-base font-semibold text-[var(--ps-text)]">{preselectedService.title}</p>
+                  <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-[var(--ps-muted)]">
+                    {preselectedService.price !== null && Number.isFinite(preselectedService.price) ? (
+                      <span>{labels.servicePrice.replace("{price}", new Intl.NumberFormat(currencyLocale, { style: "currency", currency }).format(preselectedService.price))}</span>
+                    ) : null}
+                    {preselectedService.duration_minutes !== null ? (
+                      <span>{labels.serviceDuration.replace("{duration}", String(preselectedService.duration_minutes))}</span>
+                    ) : null}
+                  </div>
+                </div>
+              ) : (
+                <input
+                  id="general-booking-service"
+                  type="text"
+                  required
+                  maxLength={100}
+                  value={serviceType}
+                  onChange={(e) => setServiceType(e.target.value)}
+                  aria-describedby={fieldErrors.service ? "general-booking-service-error" : undefined}
+                  className={`w-full min-h-[44px] rounded-xl border border-[var(--ps-border)] px-[var(--ps-space-3)] text-base bg-[var(--ps-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ps-accent-hover)] focus-visible:ring-offset-2 ${fieldErrors.service ? "border-[var(--ps-error)]" : ""} disabled:cursor-not-allowed disabled:opacity-50`}
+                  aria-invalid={fieldErrors.service ? "true" : undefined}
+                />
+              )}
             </ReservationField>
 
             {isDateOnly ? (

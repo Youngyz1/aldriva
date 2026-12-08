@@ -1,5 +1,11 @@
 # Aldriva - Current Implementation State & Living Status
 
+## 2026-12-08 — Stage R2 selected-item locking
+
+- General service bookings now keep a validated `?service=` choice fixed through submission; supplied invalid/inactive/out-of-organizer IDs are rejected, and invalid page lookups show the active-service chooser.
+- Ticket checkout requires a valid tier on every selected seat or quantity and no longer infers a missing seat tier. Menu profile links carry the dish ID into the localized site menu, which opens only that dish and ignores invalid IDs. Rental preview headings and fallback gallery alt text use the duplicate-make-safe title formatter.
+- Focused related tests pass (47/47); changed-source ESLint reports 0 errors and 6 warnings; targeted TypeScript passes. Browser review was attempted on a separate port, but the environment blocked localhost connections; responsive visual review remains unverified. The report-only category/exact-car conflict cases are absent from current tests; no tests were added for those cases.
+
 ## 2026-12-08 — Fundraiser currency (Phase 2 implementation)
 
 - Added server-authoritative Bachs currency checkout and strict webhook validation for USD, NGN, GHS, XOF, XAF, and KES. The fundraiser currency sets price, goal, and display; every Bachs checkout omits `payment_method_types`, and the webhook verifies either the exact charge amount in campaign currency or the exact settlement amount in campaign currency. Legacy Stripe and NOWPayments donation routes reject non-USD campaigns.
