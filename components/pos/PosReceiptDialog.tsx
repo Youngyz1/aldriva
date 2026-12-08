@@ -1,12 +1,8 @@
 "use client";
 
+import { IconX } from "@tabler/icons-react";
 import { useTranslations } from "next-intl";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useReceiptPrinterLabels } from "@/components/receipt/receiptPrinterLabels";
 import { PosSaleReceiptPrinter } from "@/components/pos/PosSaleReceiptPrinter";
 
@@ -34,33 +30,34 @@ export function PosReceiptDialog({ businessId, saleId, open, onClose, changeDue 
       <DialogContent
         showCloseButton={false}
         aria-describedby={undefined}
-        className="z-[100] w-full max-w-[480px] max-h-[92dvh] overflow-y-auto rounded-2xl border-0 bg-[#f4f1eb] p-4 gap-4"
+        className="z-[100] top-[6dvh] translate-y-0 w-[min(88vw,300px)] max-w-none max-h-[92dvh] overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden bg-transparent shadow-none border-0 p-0 gap-3 rounded-none"
         overlayClassName="z-[100] bg-black/50"
       >
-        <div className="flex items-start justify-between gap-3">
-          <DialogTitle className="text-base font-semibold text-zinc-900">
-            {labels.dockTitle}
-          </DialogTitle>
-          <Button
+        <DialogTitle className="sr-only">{labels.dockTitle}</DialogTitle>
+
+        <div className="relative">
+          <button
             type="button"
-            variant="outline"
-            className="min-h-11 min-w-11 shrink-0"
+            className="absolute right-1 top-1 z-10 inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-zinc-900 shadow-sm before:absolute before:-inset-1 before:content-['']"
             onClick={onClose}
             aria-label={labels.close}
           >
-            {labels.close}
-          </Button>
+            <IconX size={18} aria-hidden="true" />
+          </button>
+
+          <div className="[&_[aria-live=polite]]:!text-white">
+            <PosSaleReceiptPrinter businessId={businessId} saleId={saleId} onDone={onClose} />
+          </div>
         </div>
 
         {changeDue ? (
-          <div className="flex items-center justify-between gap-3 border-t border-zinc-200 pt-3 text-sm">
-            <span className="text-base font-semibold text-zinc-900">{t("saleChangeDue")}</span>
-            <span className="text-base font-semibold text-zinc-900">{changeDue}</span>
+          <div className="mx-auto w-fit rounded-full bg-white/90 px-4 py-2 text-sm">
+            <span className="font-semibold text-zinc-900">{t("saleChangeDue")}</span>{" "}
+            <span className="font-semibold text-zinc-900">{changeDue}</span>
           </div>
         ) : null}
-
-        <PosSaleReceiptPrinter businessId={businessId} saleId={saleId} onDone={onClose} />
       </DialogContent>
     </Dialog>
   );
 }
+
