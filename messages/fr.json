@@ -1918,7 +1918,15 @@
       "timeZonePlaceholder": "Rechercher un fuseau horaire, par exemple Africa/Lagos",
       "timeZoneInvalid": "Choisissez un fuseau horaire IANA valide dans la liste.",
       "timeZoneDatabaseError": "La base de données a refusé ce fuseau horaire. Choisissez un autre fuseau IANA.",
-      "days": { "mon": "Lundi", "tue": "Mardi", "wed": "Mercredi", "thu": "Jeudi", "fri": "Vendredi", "sat": "Samedi", "sun": "Dimanche" },
+      "days": {
+        "mon": "Lundi",
+        "tue": "Mardi",
+        "wed": "Mercredi",
+        "thu": "Jeudi",
+        "fri": "Vendredi",
+        "sat": "Samedi",
+        "sun": "Dimanche"
+      },
       "closed": "Fermé",
       "open24": "Ouvert 24 h/24",
       "open24Help": "Enregistré de 00:00 à 23:59.",
@@ -1971,7 +1979,14 @@
       "title": "Réseaux sociaux",
       "help": "Ajoutez des liens sécurisés vers vos profils. Seules les URL des plateformes prises en charge seront enregistrées.",
       "invalid": "Utilisez un lien HTTPS vers le domaine de la plateforme correspondante.",
-      "platforms": { "facebook": "Facebook", "instagram": "Instagram", "x": "X", "tiktok": "TikTok", "youtube": "YouTube", "linkedin": "LinkedIn" }
+      "platforms": {
+        "facebook": "Facebook",
+        "instagram": "Instagram",
+        "x": "X",
+        "tiktok": "TikTok",
+        "youtube": "YouTube",
+        "linkedin": "LinkedIn"
+      }
     },
     "tagErrors": {
       "invalid": "Vérifiez la liste d’étiquettes et réessayez.",
@@ -3069,5 +3084,22 @@
     "invalidTitle": "Saisissez un titre anglais de 180 caractères maximum.",
     "invalidImage": "Choisissez une image compatible de 10 Mo maximum.",
     "publishFailed": "Impossible de publier cette carte manuelle. Réessayez."
+  },
+  "Receipt": {
+    "printButton": "IMPRIMER",
+    "printAria": "Imprimer le reçu",
+    "hintPress": "Appuyez sur imprimer",
+    "hintPrinting": "Impression…",
+    "hintTear": "Tirez pour détacher",
+    "paperAria": "Reçu. Tirez-le, ou appuyez sur Entrée, pour le détacher.",
+    "soundOn": "Activer le son",
+    "soundOff": "Couper le son",
+    "tearButton": "Détacher",
+    "thankYou": "MERCI",
+    "launcherButton": "Reçu",
+    "dockTitle": "Votre reçu",
+    "close": "Fermer",
+    "downloading": "Votre reçu se télécharge.",
+    "downloadFailed": "Nous n’avons pas pu télécharger le reçu. Réessayez."
   }
 }

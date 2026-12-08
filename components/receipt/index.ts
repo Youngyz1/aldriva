@@ -40,3 +40,8 @@ export type { RentalReceiptProps } from "./variants/RentalReceipt";
 
 export { HotelReservationReceipt } from "./variants/HotelReservationReceipt";
 export type { HotelReservationReceiptProps } from "./variants/HotelReservationReceipt";
+
+export { AnimatedReceiptPrinter } from "./AnimatedReceiptPrinter";
+export type { AnimatedReceiptPrinterProps } from "./AnimatedReceiptPrinter";
+export { useReceiptPrinterLabels } from "./receiptPrinterLabels";
+export type { ReceiptPrinterLabels } from "./receiptPrinterLabels";
