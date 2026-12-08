@@ -213,7 +213,12 @@ export default function DonatePage({
     setIsConfirmingBachs(true);
     setPaymentError(null);
 
-    void waitForBachsDonationConfirmation(checkoutId, { signal: controller.signal })
+    void waitForBachsDonationConfirmation(checkoutId, {
+      signal: controller.signal,
+      timeoutMs: 60_000,
+      intervalMs: 2_000,
+      maxAttempts: 30,
+    })
       .then((result) => {
         if (result.status === "aborted") return;
         setIsConfirmingBachs(false);

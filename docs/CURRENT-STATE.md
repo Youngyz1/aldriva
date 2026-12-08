@@ -2,10 +2,11 @@
 
 ## 2026-12-08 — Fundraiser currency (Phase 2 implementation)
 
-- Added server-authoritative Bachs currency checkout and strict webhook validation for USD, NGN, GHS, XOF, XAF, and KES. Legacy Stripe and NOWPayments donation routes reject non-USD campaigns.
+- Added server-authoritative Bachs currency checkout and strict webhook validation for USD, NGN, GHS, XOF, XAF, and KES. The fundraiser currency sets price, goal, and display; every Bachs checkout omits `payment_method_types`, and the webhook verifies either the exact charge amount in campaign currency or the exact settlement amount in campaign currency. Legacy Stripe and NOWPayments donation routes reject non-USD campaigns.
+- Bachs confirmation polling is bounded to 60 seconds and 30 attempts at a 2-second interval, honors `Retry-After` with exponential 429 backoff, and keeps only one active poll per checkout. The per-IP status bucket is 80 requests per 10 minutes to cover the normal poll plus one manual retry.
 - Campaign forms, public fundraiser/donate views, receipts, certificates, and donation emails format exact values at the currency exponent. Platform fundraising, organizer, profile, admin, and report totals are grouped by currency.
 - Migration 315 is owner-reported applied on staging; no database query was made here. Migration 316 forward/rollback and Supabase forward mirror are draft-only. Migration 316 adds currency-matched raised totals, uppercase donation currency, Bachs job currency matching, and grouped total-raised RPC.
-- Verification output and remaining unknowns are provided in the final task report. Provider corridor availability and configured donation minimums still need owner/Bachs confirmation.
+- Verification output and remaining unknowns are provided in the final task report. Account-enabled Bachs payment methods and configured donation minimums still need owner/Bachs confirmation.
 
 ## 2026-12-07 — Business profile polish follow-up
 

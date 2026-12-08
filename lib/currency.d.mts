@@ -17,4 +17,3 @@ export function formatExactCurrency(value: unknown, code: unknown, locale?: stri
 export function sumMajorAmountsByCurrency(rows: readonly unknown[], amountKey?: string, currencyKey?: string): Record<string, string>;
 export function aggregateMajorAmountsByCurrency(rows: readonly unknown[], amountKey?: string, currencyKey?: string): Record<string, { total: string; average: string; largest: string; count: number }>;
 export function formatCurrencyTotals(totals: Readonly<Record<string, string>>, locale?: string): string;
-export function getBachsPaymentMethodTypes(code: unknown): string[] | null;

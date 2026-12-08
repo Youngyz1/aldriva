@@ -6,6 +6,12 @@
 
 # Aldriva - Platform Changelog & Evolution History
 
+## [2026-12-08] - Fundraiser Bachs payment flexibility and polling
+
+- Removed fundraiser-currency payment-method restrictions while preserving campaign-currency pricing and `billing_currency`; webhook verification now accepts exact campaign-currency charges or exact campaign-currency settlements.
+- Added bounded confirmation polling with `Retry-After` handling and backoff. Raised the anonymous status bucket from 40 to 80 requests per 10 minutes because the initial 30-request poll plus the visible manual retry can total 60.
+- Replaced the D3 payment-corridor decision. No migration was applied.
+
 ## [2026-12-08] - Fundraiser currency (Phase 2 implementation)
 
 - Added server-side campaign currency resolution, exact minor-unit Bachs checkout amounts, currency-specific payment corridors, and strict webhook validation across six currencies. Legacy Stripe and NOWPayments donation flows reject non-USD campaigns.

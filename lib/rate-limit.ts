@@ -69,11 +69,11 @@ export const RATE_LIMITS = {
   guestLookup: { limit: 10, windowSeconds: 600 },
 
   /**
-   * Bachs overlay confirmation polling. The UI polls once every two seconds
-   * for at most one minute (30 requests); this allows a complete poll window
-   * while still limiting checkout-ID enumeration by IP.
+   * Bachs overlay confirmation polling. One 60-second poll window makes at
+   * most 30 requests; the UI permits one manual retry, so 80 per 10 minutes
+   * covers both windows plus a small buffer while limiting checkout-ID probes.
    */
-  bachsDonationStatus: { limit: 40, windowSeconds: 600 },
+  bachsDonationStatus: { limit: 80, windowSeconds: 600 },
 
   /**
    * Shop digital-asset endpoints (upload-url, asset confirm/manage,

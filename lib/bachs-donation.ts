@@ -1,6 +1,5 @@
 import {
   webhooks,
-  type PaymentMethodCorridor,
   type CheckoutSessionResponse,
   type CreateCheckoutSessionRequest,
   type WebhookEvent,
@@ -8,7 +7,6 @@ import {
 import {
   currencyExponent,
   formatMinorToMajor,
-  getBachsPaymentMethodTypes,
   MIN_DONATION_MINOR,
   normalizeCurrency,
   parseMajorToMinor,
@@ -60,7 +58,6 @@ export type BachsDonationCheckoutInput = {
 export function buildBachsDonationCheckout(input: BachsDonationCheckoutInput) {
   const currency = normalizeCurrency(input.currency);
   const maxMinor = maxBachsAmountMinor(currency);
-  const paymentMethodTypes = getBachsPaymentMethodTypes(currency);
   const totalMinor = input.donationMinor + input.tipMinor;
   if (
     currency === null ||
@@ -110,9 +107,6 @@ export function buildBachsDonationCheckout(input: BachsDonationCheckoutInput) {
         }
       : {}),
     billing_currency: currency,
-    ...(paymentMethodTypes === null
-      ? {}
-      : { payment_method_types: paymentMethodTypes as PaymentMethodCorridor[] }),
     reference,
     metadata,
     success_url: input.successUrl,
@@ -248,19 +242,25 @@ export function validateBachsDonationPayment(
   const donationAmountMinor = parseMajorToMinor(metadata.donation_amount, currency);
   const tipMinor = parseMajorToMinor(metadata.tip_amount, currency);
   const metadataTotalMinor = parseMajorToMinor(metadata.total_amount, currency);
-  // A USD fundraiser may be paid in a local currency and settled in USD, as
-  // before. For non-USD fundraisers, only the exact campaign currency counts.
+  // Campaign currency is the price and ledger currency. Bachs can charge in
+  // another currency, so compare its settlement amount when settlement is in
+  // the campaign currency.
   const eventChargeCurrency = requiredString(eventData, "currency");
   const eventSettlementCurrency = requiredString(eventData, "settlement_currency");
-  const eventSettledInUsd =
-    currency === "USD" && eventChargeCurrency !== "USD" && eventSettlementCurrency === "USD";
-  const eventAmountMinor = parseMajorToMinor(
-    eventSettledInUsd ? eventData.settlement_amount : eventData.amount,
-    currency
-  );
+  const eventChargeMatchesCurrency = eventChargeCurrency === currency;
+  const eventSettlementMatchesCurrency = eventSettlementCurrency === currency;
+  const eventAmountMinor = eventChargeMatchesCurrency
+    ? parseMajorToMinor(eventData.amount, currency)
+    : eventSettlementMatchesCurrency
+      ? parseMajorToMinor(eventData.settlement_amount, currency)
+      : null;
   const checkoutAmountMinor = parseMajorToMinor(checkout.amount, currency);
   const metadataCurrency = requiredString(metadata, "currency");
-  const eventCurrency = eventSettledInUsd ? eventSettlementCurrency : eventChargeCurrency;
+  const eventCurrency = eventChargeMatchesCurrency
+    ? eventChargeCurrency
+    : eventSettlementMatchesCurrency
+      ? eventSettlementCurrency
+      : null;
   const checkoutCurrency = requiredString(checkout, "currency");
   const minimumMinor = MIN_DONATION_MINOR[currency];
 

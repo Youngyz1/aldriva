@@ -6,15 +6,15 @@
 
 ## Scope and owner decisions
 
-Launch codes are USD, NGN, GHS, XOF, XAF, and KES. XOF/XAF use exponent 0; the other codes use exponent 2. Each fundraiser has one currency, selected at creation, and currency becomes immutable after any donation or Bachs processing job exists. Non-USD checkouts use only the matching Bachs corridors; USD leaves account defaults unchanged. There is no FX conversion. Minimum donation values are placeholders pending owner/Bachs confirmation.
+Launch codes are USD, NGN, GHS, XOF, XAF, and KES. XOF/XAF use exponent 0; the other codes use exponent 2. Each fundraiser has one currency, selected at creation, and currency becomes immutable after any donation or Bachs processing job exists. Campaign currency controls price, goal, and display only; no campaign restricts Bachs payment methods. Checkouts keep campaign currency in `pricing.currency` and `billing_currency`, and omit `payment_method_types` so the overlay can offer account-enabled methods and conversions. There is no cross-currency summing of campaign totals. Minimum donation values are placeholders pending owner/Bachs confirmation.
 
 Phase 1 added the shared exact-currency helper, declarations, focused tests, and migration 315. Phase 2 adds campaign currency to checkout, webhook verification, forms, displays, donation records, receipts, totals, reports, and legacy-route guards. Migration 316 drafts currency-matched fundraiser totals and database checks; it has not been applied.
 
 ## Foundation
 
-`lib/currency.mjs` is dependency-free. It exports the supported list, case-insensitive normalization and checking, exponents, exact bigint major/minor parsing and formatting, the minimum table, and the Bachs corridor map. `lib/currency.d.mts` supplies TypeScript declarations. The parser accepts plain unsigned decimal strings and finite numbers, rejects signs, exponent notation, separators, whitespace, malformed values, and non-zero excess precision, and allows excess trailing zeroes. It performs no floating-point arithmetic.
+`lib/currency.mjs` is dependency-free. It exports the supported list, case-insensitive normalization and checking, exponents, exact bigint major/minor parsing and formatting, the minimum table, and goal presets. `lib/currency.d.mts` supplies TypeScript declarations. The parser accepts plain unsigned decimal strings and finite numbers, rejects signs, exponent notation, separators, whitespace, malformed values, and non-zero excess precision, and allows excess trailing zeroes. It performs no floating-point arithmetic.
 
-`lib/__tests__/currency.test.cjs` covers all six codes, input rejection/acceptance, 12-digit round trips, corridor values, minimum entries, and cross-checks against `lib/pos/money.ts`. The test is registered in `test-files.json`.
+`lib/__tests__/currency.test.cjs` covers all six codes, input rejection/acceptance, 12-digit round trips, minimum entries, and cross-checks against `lib/pos/money.ts`. The test is registered in `test-files.json`.
 
 ## Migration behavior and compatibility
 
@@ -30,12 +30,12 @@ Phase 1 added the shared exact-currency helper, declarations, focused tests, and
 
 ## Phase 2 behavior
 
-- Bachs checkout loads currency from the fundraiser row, parses major-unit input to exact `bigint` minor units, enforces the configured minimum, serializes the provider amount at the currency exponent, and sends the non-USD corridor allowlist. The client currency is ignored by the route.
-- The webhook loads fundraiser currency independently. Paid currency, checkout currency, metadata currency, and exact minor-unit amounts must agree. Only USD fundraisers may use the USD-settlement comparison. Legacy Stripe and NOWPayments donation routes return a clear conflict for non-USD fundraisers.
+- Bachs checkout loads currency from the fundraiser row, parses major-unit input to exact `bigint` minor units, enforces the configured minimum, serializes the provider amount at the currency exponent, and omits `payment_method_types` for all currencies. The client currency is ignored by the route.
+- The webhook loads fundraiser currency independently. Checkout and metadata currency must equal the fundraiser currency. A payment is accepted when its charge currency matches and its charge amount exactly matches the checkout total, or when the charge currency differs and its settlement currency and settlement amount exactly match the fundraiser currency and checkout total. Legacy Stripe and NOWPayments donation routes return a clear conflict for non-USD fundraisers.
 - Donation rows are uppercased by migration 316's trigger; the Bachs processing job must match its fundraiser currency. Raised totals filter on `upper(donations.currency) = upper(fundraisers.currency)` and counted statuses.
 - Campaign pages, donation checkout, create/edit forms, receipts, certificates, and donation emails format exact values at the selected currency exponent. XOF/XAF inputs require whole units. Platform summaries and reports present per-currency groups.
-- Minimum values in `lib/currency.mjs` are still owner/Bachs placeholders. Provider corridor enablement and minimum acceptance are not confirmed by a live account test.
-- `lib/__tests__/bachs-donation-currency.test.cjs` exercises all six currencies for exact success, wrong currency, amount mismatch, forged-settlement rejection, and checkout method corridors. Currency tests cover format and form exponent/lock rules. Full final command output is recorded in the task report.
+- Minimum values in `lib/currency.mjs` are still owner/Bachs placeholders. Account-enabled Bachs methods and minimum acceptance are not confirmed by a live account test.
+- `lib/__tests__/bachs-donation-currency.test.cjs` exercises the charge/settlement rules, exact amounts, metadata and checkout currency checks, and unrestricted checkout method types across all six currencies. Currency tests cover format and form exponent/lock rules. Full final command output is recorded in the task report.
 
 ### Fundraiser schema, RLS, and trigger audit
 
@@ -138,14 +138,22 @@ Line references below are the current USD assumptions to revisit. This is a plan
 
 ## Bachs documentation and open questions
 
-- The installed `@bachs/sdk` is 2.0.0. Its local corridor union includes all six owner-approved corridors and `CreateCheckoutSessionRequest.payment_method_types` accepts an array of those exact corridor identifiers.
-- The public checkout guide identifies `NGN_CARD`, `NGN_BANK_TRANSFER`, `MOMO_GHS`, `MOMO_KES`, `MOMO_XAF`, and `MOMO_XOF`; a restriction only narrows account-enabled methods, and a restriction leaving no payable method fails. See [Bachs checkout guide](https://docs.bachs.io/guides/checkout/checkout-sessions#restrict-payment-methods).
+- The installed `@bachs/sdk` is 2.0.0. Its local types expose optional `billing_currency?: string | null` and optional `payment_method_types?: PaymentMethodCorridor[] | null`. The installed README does not document either field's effect on the overlay currency selector. Current checkout code omits the method restriction and keeps `billing_currency` equal to campaign currency per the owner decision.
+- The public checkout guide identifies method corridors and says `payment_method_types` can narrow account-enabled methods. The owner decision is to omit that field for fundraiser checkouts so campaign currency never narrows the overlay methods. See [Bachs checkout guide](https://docs.bachs.io/guides/checkout/checkout-sessions#restrict-payment-methods).
 - The checkout object documents amounts as strings and gives a `"50.00"` example, but does not say whether XOF/XAF must be sent without fractional digits. See [Bachs checkout object](https://docs.bachs.io/api-reference/checkout-sessions/object).
-- The supported-currencies example lists USD, NGN, GHS, KES, and ZAR; it omits XOF/XAF despite the checkout guide listing those corridor currencies. This sample also conflicts with the fixed owner decision that ZAR is out of scope. See [Bachs supported currencies](https://docs.bachs.io/api-reference/payments/list-supported-currencies).
-- No public minimum amount per corridor was found in the checkout, checkout-object, or payment-method documentation. The public docs say not to assume which corridors the merchant account has enabled; account-specific availability remains unverified. See [Bachs payment methods](https://docs.bachs.io/api-reference/payments/list-payment-methods).
-- Before launch, owner/Bachs confirmation is needed for XOF/XAF amount-string precision, per-corridor minimums, and which corridors are enabled for the Aldriva merchant account. Minimums in the module are placeholders only.
+- The supported-currencies example lists USD, NGN, GHS, KES, and ZAR; it omits XOF/XAF and includes ZAR, which is outside the fixed campaign-currency set. Do not use that example as the campaign currency allowlist. See [Bachs supported currencies](https://docs.bachs.io/api-reference/payments/list-supported-currencies).
+- No public minimum amount per method was found in the checkout, checkout-object, or payment-method documentation. Account-specific method availability remains unverified. See [Bachs payment methods](https://docs.bachs.io/api-reference/payments/list-payment-methods).
+- Before launch, owner/Bachs confirmation is needed for XOF/XAF amount-string precision, per-currency minimums, and which payment methods the Aldriva merchant account enables. Minimums in the module are placeholders only.
 
-## Final verification (2026-12-08)
+## Owner decision follow-up verification (2026-12-08)
+
+- `npx next typegen` — exit 0; route types generated.
+- `npx tsc --noEmit` — exit 0; no diagnostics.
+- ESLint on changed TypeScript, JavaScript, and test files — exit 0; no warnings or errors.
+- Focused currency, fundraiser donation, Bachs, and i18n locale/key tests — 187 passed, 0 failed. The separate ICU placeholder scan reports one existing false positive: its key-only catalog scan matches `moveUp`/`moveDown` under `MenuOptions` to same-named messages in another namespace that require `{number}`.
+- `git diff --check` — exit 0. No migration was applied.
+
+## Phase 2 verification (2026-12-08)
 
 - `npx next typegen` — exit 0; `Generating route types...` / `✓ Types generated successfully`.
 - `npx tsc --noEmit` — exit 0; no diagnostics.

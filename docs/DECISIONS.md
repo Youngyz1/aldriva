@@ -783,12 +783,13 @@ Verification: changed-file ESLint clean; `tsc --noEmit` clean for changed files;
 
 ## DEC-0075 — Fundraiser currency is selected once and remains single-currency
 
-- **Decision Date**: 2026-12-07
-- **Status**: Phase 2 runtime implementation is in the working tree; migration 315 is owner-reported applied on staging and migration 316 is draft-only.
+- **Decision Date**: 2026-12-08 (payment-method rule supersedes the 2026-12-07 D3 restriction)
+- **Status**: Currency selection and immutability remain in force. The D3 Bachs payment-method restriction is superseded by the owner decision; migration 315 is owner-reported applied on staging and migration 316 is draft-only.
 - **Decision**:
   - Launch fundraiser currencies are USD, NGN, GHS, XOF, XAF, and KES. XOF/XAF use zero fractional digits; the other currencies use two.
   - Each fundraiser has one currency selected at creation. It cannot change after any donation or Bachs processing job exists.
-  - Non-USD Bachs checkout is restricted to its matching corridor: NGN uses `NGN_CARD` and `NGN_BANK_TRANSFER`, GHS uses `MOMO_GHS`, XOF uses `MOMO_XOF`, XAF uses `MOMO_XAF`, and KES uses `MOMO_KES`. USD leaves current account defaults unchanged.
-  - There is no FX conversion. Platform-wide totals must be displayed separately by currency.
+  - Campaign currency controls price, goals, and display, but never restricts Bachs payment methods. Checkout pricing and `billing_currency` remain the campaign currency; `payment_method_types` is omitted for every currency.
+  - Webhook verification accepts an exact campaign-currency charge, or an exact settlement in the campaign currency when the charge currency differs. Checkout and metadata currency must still match the campaign.
+  - Aldriva does not convert campaign pricing or platform totals; Bachs may convert the donor's payment in its overlay. Platform-wide totals must be displayed separately by currency.
   - Minimum donation values are one shared configuration table and remain explicitly marked as owner/Bachs placeholders until confirmed.
-- **Consequences**: `lib/currency.mjs` is the dependency-free source for supported codes, exponents, exact minor-unit conversion, Bachs corridors, presets, and placeholder minimums. Migration 315 is owner-reported applied on staging; migration 316 is a draft adding currency-matched totals and uppercase donation currency. The implementation is tracked in `docs/phases/phase-fundraiser-currency.md`.
+- **Consequences**: `lib/currency.mjs` is the dependency-free source for supported codes, exponents, exact minor-unit conversion, presets, and placeholder minimums. The donation checkout does not send payment-method restrictions. Migration 315 is owner-reported applied on staging; migration 316 is a draft adding currency-matched totals and uppercase donation currency. The implementation is tracked in `docs/phases/phase-fundraiser-currency.md`.
