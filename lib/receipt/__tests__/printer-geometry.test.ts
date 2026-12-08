@@ -24,9 +24,9 @@ describe("printer-geometry", () => {
     assert.equal(STAGE_W, 440);
     assert.equal(MAX_UNIT_PX, 1.15);
     assert.equal(STAGE_TOP_MARGIN, 24);
-    assert.equal(HINT_AREA_H, 88);
+    assert.equal(HINT_AREA_H, 36);
     assert.equal(PRINTER_H, 240);
-    assert.equal(SLOT_OFFSET_FROM_PRINTER_TOP, 190);
+    assert.equal(SLOT_OFFSET_FROM_PRINTER_TOP, 240);
   });
 
   test("unitFromWidth scales width and caps at MAX_UNIT_PX", () => {
@@ -43,19 +43,19 @@ describe("printer-geometry", () => {
   });
 
   test("printerTopUnits places printer below top margin and hint area", () => {
-    assert.equal(printerTopUnits(), 112);
+    assert.equal(printerTopUnits(), 60);
   });
 
-  test("slotYUnits places slot near the printer bottom edge", () => {
-    assert.equal(slotYUnits(), 302);
+  test("slotYUnits places slot at the printer bottom edge", () => {
+    assert.equal(slotYUnits(), 300);
   });
 
   test("stageHeightUnits is printer block plus paper height", () => {
-    assert.equal(stageHeightUnits(300), 652);
+    assert.equal(stageHeightUnits(300), 600);
   });
 
   test("stageHeightUnits treats negative and NaN paper height as 0", () => {
-    assert.equal(stageHeightUnits(-10), 352);
-    assert.equal(stageHeightUnits(NaN), 352);
+    assert.equal(stageHeightUnits(-10), 300);
+    assert.equal(stageHeightUnits(NaN), 300);
   });
 });

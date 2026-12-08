@@ -150,7 +150,7 @@ export default function PreviewClient() {
           </button>
         </div>
 
-        <div className="mt-8 overflow-x-auto">
+        <div className="mt-8">
           <div
             className="mx-auto border border-dashed border-black/20 bg-[#efece6] p-4"
             style={{ width, maxWidth: "100%" }}
@@ -161,11 +161,11 @@ export default function PreviewClient() {
               labels={labels}
               onTear={() => {
                 setTearCount((n) => n + 1);
-                setEvents((prev) => [`tear @ ${new Date().toLocaleTimeString()}`, ...prev].slice(0, 8));
+                setEvents((prev) => [`tear @ ${new Date().toISOString().slice(11, 19)}`, ...prev].slice(0, 8));
               }}
               onTorn={() => {
                 setTornCount((n) => n + 1);
-                setEvents((prev) => [`torn @ ${new Date().toLocaleTimeString()}`, ...prev].slice(0, 8));
+                setEvents((prev) => [`torn @ ${new Date().toISOString().slice(11, 19)}`, ...prev].slice(0, 8));
               }}
             />
           </div>

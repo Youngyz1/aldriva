@@ -1,9 +1,9 @@
 export const STAGE_W = 440;
 export const MAX_UNIT_PX = 1.15;
 export const STAGE_TOP_MARGIN = 24;
-export const HINT_AREA_H = 88; // fixed space above printer for hint + tear button
+export const HINT_AREA_H = 36; // fixed space above printer for hint
 export const PRINTER_H = 240;
-export const SLOT_OFFSET_FROM_PRINTER_TOP = 190; // slot on the printer's bottom edge area
+export const SLOT_OFFSET_FROM_PRINTER_TOP = 240; // slot at the printer's bottom edge
 
 export function unitFromWidth(widthPx: number): number | null {
   if (!Number.isFinite(widthPx) || widthPx <= 0) return null;

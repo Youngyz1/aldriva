@@ -83,6 +83,7 @@ export function AnimatedReceiptPrinter({
     },
   );
   const [pressed, setPressed] = useState(false);
+  const [tearPressed, setTearPressed] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(soundDefaultEnabled);
   const [unit, setUnit] = useState<number | null>(null);
   const [paperHeightPx, setPaperHeightPx] = useState(0);
@@ -96,6 +97,7 @@ export function AnimatedReceiptPrinter({
   const onTornRef = useRef(onTorn);
   const pressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const printTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tearPressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     onTearRef.current = onTear;
@@ -123,7 +125,6 @@ export function AnimatedReceiptPrinter({
   const printerTop = printerTopUnits();
   const slotY = slotYUnits();
   const hintTop = STAGE_TOP_MARGIN + 8;
-  const tearButtonTop = STAGE_TOP_MARGIN + 38;
 
   useEffect(() => {
     paperHeightUnitsMV.set(paperHeightUnits);
@@ -139,6 +140,7 @@ export function AnimatedReceiptPrinter({
       feeding.current?.stop();
       if (pressTimeoutRef.current) clearTimeout(pressTimeoutRef.current);
       if (printTimeoutRef.current) clearTimeout(printTimeoutRef.current);
+      if (tearPressTimeoutRef.current) clearTimeout(tearPressTimeoutRef.current);
     };
   }, []);
 
@@ -191,6 +193,21 @@ export function AnimatedReceiptPrinter({
         console.error(error);
       }
     }
+  };
+
+  const tearByButton = () => {
+    if (phase !== "printed" || flying) return;
+    if (!prefersReducedMotion && soundEnabled) {
+      safe(() => sfx.unlock());
+      safe(() => sfx.button());
+    }
+    setTearPressed(true);
+    if (tearPressTimeoutRef.current) clearTimeout(tearPressTimeoutRef.current);
+    tearPressTimeoutRef.current = setTimeout(() => {
+      setTearPressed(false);
+      tearPressTimeoutRef.current = null;
+      tear(0, 900);
+    }, 140);
   };
 
   /** Print the receipt once. */
@@ -335,6 +352,8 @@ export function AnimatedReceiptPrinter({
         : labels.hintPress;
   const printDisabled = phase !== "idle" || !!flying;
   const printFontUnits = labels.printButton.length > 6 ? 8 : 11;
+  const tearDisabled = phase !== "printed" || !!flying;
+  const tearFontUnits = labels.tearButton.length > 6 ? 8 : 11;
   const hintVisible = phase !== "tearing";
 
   return (
@@ -401,21 +420,6 @@ export function AnimatedReceiptPrinter({
               {hint}
             </motion.p>
 
-            <button
-              type="button"
-              onClick={() => tear(0, 900)}
-              disabled={phase !== "printed" || !!flying}
-              aria-disabled={phase !== "printed" || !!flying}
-              className="absolute left-1/2 z-30 -translate-x-1/2 cursor-pointer rounded-md border border-[#2a2a2a]/20 bg-white/70 px-4 text-[#2b2a27] ring-1 ring-black/5 transition-[transform,background-color,opacity] duration-200 hover:bg-white active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d4231a]"
-              style={{
-                top: u(tearButtonTop),
-                minHeight: 44,
-                fontSize: "14px",
-              }}
-            >
-              {labels.tearButton}
-            </button>
-
             {/* ---- the printer, from above ---- */}
             <div
               className="absolute z-20"
@@ -474,7 +478,7 @@ export function AnimatedReceiptPrinter({
               {/* status light */}
               <div
                 className="absolute flex items-center"
-                style={{ left: u(250), top: u(PRINTER_H - 132 - 9), gap: u(8) }}
+                style={{ left: u(160), top: u(50), gap: u(8) }}
               >
                 <motion.span
                   className="block rounded-full"
@@ -502,6 +506,49 @@ export function AnimatedReceiptPrinter({
                 />
               </div>
 
+              {/* TEAR button */}
+              <button
+                type="button"
+                onClick={tearByButton}
+                disabled={tearDisabled}
+                aria-disabled={tearDisabled}
+                aria-label={labels.tearButton}
+                className={cn(
+                  "absolute grid place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#6b7280]",
+                  tearDisabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+                )}
+                style={{
+                  left: u(216),
+                  top: u(PRINTER_H - 104 - 72),
+                  width: u(72),
+                  height: u(72),
+                  background:
+                    "radial-gradient(circle at 50% 45%, #2f2d29, #1a1917)",
+                  boxShadow: `inset 0 ${u(2)} ${u(3)} rgb(0 0 0 / 0.6), 0 ${u(1)} 0 rgb(255 255 255 / 0.9)`,
+                }}
+              >
+                <span
+                  className="grid place-items-center rounded-full font-bold tracking-[0.04em] text-white transition-[transform,box-shadow,filter] duration-100"
+                  style={{
+                    width: u(60),
+                    height: u(60),
+                    fontSize: fs(tearFontUnits),
+                    background:
+                      "radial-gradient(circle at 38% 30%, #8a8f96 0%, #5c6168 38%, #3e4248 75%, #2a2d32 100%)",
+                    boxShadow: tearPressed
+                      ? `inset 0 ${u(3)} ${u(6)} rgb(0 0 0 / 0.55)`
+                      : `inset 0 ${u(-3)} ${u(5)} rgb(0 0 0 / 0.45), inset 0 ${u(2)} ${u(2)} rgb(190 195 200 / 0.55), 0 ${u(4)} ${u(6)} rgb(0 0 0 / 0.45)`,
+                    transform: tearPressed
+                      ? `translateY(${u(2)}) scale(0.96)`
+                      : "none",
+                    filter: tearPressed ? "brightness(0.92)" : "none",
+                    textShadow: `0 ${u(1)} ${u(1)} rgb(0 0 0 / 0.6)`,
+                  }}
+                >
+                  {labels.tearButton}
+                </span>
+              </button>
+
               {/* PRINT button */}
               <button
                 type="button"
@@ -524,7 +571,7 @@ export function AnimatedReceiptPrinter({
                 }}
               >
                 <span
-                  className="grid place-items-center rounded-full font-bold tracking-[0.14em] text-white transition-[transform,box-shadow,filter] duration-100"
+                  className="grid place-items-center rounded-full font-bold tracking-[0.04em] text-white transition-[transform,box-shadow,filter] duration-100"
                   style={{
                     width: u(60),
                     height: u(60),
