@@ -16,9 +16,10 @@ import { PosReceiptPrintPortal } from "@/components/pos/PosReceiptPrintPortal";
 type Props = {
   businessId: string;
   saleId: string;
+  onDone?: () => void;
 };
 
-export function PosSaleReceiptPrinter({ businessId, saleId }: Props) {
+export function PosSaleReceiptPrinter({ businessId, saleId, onDone }: Props) {
   const t = useTranslations("Pos");
   const receiptLabels = usePosReceiptLabels();
   const printerLabels = useReceiptPrinterLabels();
@@ -87,6 +88,11 @@ export function PosSaleReceiptPrinter({ businessId, saleId }: Props) {
             window.print();
           } catch {
             // ignore print errors
+          }
+          try {
+            onDone?.();
+          } catch {
+            // ignore callback errors
           }
         }}
       />
