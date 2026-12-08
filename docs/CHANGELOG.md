@@ -1,3 +1,9 @@
+## [2026-12-08] - Multi-photo foundation (draft)
+
+- Drafted migration 317 for ordered photo lists on vehicle categories, menu items, and services. The existing cover columns remain unchanged; only validated HTTPS covers are backfilled. List readers must fall back to the cover when the list is empty, and dashboard writers must set the cover from the first list item.
+- Added the shared URL-list validator, per-column CHECK constraints, a rollback guard against losing gallery-only photos, and a byte-identical timestamped Supabase mirror. SQL was not applied; grants and RLS were not changed.
+- Local scan across 251 refs and 110 worktrees found migration 316 highest. Live origin lookup failed; local branch and cached `origin/staging` are both at `4fd5b583`.
+
 ## 2026-12-06 — Business profile Stage 1
 
 - Added draft migration 312 with rollback and a byte-identical Supabase forward mirror. It adds business hero media, alternative text, and validated tags without changing the website builder, table grants, or RLS. SQL was not applied.
@@ -5,6 +11,12 @@
 - Changed-file ESLint and 26 focused tests pass. Full tsc --noEmit reports only the existing missing @bachs/sdk and @/public/logo-horizontal.png declarations, with no changed-file errors. Browser review was not run because localhost:3000 serves another worktree; the running server was left alone. No server was stopped.
 
 # Aldriva - Platform Changelog & Evolution History
+
+## [2026-12-08] - Rental category multi-photo uploader (Part 1)
+
+- Added an EN/FR category gallery editor with upload state, validation errors, keyboard/button reordering, and an eight-photo limit. Create/update saves the ordered list and its first entry as the legacy cover; old covers preload when the list is empty. Stored files are not deleted when removed from a category.
+- Fixed edit dialog initialization so existing category values populate on each open; blank names are rejected with a localized message.
+- Related tests pass (25/25), changed-file ESLint passes, and targeted TypeScript passes for changed TS/TSX files. No SQL or migration changes were made.
 
 ## [2026-12-07] - Business profile polish
 

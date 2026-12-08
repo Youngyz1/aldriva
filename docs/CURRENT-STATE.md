@@ -1,5 +1,18 @@
 # Aldriva - Current Implementation State & Living Status
 
+## 2026-12-08 — Multi-photo foundation (draft)
+
+- Drafted migration 317 for ordered photo lists on vehicle categories, menu items, and services, with the existing cover columns retained. Backfill skips invalid or non-HTTPS covers, leaving an empty list so readers can keep using the cover column.
+- Added the shared eight-URL validator, one CHECK per list column, a rollback that refuses to discard gallery-only data, and a byte-identical Supabase mirror. The owner reports migration 317 is applied and its columns exist; this was not independently queried. Dashboard/gallery reader code is not part of the migration draft.
+- Local all-ref/worktree scan found migration 316 as the highest existing number. The live origin lookup failed; locally cached `origin/staging` and this branch both point to `4fd5b583`.
+
+## 2026-12-08 — Rental category photo uploader (Part 1)
+
+- Added an EN/FR multi-photo uploader to `CategoryFormDialog` only, using the shared CMS media upload pipeline. It supports up to eight photos, per-upload status/errors, reorder buttons and Alt+ArrowUp/Down, and remove-without-storage-delete.
+- Category actions validate HTTPS URLs against the shared media host allowlist, reject duplicates and over-limit lists, and keep `photo_url` synchronized to the first `photo_urls` entry. Empty lists set the cover to `NULL`; an empty legacy list preloads the existing cover.
+- Edit mode now resets every field from the selected category when opened, including the legacy/list photo fallback. Empty category names are blocked with a localized message.
+- Public readers and menu/service forms are unchanged. Related tests pass (25/25), changed-file ESLint passes, and targeted TypeScript passes for changed TS/TSX files.
+
 ## 2026-12-07 — Business profile polish follow-up
 
 - Gallery captions now receive raw EN/FR templates and render “Photo 1 of 3” / “Photo 1 sur 3”. The dashboard editor no longer edits or sends hero image alt text; the public hero uses the business name as its alt text. The existing database column is unchanged.

@@ -11,7 +11,10 @@ import { revalidatePath } from "next/cache";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { checkTenantAccess, type EntityRole } from "@/lib/entity-auth";
-import { safeImageSrc } from "@/lib/image-url";
+import {
+  buildRentalCategoryPhotoFields,
+  validateRentalCategoryPhotoUrls,
+} from "@/lib/rental-category-photos.mjs";
 import {
   normalizeSlugCandidate,
   slugCandidateForAttempt,
@@ -39,6 +42,7 @@ export interface VehicleCategoryRow {
   deposit_amount: number;
   currency: string;
   specs: VehicleCategorySpecs;
+  photo_urls: string[];
   photo_url: string | null;
   sort_order: number;
   is_active: boolean;
@@ -58,7 +62,7 @@ export interface CreateVehicleCategoryInput {
   depositAmount?: number;
   currency?: string;
   specs?: VehicleCategorySpecs;
-  photoUrl?: string | null;
+  photoUrls: string[];
   sortOrder?: number;
   isActive?: boolean;
 }
@@ -74,7 +78,7 @@ export interface UpdateVehicleCategoryInput {
   depositAmount?: number;
   currency?: string;
   specs?: VehicleCategorySpecs;
-  photoUrl?: string | null;
+  photoUrls: string[];
   sortOrder?: number;
   isActive?: boolean;
 }
@@ -144,6 +148,9 @@ export async function listVehicleCategories(
     deposit_amount: Number(row.deposit_amount) || 0,
     currency: row.currency || "USD",
     specs: row.specs || {},
+    photo_urls: Array.isArray(row.photo_urls)
+      ? row.photo_urls.filter((url: unknown): url is string => typeof url === "string")
+      : [],
     photo_url: row.photo_url,
     sort_order: row.sort_order || 0,
     is_active: row.is_active ?? true,
@@ -202,6 +209,15 @@ export async function createVehicleCategory(
     return { success: false, error: err instanceof Error ? err.message : "Unauthorized" };
   }
 
+  const photoValidation = validateRentalCategoryPhotoUrls(
+    input.photoUrls,
+    process.env.NEXT_PUBLIC_MEDIA_BASE_URL
+  );
+  if (!photoValidation.valid) {
+    return { success: false, error: `photo_list_${photoValidation.error}` };
+  }
+  const photoFields = buildRentalCategoryPhotoFields(photoValidation.urls);
+
   // 1. Validate inputs
   const trimmedName = (input.name || "").trim();
   if (trimmedName.length < 1 || trimmedName.length > 100) {
@@ -218,10 +234,6 @@ export async function createVehicleCategory(
 
   if (input.depositAmount !== undefined && Number(input.depositAmount) < 0) {
     return { success: false, error: "Deposit amount cannot be negative" };
-  }
-
-  if (input.photoUrl && !safeImageSrc(input.photoUrl)) {
-    return { success: false, error: "Invalid photo URL" };
   }
 
   const admin = createSupabaseAdmin();
@@ -272,7 +284,7 @@ export async function createVehicleCategory(
     deposit_amount: Number(input.depositAmount ?? 0),
     currency: (input.currency || "USD").toUpperCase().slice(0, 3),
     specs: input.specs || {},
-    photo_url: input.photoUrl || null,
+    ...photoFields,
     sort_order: Number(input.sortOrder ?? 0),
     is_active: input.isActive ?? true,
   };
@@ -313,7 +325,17 @@ export async function updateVehicleCategory(
     return { success: false, error: err instanceof Error ? err.message : "Unauthorized" };
   }
 
-  const updateFields: Record<string, unknown> = {};
+  const photoValidation = validateRentalCategoryPhotoUrls(
+    input.photoUrls,
+    process.env.NEXT_PUBLIC_MEDIA_BASE_URL
+  );
+  if (!photoValidation.valid) {
+    return { success: false, error: `photo_list_${photoValidation.error}` };
+  }
+
+  const updateFields: Record<string, unknown> = {
+    ...buildRentalCategoryPhotoFields(photoValidation.urls),
+  };
 
   if (input.name !== undefined) {
     const trimmed = input.name.trim();
@@ -346,13 +368,6 @@ export async function updateVehicleCategory(
 
   if (input.description !== undefined) {
     updateFields.description = input.description ? input.description.slice(0, 2000) : null;
-  }
-
-  if (input.photoUrl !== undefined) {
-    if (input.photoUrl && !safeImageSrc(input.photoUrl)) {
-      return { success: false, error: "Invalid photo URL" };
-    }
-    updateFields.photo_url = input.photoUrl;
   }
 
   if (input.specs !== undefined) {

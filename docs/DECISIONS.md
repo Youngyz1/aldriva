@@ -780,3 +780,16 @@ Verification: changed-file ESLint clean; `tsc --noEmit` clean for changed files;
 **Reason:** Directory listings must work for businesses that have no site, while the homepage link-preview flow can consume the profile share image through og:image.
 
 **Access:** No table grants or RLS policy changed. The existing update action permits the business owner or an admin for these fields and explicitly rejects tenant-manager writes before its service-role update.
+
+## DEC-0075 — Photo lists preserve the existing cover contract (proposed)
+
+- **Decision Date**: 2026-12-08
+- **Status**: Draft pending owner review; migration 317 is not applied.
+- **Decision**:
+  - Add ordered photo lists beside the existing cover columns for vehicle categories, menu items, and services. Products already store lists and remain outside this change.
+  - Keep each existing cover column unchanged and equal to the first photo written by the dashboard. Readers that use the list must fall back to the existing cover when the list is empty or unavailable.
+  - Permit up to eight unique, trimmed HTTPS URLs per list, with no whitespace and at most 2048 characters per URL. Backfill only covers that pass the same validator; invalid covers leave the list empty.
+  - Leave RLS and grants unchanged; existing table-level privileges include the added columns, and existing row-level policies continue to govern row access. Keep `services.hero_image_url` independent.
+- **Consequences**:
+  - Existing readers continue to use the unchanged cover columns.
+  - The migration rollback refuses to remove gallery lists that contain photos not preserved by the cover.
