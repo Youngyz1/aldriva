@@ -1,14 +1,17 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
+import React, { useEffect, useMemo, useState, useTransition } from "react";
+import { useTranslations } from "next-intl";
 import {
   IconX as X,
   IconLoader2 as Loader2,
   IconSnowflake as Snowflake,
 } from "@tabler/icons-react";
-import { ImageUploader } from "@/components/shared/ImageUploader";
+import { MultiPhotoUploader } from "@/components/shared/MultiPhotoUploader";
 import type { VehicleCategoryRow } from "@/lib/actions/rental-categories";
 import { createVehicleCategory, updateVehicleCategory } from "@/lib/actions/rental-categories";
+import { getRentalCategoryFormInitialValues } from "@/lib/rental-category-form.mjs";
+import { RENTAL_CATEGORY_PHOTO_LIMIT } from "@/lib/rental-category-photos.mjs";
 
 export interface CategoryFormDialogProps {
   organizerId: string;
@@ -27,43 +30,87 @@ export function CategoryFormDialog({
   onClose,
   onSaved,
 }: CategoryFormDialogProps) {
+  const t = useTranslations("FleetCategoryPhotos");
   const isEditing = Boolean(category?.id);
-  const [name, setName] = useState(category?.name || "");
-  const [description, setDescription] = useState(category?.description || "");
-  const [dailyRate, setDailyRate] = useState<string>(
-    category ? String(category.daily_rate) : ""
-  );
-  const [weeklyRate, setWeeklyRate] = useState<string>(
-    category?.weekly_rate != null ? String(category.weekly_rate) : ""
-  );
-  const [depositAmount, setDepositAmount] = useState<string>(
-    category ? String(category.deposit_amount) : "0"
-  );
-  const [currency, setCurrency] = useState(category?.currency || "USD");
-  const [seats, setSeats] = useState<number>(
-    category?.specs?.seats ? Number(category.specs.seats) : 5
-  );
-  const [transmission, setTransmission] = useState<"automatic" | "manual">(
-    category?.specs?.transmission === "manual" ? "manual" : "automatic"
-  );
-  const [doors, setDoors] = useState<number>(
-    category?.specs?.doors ? Number(category.specs.doors) : 4
-  );
-  const [luggage, setLuggage] = useState<number>(
-    category?.specs?.luggage ? Number(category.specs.luggage) : 2
-  );
-  const [ac, setAc] = useState<boolean>(
-    category?.specs?.ac !== undefined ? Boolean(category.specs.ac) : true
-  );
-  const [photoUrl, setPhotoUrl] = useState<string | null>(category?.photo_url || null);
+  const initialValues = useMemo(() => getRentalCategoryFormInitialValues(category), [category]);
+  const [name, setName] = useState(initialValues.name);
+  const [description, setDescription] = useState(initialValues.description);
+  const [dailyRate, setDailyRate] = useState<string>(initialValues.dailyRate);
+  const [weeklyRate, setWeeklyRate] = useState<string>(initialValues.weeklyRate);
+  const [depositAmount, setDepositAmount] = useState<string>(initialValues.depositAmount);
+  const [currency, setCurrency] = useState(initialValues.currency);
+  const [seats, setSeats] = useState<number>(initialValues.seats);
+  const [transmission, setTransmission] = useState<"automatic" | "manual">(initialValues.transmission);
+  const [doors, setDoors] = useState<number>(initialValues.doors);
+  const [luggage, setLuggage] = useState<number>(initialValues.luggage);
+  const [ac, setAc] = useState<boolean>(initialValues.ac);
+  const [photoUrls, setPhotoUrls] = useState<string[]>(initialValues.photoUrls);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (!open) return;
+    setName(initialValues.name);
+    setDescription(initialValues.description);
+    setDailyRate(initialValues.dailyRate);
+    setWeeklyRate(initialValues.weeklyRate);
+    setDepositAmount(initialValues.depositAmount);
+    setCurrency(initialValues.currency);
+    setSeats(initialValues.seats);
+    setTransmission(initialValues.transmission);
+    setDoors(initialValues.doors);
+    setLuggage(initialValues.luggage);
+    setAc(initialValues.ac);
+    setPhotoUrls(initialValues.photoUrls);
+    setError(null);
+  }, [open, initialValues]);
+
+  const photoMessages = {
+    label: t("label"),
+    addPhotos: t("addPhotos"),
+    hint: t("hint"),
+    keyboardHint: t("keyboardHint"),
+    count: (count: number, max: number) => t("count", { count, max }),
+    cover: t("cover"),
+    photoAlt: (index: number) => t("photoAlt", { index }),
+    moveUp: (index: number) => t("moveUp", { index }),
+    moveDown: (index: number) => t("moveDown", { index }),
+    remove: (index: number) => t("removePhoto", { index }),
+    tooMany: t("tooMany"),
+    duplicate: t("duplicate"),
+    moved: (index: number) => t("moved", { index }),
+    removed: t("removed"),
+    upload: {
+      queued: t("queued"),
+      processing: t("processing"),
+      uploading: t("uploading"),
+      complete: t("complete"),
+      retry: t("retry"),
+      remove: t("removeUpload"),
+      unsupportedType: t("unsupportedType"),
+      heicUnsupported: t("heicUnsupported"),
+      overflow: (count: number) => t("overflow", { count }),
+    },
+  };
+
+  const getActionError = (message: string | undefined, fallback: string) => {
+    if (message === "photo_list_too_many") return t("tooMany");
+    if (message === "photo_list_duplicate") return t("duplicate");
+    if (message === "photo_list_invalid_url") return t("invalidUrl");
+    return message || fallback;
+  };
 
   if (!open) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setError(t("nameRequired"));
+      return;
+    }
 
     const dRate = parseFloat(dailyRate);
     if (isNaN(dRate) || dRate < 0) {
@@ -96,39 +143,39 @@ export function CategoryFormDialog({
         const res = await updateVehicleCategory({
           categoryId: category.id,
           organizerId,
-          name,
+          name: trimmedName,
           description,
           dailyRate: dRate,
           weeklyRate: wRate,
           depositAmount: depAmount,
           currency,
           specs,
-          photoUrl,
+          photoUrls,
         });
         if (res.success && res.data) {
           onSaved(res.data);
           onClose();
         } else {
-          setError(res.error || "Failed to update category.");
+          setError(getActionError(res.error, "Failed to update category."));
         }
       } else {
         const res = await createVehicleCategory({
           organizerId,
           businessId,
-          name,
+          name: trimmedName,
           description,
           dailyRate: dRate,
           weeklyRate: wRate,
           depositAmount: depAmount,
           currency,
           specs,
-          photoUrl,
+          photoUrls,
         });
         if (res.success && res.data) {
           onSaved(res.data);
           onClose();
         } else {
-          setError(res.error || "Failed to create category.");
+          setError(getActionError(res.error, "Failed to create category."));
         }
       }
     });
@@ -160,24 +207,25 @@ export function CategoryFormDialog({
         </div>
 
         {error && (
-          <div className="mt-3 rounded-lg bg-red-50 p-3 text-xs font-semibold text-red-800">
+          <div className="mt-3 rounded-lg bg-red-50 p-3 text-xs font-semibold text-red-800" role="alert">
             {error}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          {/* Category Photo */}
+          {/* Category Photos */}
           <div>
-            <label className="block text-xs font-bold text-zinc-700 mb-1">
-              Category Representative Photo
-            </label>
-            <ImageUploader
+            <MultiPhotoUploader
+              value={photoUrls}
+              onChange={(urls) => {
+                setPhotoUrls(urls);
+                setError(null);
+              }}
               bucket="cms-media"
               folder={`rental-categories/${organizerId}`}
-              value={photoUrl}
-              onUploaded={(url: string) => setPhotoUrl(url)}
-              onRemove={() => setPhotoUrl(null)}
-              label="Upload Category Image"
+              maxPhotos={RENTAL_CATEGORY_PHOTO_LIMIT}
+              disabled={isPending}
+              messages={photoMessages}
             />
           </div>
 

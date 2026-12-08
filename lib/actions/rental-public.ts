@@ -23,6 +23,13 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { getSiteUrl } from "@/lib/site-url";
 import { createNotification } from "@/lib/notifications";
 import { toMinorUnits } from "@/lib/money";
+import { buildRentalCategoryPhotoUrls } from "@/lib/rental-category-photos.mjs";
+import {
+  isBookablePublicRentalVehicle,
+  isExactRentalVehicleAvailable,
+  mapPublicRentalVehicle,
+  resolvePublicRentalBookingSelection,
+} from "@/lib/rental-public-vehicles.mjs";
 import Stripe from "stripe";
 
 export interface PublicRentalCategory {
@@ -37,6 +44,22 @@ export interface PublicRentalCategory {
   currency: string;
   specs: VehicleCategorySpecs;
   photoUrl: string | null;
+  photoUrls: string[];
+}
+
+export interface PublicRentalVehicle {
+  id: string;
+  categoryId: string;
+  make: string;
+  model: string;
+  year: number;
+  color: string | null;
+  photoUrl: string | null;
+  categoryName: string;
+  dailyRate: number;
+  depositAmount: number;
+  currency: string;
+  specs: VehicleCategorySpecs;
 }
 
 export interface PublicRentalBranch {
@@ -50,6 +73,7 @@ export interface PublicRentalBranch {
 export interface RentalQuote {
   categoryId: string;
   categoryName: string;
+  vehicleId?: string | null;
   startsAt: string;
   endsAt: string;
   days: number;
@@ -67,6 +91,25 @@ export interface AvailabilityResult {
   reason?: string;
 }
 
+function isMissingPhotoUrlsColumn(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { code?: unknown; message?: unknown };
+  if (candidate.code === "42703") return true;
+  return typeof candidate.message === "string" &&
+    candidate.message.includes("photo_urls") &&
+    (candidate.message.includes("does not exist") || candidate.message.includes("schema cache"));
+}
+
+function isMissingVehiclePhotoUrlColumn(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { code?: unknown; message?: unknown };
+  return candidate.code === "42703" || (
+    typeof candidate.message === "string" &&
+    candidate.message.includes("photo_url") &&
+    (candidate.message.includes("does not exist") || candidate.message.includes("schema cache"))
+  );
+}
+
 /**
  * List active vehicle categories for the public website.
  * Scrubbed projection: never includes physical vehicle assets.
@@ -79,7 +122,7 @@ export async function listPublicRentalCategories(
 
   let query = admin
     .from("vehicle_categories")
-    .select("id, business_id, name, slug, description, daily_rate, weekly_rate, deposit_amount, currency, specs, photo_url, sort_order")
+    .select("id, business_id, name, slug, description, daily_rate, weekly_rate, deposit_amount, currency, specs, photo_url, photo_urls, sort_order")
     .eq("organizer_id", organizerId)
     .eq("is_active", true)
     .order("sort_order", { ascending: true })
@@ -89,24 +132,168 @@ export async function listPublicRentalCategories(
     query = query.eq("business_id", businessId);
   }
 
-  const { data, error } = await query;
-  if (error || !data) {
+  const primaryResult = await query;
+  let rows = primaryResult.data as Array<Record<string, unknown>> | null;
+  let categoryError = primaryResult.error;
+  if (primaryResult.error && isMissingPhotoUrlsColumn(primaryResult.error)) {
+    let legacyQuery = admin
+      .from("vehicle_categories")
+      .select("id, business_id, name, slug, description, daily_rate, weekly_rate, deposit_amount, currency, specs, photo_url, sort_order")
+      .eq("organizer_id", organizerId)
+      .eq("is_active", true)
+      .order("sort_order", { ascending: true })
+      .order("name", { ascending: true });
+    if (businessId) legacyQuery = legacyQuery.eq("business_id", businessId);
+    const legacyResult = await legacyQuery;
+    rows = legacyResult.data as Array<Record<string, unknown>> | null;
+    categoryError = legacyResult.error;
+  }
+  if (categoryError || !rows) {
     return [];
   }
 
-  return data.map((row) => ({
-    id: row.id,
-    businessId: row.business_id,
-    name: row.name,
-    slug: row.slug,
-    description: row.description,
+  return rows.map((row) => ({
+    id: String(row.id),
+    businessId: String(row.business_id),
+    name: String(row.name),
+    slug: String(row.slug),
+    description: typeof row.description === "string" ? row.description : null,
     dailyRate: Number(row.daily_rate) || 0,
     weeklyRate: row.weekly_rate != null ? Number(row.weekly_rate) : null,
     depositAmount: Number(row.deposit_amount) || 0,
-    currency: row.currency || "USD",
+    currency: typeof row.currency === "string" ? row.currency : "USD",
     specs: (row.specs as VehicleCategorySpecs) || {},
-    photoUrl: row.photo_url,
+    photoUrl: typeof row.photo_url === "string" ? row.photo_url : null,
+    photoUrls: buildRentalCategoryPhotoUrls(row),
   }));
+}
+
+/** Public safe projection of individual bookable cars. */
+export async function listPublicRentalVehicles(
+  organizerId: string,
+  businessId: string,
+): Promise<PublicRentalVehicle[]> {
+  const categories = await listPublicRentalCategories(organizerId, businessId);
+  if (!categories.length) return [];
+  const categoryById = new Map(categories.map((category) => [category.id, category]));
+  const admin = createSupabaseAdmin();
+  const categoryIds = categories.map((category) => category.id);
+  const base = () => admin
+    .from("vehicles")
+    .select("id, business_id, organizer_id, category_id, make, model, year, color, photo_url, status, is_active")
+    .eq("organizer_id", organizerId)
+    .eq("business_id", businessId)
+    .eq("is_active", true)
+    .not("status", "in", '("out_of_service","maintenance")')
+    .in("category_id", categoryIds)
+    .order("make", { ascending: true })
+    .order("model", { ascending: true })
+    .order("year", { ascending: false })
+    .limit(48);
+  const primaryResult = await base();
+  let vehicleRows = primaryResult.data as unknown as Array<Record<string, unknown>> | null;
+  let vehicleError = primaryResult.error;
+  if (primaryResult.error && isMissingVehiclePhotoUrlColumn(primaryResult.error)) {
+    const fallback = await admin
+      .from("vehicles")
+      .select("id, business_id, organizer_id, category_id, make, model, year, color, status, is_active")
+      .eq("organizer_id", organizerId)
+      .eq("business_id", businessId)
+      .eq("is_active", true)
+      .not("status", "in", '("out_of_service","maintenance")')
+      .in("category_id", categoryIds)
+      .order("make", { ascending: true })
+      .order("model", { ascending: true })
+      .order("year", { ascending: false })
+      .limit(48);
+    vehicleRows = fallback.data as unknown as Array<Record<string, unknown>> | null;
+    vehicleError = fallback.error;
+  }
+  if (vehicleError || !Array.isArray(vehicleRows)) return [];
+
+  return vehicleRows.flatMap((vehicle: Record<string, unknown>) => {
+    const category = categoryById.get(String(vehicle.category_id));
+    if (!category || !isBookablePublicRentalVehicle(vehicle, businessId, organizerId)) return [];
+    const mapped = mapPublicRentalVehicle(vehicle, category);
+    return mapped ? [mapped as PublicRentalVehicle] : [];
+  });
+}
+
+async function getAvailableVehicleIdsForCategory(
+  admin: ReturnType<typeof createSupabaseAdmin>,
+  params: { organizerId: string; businessId: string; categoryId: string; startsAt: string; endsAt: string },
+): Promise<Set<string>> {
+  const { organizerId, businessId, categoryId, startsAt, endsAt } = params;
+  const { data: vehicles, error: vehicleError } = await admin
+    .from("vehicles")
+    .select("id")
+    .eq("organizer_id", organizerId)
+    .eq("business_id", businessId)
+    .eq("category_id", categoryId)
+    .eq("is_active", true)
+    .not("status", "in", '("out_of_service","maintenance")');
+  if (vehicleError || !Array.isArray(vehicles) || !vehicles.length) return new Set();
+
+  const ids = vehicles.map((vehicle) => String(vehicle.id));
+  const now = new Date().toISOString();
+  const [blocks, confirmed, pending, awaiting, unassignedConfirmed, unassignedPending, unassignedAwaiting] = await Promise.all([
+    admin.from("rental_blocks").select("vehicle_id").in("vehicle_id", ids).lt("starts_at", endsAt).gt("ends_at", startsAt),
+    admin.from("rental_bookings").select("vehicle_id").in("vehicle_id", ids).in("status", ["confirmed", "active"]).lt("starts_at", endsAt).gt("ends_at", startsAt),
+    admin.from("rental_bookings").select("vehicle_id").in("vehicle_id", ids).eq("status", "pending").or(`expires_at.is.null,expires_at.gt.${now}`).lt("starts_at", endsAt).gt("ends_at", startsAt),
+    admin.from("rental_bookings").select("vehicle_id").in("vehicle_id", ids).eq("status", "awaiting_payment").or(`payment_due_at.is.null,payment_due_at.gt.${now}`).lt("starts_at", endsAt).gt("ends_at", startsAt),
+    admin.from("rental_bookings").select("id").eq("category_id", categoryId).eq("business_id", businessId).is("vehicle_id", null).in("status", ["confirmed", "active"]).lt("starts_at", endsAt).gt("ends_at", startsAt),
+    admin.from("rental_bookings").select("id").eq("category_id", categoryId).eq("business_id", businessId).is("vehicle_id", null).eq("status", "pending").or(`expires_at.is.null,expires_at.gt.${now}`).lt("starts_at", endsAt).gt("ends_at", startsAt),
+    admin.from("rental_bookings").select("id").eq("category_id", categoryId).eq("business_id", businessId).is("vehicle_id", null).eq("status", "awaiting_payment").or(`payment_due_at.is.null,payment_due_at.gt.${now}`).lt("starts_at", endsAt).gt("ends_at", startsAt),
+  ]);
+  const results = [blocks, confirmed, pending, awaiting, unassignedConfirmed, unassignedPending, unassignedAwaiting];
+  if (results.some((result) => result.error)) return new Set();
+  const blocked = new Set((blocks.data ?? []).map((block: { vehicle_id: string }) => block.vehicle_id));
+  const booked = new Set([
+    ...(confirmed.data ?? []).map((row: { vehicle_id: string }) => row.vehicle_id),
+    ...(pending.data ?? []).map((row: { vehicle_id: string }) => row.vehicle_id),
+    ...(awaiting.data ?? []).map((row: { vehicle_id: string }) => row.vehicle_id),
+  ]);
+  const unassignedCount = (unassignedConfirmed.data?.length ?? 0) + (unassignedPending.data?.length ?? 0) + (unassignedAwaiting.data?.length ?? 0);
+  const freeIds = ids.filter((id) => !blocked.has(id) && !booked.has(id));
+  if (freeIds.length - unassignedCount <= 0) return new Set();
+  return new Set(freeIds);
+}
+
+export async function getAvailablePublicRentalVehicles(params: {
+  organizerId: string;
+  businessId: string;
+  currentVehicleId: string;
+  categoryId: string;
+  startsAt: string;
+  endsAt: string;
+}): Promise<PublicRentalVehicle[]> {
+  const { startsAt, endsAt } = params;
+  const start = new Date(startsAt);
+  const end = new Date(endsAt);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) return [];
+  const admin = createSupabaseAdmin();
+  const allVehicles = await listPublicRentalVehicles(params.organizerId, params.businessId);
+  const candidates = allVehicles
+    .filter((vehicle) => vehicle.id !== params.currentVehicleId)
+    .sort((a, b) => Number(b.categoryId === params.categoryId) - Number(a.categoryId === params.categoryId));
+  const availabilityByCategory = new Map<string, Set<string>>();
+  const available: PublicRentalVehicle[] = [];
+  for (const vehicle of candidates) {
+    let availableIds = availabilityByCategory.get(vehicle.categoryId);
+    if (!availableIds) {
+      availableIds = await getAvailableVehicleIdsForCategory(admin, {
+        organizerId: params.organizerId,
+        businessId: params.businessId,
+        categoryId: vehicle.categoryId,
+        startsAt,
+        endsAt,
+      });
+      availabilityByCategory.set(vehicle.categoryId, availableIds);
+    }
+    if (isExactRentalVehicleAvailable(vehicle.id, availableIds)) available.push(vehicle);
+    if (available.length >= 6) break;
+  }
+  return available;
 }
 
 /**
@@ -292,11 +479,12 @@ export async function checkCategoryAvailability(params: {
 export async function getRentalQuote(params: {
   organizerId: string;
   businessId: string;
-  categoryId: string;
+  categoryId?: string;
+  vehicleId?: string;
   startsAt: string;
   endsAt: string;
 }): Promise<{ quote: RentalQuote | null; error?: string }> {
-  const { organizerId, businessId, categoryId, startsAt, endsAt } = params;
+  const { organizerId, businessId, startsAt, endsAt } = params;
   const start = new Date(startsAt);
   const end = new Date(endsAt);
 
@@ -319,6 +507,31 @@ export async function getRentalQuote(params: {
 
   const admin = createSupabaseAdmin();
 
+  let requestedVehicleId: string | null = null;
+  let categoryId = params.categoryId || "";
+  if (params.vehicleId) {
+    const { data: vehicle } = await admin
+      .from("vehicles")
+      .select("id, business_id, organizer_id, category_id, status, is_active")
+      .eq("id", params.vehicleId)
+      .eq("business_id", businessId)
+      .eq("organizer_id", organizerId)
+      .maybeSingle();
+    const selection = resolvePublicRentalBookingSelection({
+      vehicleId: params.vehicleId,
+      categoryId: null,
+      vehicle,
+      businessId,
+      organizerId,
+    });
+    if (selection.ok !== true || typeof selection.categoryId !== "string" || typeof selection.vehicleId !== "string") {
+      return { quote: null, error: "Vehicle not found." };
+    }
+    categoryId = selection.categoryId;
+    requestedVehicleId = selection.vehicleId;
+  }
+  if (!categoryId) return { quote: null, error: "Vehicle category not found." };
+
   // 1. Fetch category rate snapshot
   const { data: category, error: catErr } = await admin
     .from("vehicle_categories")
@@ -330,6 +543,19 @@ export async function getRentalQuote(params: {
 
   if (catErr || !category) {
     return { quote: null, error: "Vehicle category not found." };
+  }
+
+  if (requestedVehicleId) {
+    const availableVehicleIds = await getAvailableVehicleIdsForCategory(admin, {
+      organizerId,
+      businessId,
+      categoryId,
+      startsAt,
+      endsAt,
+    });
+    if (!isExactRentalVehicleAvailable(requestedVehicleId, availableVehicleIds)) {
+      return { quote: null, error: "Vehicle unavailable for selected dates." };
+    }
   }
 
   // 2. Fetch business billing boundary setting
@@ -368,6 +594,7 @@ export async function getRentalQuote(params: {
   const quote: RentalQuote = {
     categoryId: category.id,
     categoryName: category.name,
+    vehicleId: requestedVehicleId,
     startsAt,
     endsAt,
     days,
@@ -385,7 +612,8 @@ export async function getRentalQuote(params: {
 export interface SubmitPublicRentalBookingInput {
   organizerId: string;
   businessId: string;
-  categoryId: string;
+  categoryId?: string;
+  vehicleId?: string;
   siteSlug?: string;
   startsAt: string;
   endsAt: string;
@@ -515,17 +743,58 @@ export async function submitPublicRentalBooking(
     const start = new Date(input.startsAt);
     const end = new Date(input.endsAt);
 
-    // 9. Category & Price calculation (recomputed authoritatively, client totals ignored)
+    // 9. Resolve an exact vehicle to its server-owned category before pricing.
+    let requestedVehicleId: string | null = null;
+    let categoryId = input.categoryId || "";
+    if (input.vehicleId) {
+      const { data: vehicle } = await admin
+        .from("vehicles")
+        .select("id, business_id, organizer_id, category_id, status, is_active")
+        .eq("id", input.vehicleId)
+        .eq("business_id", input.businessId)
+        .eq("organizer_id", input.organizerId)
+        .maybeSingle();
+      const selection = resolvePublicRentalBookingSelection({
+        vehicleId: input.vehicleId,
+        categoryId: null,
+        vehicle,
+        businessId: input.businessId,
+        organizerId: input.organizerId,
+      });
+      if (selection.ok !== true || typeof selection.categoryId !== "string" || typeof selection.vehicleId !== "string") {
+        return { success: false, error: "vehicle_unavailable", message: "The requested car is not available to book." };
+      }
+      categoryId = selection.categoryId;
+      requestedVehicleId = selection.vehicleId;
+    }
+    if (!categoryId) {
+      return { success: false, error: "category_not_found", message: "Vehicle category not found." };
+    }
+
+    // 10. Category & Price calculation (recomputed authoritatively, client totals ignored)
     const { data: category, error: catErr } = await admin
       .from("vehicle_categories")
       .select("id, name, daily_rate, weekly_rate, deposit_amount, currency, business_id, organizer_id")
-      .eq("id", input.categoryId)
+      .eq("id", categoryId)
       .eq("business_id", input.businessId)
       .eq("organizer_id", input.organizerId)
       .single();
 
     if (catErr || !category) {
       return { success: false, error: "category_not_found", message: "Vehicle category not found." };
+    }
+
+    if (requestedVehicleId) {
+      const availableVehicleIds = await getAvailableVehicleIdsForCategory(admin, {
+        organizerId: input.organizerId,
+        businessId: input.businessId,
+        categoryId: category.id,
+        startsAt: input.startsAt,
+        endsAt: input.endsAt,
+      });
+      if (!isExactRentalVehicleAvailable(requestedVehicleId, availableVehicleIds)) {
+        return { success: false, error: "vehicle_conflict", message: "This car is booked for those dates." };
+      }
     }
 
     const billingBoundary =
@@ -565,7 +834,8 @@ export async function submitPublicRentalBooking(
     const createResult = await createRentalBookingInternal({
       organizerId: input.organizerId,
       businessId: input.businessId,
-      categoryId: input.categoryId,
+      categoryId: category.id,
+      vehicleId: requestedVehicleId,
       startsAt: input.startsAt,
       endsAt: input.endsAt,
       expiresAt,
@@ -589,8 +859,10 @@ export async function submitPublicRentalBooking(
       if (createResult.error === "CATEGORY_CAPACITY_EXCEEDED") {
         return {
           success: false,
-          error: "fully_booked",
-          message: "Sorry, all vehicles in this category are fully booked for your selected dates.",
+          error: requestedVehicleId ? "vehicle_conflict" : "fully_booked",
+          message: requestedVehicleId
+            ? "This car is booked for those dates."
+            : "Sorry, all vehicles in this category are fully booked for your selected dates.",
         };
       }
       if (createResult.error === "VEHICLE_CONFLICT") {

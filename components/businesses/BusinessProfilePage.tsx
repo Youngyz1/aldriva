@@ -150,6 +150,7 @@ export async function BusinessProfilePage({ params }: Params) {
   const actions = buildBusinessProfileActions(business);
   const offerings = await getBusinessProfileOfferings({
     businessId: result.businessId,
+    businessSlug: business.slug,
     organizerId: result.organizerId,
     locale,
     contactActions: actions,
@@ -327,6 +328,10 @@ export async function BusinessProfilePage({ params }: Params) {
             enquireWhatsApp: t("offerings.enquireWhatsApp"),
             callToEnquire: t("offerings.callToEnquire"),
             imageFallback: t("offerings.imageFallback"),
+            categoryFilter: t("offerings.categoryFilter"),
+            allCategories: t("offerings.allCategories"),
+            makeFilter: t("offerings.makeFilter"),
+            allMakes: t("offerings.allMakes"),
           }}
         />
 
