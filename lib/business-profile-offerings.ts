@@ -1,9 +1,10 @@
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { safeImageSrc } from "@/lib/image-url";
-import { buildRentalCategoryPhotoUrls } from "@/lib/rental-category-photos.mjs";
+import { listPublicRentalVehicles, type PublicRentalVehicle } from "@/lib/actions/rental-public";
 import { formatMoney } from "@/lib/money";
 import {
   BUSINESS_PROFILE_OFFERING_LIMIT,
+  BUSINESS_PROFILE_RENTAL_LIMIT,
   buildBusinessProfileOfferingAction,
   getExplicitBusinessProfileCurrency,
   normalizeBusinessProfileCurrency,
@@ -20,6 +21,10 @@ export interface BusinessProfileOffering {
   imageUrl: string | null;
   photoUrls?: string[];
   eyebrow?: string | null;
+  categoryId?: string;
+  categoryName?: string;
+  make?: string;
+  year?: number;
   priceKind: "amount" | "contact" | "hidden";
   priceText?: string;
   priceIsFrom?: boolean;
@@ -86,6 +91,9 @@ function makeOffering(
     eyebrow?: unknown;
     categoryId?: unknown;
     categorySlug?: unknown;
+    categoryName?: unknown;
+    make?: unknown;
+    year?: unknown;
   },
 ): BusinessProfileOffering | null {
   const title = cleanText(row.name) || cleanText(row.title);
@@ -116,6 +124,12 @@ function makeOffering(
     priceKind: price.kind,
     ...(price.kind === "amount" ? { priceText: price.text, priceIsFrom: price.from } : {}),
     availability: options.availability,
+    ...(type === "rentals" ? {
+      categoryId: cleanText(options.categoryId) || undefined,
+      categoryName: cleanText(options.categoryName) || undefined,
+      make: cleanText(options.make) || undefined,
+      year: typeof options.year === "number" ? options.year : undefined,
+    } : {}),
     action,
   };
 }
@@ -307,47 +321,19 @@ async function getMenuItems(
   }
 }
 
-async function getRentals(admin: ReturnType<typeof createSupabaseAdmin>, businessId: string, options: {
+async function getRentals(organizerId: string, businessId: string, options: {
   businessSlug?: string; website: WebsiteInfo; contactActions: ContactAction[]; locale: string; enquiryMessage: (name: string) => string;
 }) {
   try {
-    const photoFields = "id, business_id, name, slug, description, daily_rate, weekly_rate, currency, photo_url, photo_urls, sort_order, is_active";
-    const legacyPhotoFields = "id, business_id, name, slug, description, daily_rate, weekly_rate, currency, photo_url, sort_order, is_active";
-    const result = await admin
-      .from("vehicle_categories")
-      .select(photoFields)
-      .eq("business_id", businessId)
-      .eq("is_active", true)
-      .order("sort_order", { ascending: true })
-      .order("name", { ascending: true })
-      .limit(BUSINESS_PROFILE_OFFERING_LIMIT);
-    let rentalRows = result.data as Record<string, unknown>[] | null;
-    let rentalError = result.error;
-    if (result.error && isMissingSchema(result.error)) {
-      const fallback = await admin
-        .from("vehicle_categories")
-        .select(legacyPhotoFields)
-        .eq("business_id", businessId)
-        .eq("is_active", true)
-        .order("sort_order", { ascending: true })
-        .order("name", { ascending: true })
-        .limit(BUSINESS_PROFILE_OFFERING_LIMIT);
-      rentalRows = fallback.data as Record<string, unknown>[] | null;
-      rentalError = fallback.error;
-    }
-    if (rentalError || !Array.isArray(rentalRows)) return [];
-    return rentalRows.flatMap((row: Record<string, unknown>) => {
-      const dailyRate = Number(row.daily_rate);
-      const weeklyRate = Number(row.weekly_rate);
-      const amount = Number.isFinite(dailyRate) && dailyRate > 0
-        ? dailyRate
-        : Number.isFinite(weeklyRate) && weeklyRate > 0 ? weeklyRate : null;
-      const itemCurrency = normalizeBusinessProfileCurrency(row.currency);
+    const vehicles = await listPublicRentalVehicles(organizerId, businessId);
+    return vehicles.slice(0, BUSINESS_PROFILE_RENTAL_LIMIT).flatMap((vehicle: PublicRentalVehicle) => {
+      const title = `${vehicle.year} ${vehicle.make} ${vehicle.model}`.trim();
+      const row = { id: vehicle.id, name: title };
       const offering = makeOffering("rentals", row, {
-        image: row.photo_url,
-        description: row.description,
-        amount,
-        itemCurrency,
+        image: vehicle.photoUrl,
+        description: null,
+        amount: vehicle.dailyRate,
+        itemCurrency: normalizeBusinessProfileCurrency(vehicle.currency),
         siteCurrency: null,
         locale: options.locale,
         businessSlug: options.businessSlug,
@@ -355,8 +341,13 @@ async function getRentals(admin: ReturnType<typeof createSupabaseAdmin>, busines
         contactActions: options.contactActions,
         enquiryMessage: options.enquiryMessage,
         availability: "booking",
+        eyebrow: vehicle.categoryName,
+        categoryId: vehicle.categoryId,
+        categoryName: vehicle.categoryName,
+        make: vehicle.make,
+        year: vehicle.year,
       });
-      return offering ? [{ ...offering, photoUrls: buildRentalCategoryPhotoUrls(row) }] : [];
+      return offering ? [{ ...offering, photoUrls: vehicle.photoUrl ? [vehicle.photoUrl] : [] }] : [];
     });
   } catch {
     return [];
@@ -390,7 +381,7 @@ export async function getBusinessProfileOfferings(options: {
     getProducts(admin, options.businessId, shared),
     options.organizerId ? getServices(admin, options.organizerId, shared) : Promise.resolve([]),
     options.organizerId ? getMenuItems(admin, options.organizerId, shared) : Promise.resolve([]),
-    getRentals(admin, options.businessId, shared),
+    options.organizerId ? getRentals(options.organizerId, options.businessId, shared) : Promise.resolve([]),
   ]);
 
   return ([

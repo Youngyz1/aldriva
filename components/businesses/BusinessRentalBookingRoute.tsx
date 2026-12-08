@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
 import type { RentalSettings } from "@/lib/actions/rental-settings";
-import { listPublicRentalBranches, listPublicRentalCategories, type PublicRentalCategory } from "@/lib/actions/rental-public";
+import { listPublicRentalBranches, listPublicRentalCategories, listPublicRentalVehicles, type PublicRentalCategory, type PublicRentalVehicle } from "@/lib/actions/rental-public";
 import { BookingFormBlock, type RentalBookingFormLabels } from "@/components/site/blocks/rental/BookingFormBlock";
 import type { VehicleCategoryPreviewLabels } from "@/components/site/blocks/rental/VehicleCategoryPreview";
 import type { StorefrontRentalConfig } from "@/components/site/blocks/rental/types";
@@ -138,6 +138,8 @@ function makeFormLabels(
     "issuingCountry", "countryPlaceholder", "dateOfBirth", "stepSummary", "duration", "day", "days",
     "rollingDays", "calendarDays", "dailyRate", "rentalTotal", "deposit", "depositDescription",
     "calculatingQuote", "terms", "processing", "secureCheckout", "submitRequest", "perDay",
+    "chooseCar", "chooseVehicle", "categoryFilter", "allCategories", "makeFilter", "allMakes",
+    "noVehicles", "bookedDates", "moreVehicles", "fromDailyRate",
   ];
   const result: Record<string, string> = {
     heading: t("heading", { businessName }),
@@ -149,13 +151,15 @@ function makeFormLabels(
       ? t(key, { age: minDriverAge })
       : key === "terms"
         ? t(key, { minAge: minDriverAge })
+        : key === "fromDailyRate"
+          ? t(key, { price: "{price}" })
         : t(key);
   }
 
   const errorCodes = [
     "invalid_submission", "rate_limited", "terms_required", "invalid_customer_name", "invalid_customer_email",
     "business_not_found", "invalid_dates", "insufficient_notice", "license_required", "dob_required",
-    "dob_invalid", "dob_in_future", "under_age", "category_not_found", "fully_booked", "vehicle_conflict",
+    "dob_invalid", "dob_in_future", "under_age", "category_not_found", "vehicle_unavailable", "fully_booked", "vehicle_conflict",
     "duration_too_short", "duration_too_long", "unexpected_error",
   ];
   const actionErrors = Object.fromEntries(errorCodes.map((code) => [
@@ -172,6 +176,7 @@ function makeFormLabels(
       invalidDates: t("quoteErrors.invalidDates"),
       rateLimited: t("quoteErrors.rateLimited"),
       categoryNotFound: t("quoteErrors.categoryNotFound"),
+      vehicleUnavailable: t("quoteErrors.vehicleUnavailable"),
     },
   } as unknown as RentalBookingFormLabels;
 }
@@ -201,11 +206,13 @@ function makePreviewLabels(t: (key: string, values?: Record<string, string | num
 async function BusinessRentalBookingContent({
   slug,
   categoryId,
+  vehicleId,
   profileHref,
   currencyLocale,
 }: {
   slug: string;
   categoryId: string | null;
+  vehicleId: string | null;
   profileHref: string;
   currencyLocale: string;
 }) {
@@ -240,7 +247,7 @@ async function BusinessRentalBookingContent({
     .some((capability) => capability === "VEHICLES" || capability === "VEHICLE_RENTAL");
 
   const emptyResult = { data: null, error: null };
-  const [settingsResult, publicCategories, publicBranches] = await Promise.all([
+  const [settingsResult, publicCategories, publicVehicles, publicBranches] = await Promise.all([
     organizerId
       ? admin.from("businesses")
         .select("rental_confirmation_mode, rental_min_notice_hours, rental_billing_boundary, rental_require_license_dob, rental_min_driver_age, rental_deposit_policy, rental_cancellation_policy, rental_terms")
@@ -249,6 +256,7 @@ async function BusinessRentalBookingContent({
         .maybeSingle()
       : Promise.resolve(emptyResult),
     organizerId && isRentalBusiness ? listPublicRentalCategories(organizerId, business.id) : Promise.resolve([] as PublicRentalCategory[]),
+    organizerId && isRentalBusiness ? listPublicRentalVehicles(organizerId, business.id) : Promise.resolve([] as PublicRentalVehicle[]),
     isRentalBusiness ? listPublicRentalBranches(business.id) : Promise.resolve([]),
   ]);
   const categories = filterBusinessRentalCategories(publicCategories, business.id);
@@ -313,9 +321,11 @@ async function BusinessRentalBookingContent({
             currency: categories[0]?.currency || "USD",
             settings,
             categories,
+            vehicles: publicVehicles,
             branches: publicBranches,
           } satisfies StorefrontRentalConfig}
           initialCategoryId={categoryId ?? undefined}
+          initialVehicleId={vehicleId ?? undefined}
           businessHomeHref={profileHref}
           businessHomeLabel={t("backToProfile")}
           labels={makeFormLabels(translateForm, businessName, settings.minDriverAge, settings.minNoticeHours)}
@@ -342,12 +352,14 @@ export async function BusinessRentalBookingRoute({ params, searchParams }: Route
   const t = await getTranslations("RentalBooking");
   const profileHref = buildBusinessProfileHref(locale, slug);
   const categoryId = typeof query.category === "string" ? query.category : null;
+  const vehicleId = typeof query.vehicle === "string" ? query.vehicle : null;
 
   return (
     <Suspense fallback={<LoadingState profileHref={profileHref} backLabel={t("backToProfile")} loadingLabel={t("loading")} />}>
       <BusinessRentalBookingContent
         slug={slug}
         categoryId={categoryId}
+        vehicleId={vehicleId}
         profileHref={profileHref}
         currencyLocale={locale === "fr" ? "fr-FR" : "en-US"}
       />

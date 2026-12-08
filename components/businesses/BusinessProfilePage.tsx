@@ -328,6 +328,10 @@ export async function BusinessProfilePage({ params }: Params) {
             enquireWhatsApp: t("offerings.enquireWhatsApp"),
             callToEnquire: t("offerings.callToEnquire"),
             imageFallback: t("offerings.imageFallback"),
+            categoryFilter: t("offerings.categoryFilter"),
+            allCategories: t("offerings.allCategories"),
+            makeFilter: t("offerings.makeFilter"),
+            allMakes: t("offerings.allMakes"),
           }}
         />
 

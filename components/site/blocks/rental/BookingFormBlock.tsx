@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useEffect, useTransition, useId, useMemo } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import {
   IconCalendar as CalendarIcon,
   IconMapPin as MapPinIcon,
@@ -15,18 +16,27 @@ import {
   IconArrowLeft as ArrowLeftIcon,
 } from "@tabler/icons-react";
 import type { StorefrontRentalConfig } from "./types";
-import { getInitialRentalCategoryId } from "@/lib/business-profile-rental-booking.mjs";
+import {
+  buildRentalVehiclePhotoUrls,
+  filterRentalVehicleChooser,
+  formatRentalVehicleTitle,
+  getInitialRentalVehicleId,
+  orderRentalVehicleAlternatives,
+} from "@/lib/rental-public-vehicles.mjs";
 import { VehicleCategoryPreview, type VehicleCategoryPreviewLabels } from "./VehicleCategoryPreview";
 import {
   getRentalQuote,
+  getAvailablePublicRentalVehicles,
   submitPublicRentalBooking,
   type RentalQuote,
+  type PublicRentalVehicle,
 } from "@/lib/actions/rental-public";
 
 interface BookingFormBlockProps {
   rentalConfig?: StorefrontRentalConfig;
   siteSlug?: string;
   initialCategoryId?: string;
+  initialVehicleId?: string;
   businessHomeHref?: string;
   businessHomeLabel?: string;
   heading?: string;
@@ -63,6 +73,15 @@ export interface RentalBookingFormLabels {
   leaveEmpty: string;
   stepVehicle: string;
   selectVehicle: string;
+  chooseCar: string;
+  chooseVehicle: string;
+  categoryFilter: string;
+  allCategories: string;
+  makeFilter: string;
+  allMakes: string;
+  noVehicles: string;
+  bookedDates: string;
+  moreVehicles: string;
   pickupLocation: string;
   returnLocation: string;
   mainDepot: string;
@@ -98,6 +117,7 @@ export interface RentalBookingFormLabels {
   secureCheckout: string;
   submitRequest: string;
   perDay: string;
+  fromDailyRate: string;
   actionErrors: Record<string, string>;
   quoteErrors: Record<string, string>;
 }
@@ -119,6 +139,15 @@ const ENGLISH_LABELS: RentalBookingFormLabels = {
   leaveEmpty: "Leave this empty",
   stepVehicle: "1. Vehicle & Schedule",
   selectVehicle: "Select Vehicle Category",
+  chooseCar: "Choose this car",
+  chooseVehicle: "Choose a vehicle",
+  categoryFilter: "Category",
+  allCategories: "All categories",
+  makeFilter: "Make",
+  allMakes: "All makes",
+  noVehicles: "No cars are available to book right now.",
+  bookedDates: "This car is booked for those dates. Choose another available car.",
+  moreVehicles: "More vehicles",
   pickupLocation: "Pickup Location",
   returnLocation: "Return Location",
   mainDepot: "Main Depot",
@@ -154,6 +183,7 @@ const ENGLISH_LABELS: RentalBookingFormLabels = {
   secureCheckout: "Continue to Secure Checkout",
   submitRequest: "Submit Booking Request",
   perDay: "day",
+  fromDailyRate: "From {price} / day",
   actionErrors: {
     invalid_submission: "Invalid submission detected.",
     rate_limited: "Too many booking requests. Please wait a moment before trying again.",
@@ -169,6 +199,7 @@ const ENGLISH_LABELS: RentalBookingFormLabels = {
     dob_in_future: "Date of birth must be in the past.",
     under_age: "The primary driver does not meet the minimum age requirement.",
     category_not_found: "Vehicle category not found.",
+    vehicle_unavailable: "This car is no longer available to book.",
     fully_booked: "All vehicles in this category are booked for your selected dates.",
     vehicle_conflict: "The requested vehicle is no longer available.",
     duration_too_short: "Minimum rental duration is 1 day.",
@@ -179,6 +210,7 @@ const ENGLISH_LABELS: RentalBookingFormLabels = {
     invalidDates: "Invalid date range.",
     rateLimited: "Too many requests. Please wait a moment and try again.",
     categoryNotFound: "Vehicle category not found.",
+    vehicleUnavailable: "This car is booked for those dates. Choose another available car.",
   },
 };
 
@@ -186,6 +218,7 @@ export function BookingFormBlock({
   rentalConfig,
   siteSlug,
   initialCategoryId,
+  initialVehicleId,
   businessHomeHref,
   businessHomeLabel,
   heading,
@@ -197,6 +230,8 @@ export function BookingFormBlock({
   policyLabels,
 }: BookingFormBlockProps) {
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
   const copy = useMemo<RentalBookingFormLabels>(() => ({
     ...ENGLISH_LABELS,
     ...labels,
@@ -218,7 +253,11 @@ export function BookingFormBlock({
   defaultEnd.setHours(10, 0, 0, 0);
 
   const categories = rentalConfig?.categories || [];
-  const initialCatId = getInitialRentalCategoryId(initialCategoryId ?? searchParams.get("category"), categories);
+  const vehicles = rentalConfig?.vehicles || [];
+  const requestedVehicleId = searchParams.get("vehicle") ?? initialVehicleId ?? undefined;
+  const selectedVehicleId = getInitialRentalVehicleId(requestedVehicleId, vehicles);
+  const categoryFilterId = initialCategoryId ?? searchParams.get("category") ?? "";
+  const chooserVehicles = filterRentalVehicleChooser(vehicles, categoryFilterId);
   const initialStartDate = searchParams.get("startDate") || defaultStart.toISOString().slice(0, 10);
   const initialStartTime = searchParams.get("startTime") || "10:00";
   const initialEndDate = searchParams.get("endDate") || defaultEnd.toISOString().slice(0, 10);
@@ -229,9 +268,21 @@ export function BookingFormBlock({
   const initialReturnBranch = searchParams.get("returnBranch") || defaultBranchId;
 
   // Form State
-  const [categoryId, setCategoryId] = useState(initialCatId);
-  const selectedCategory = categories.find((category) => category.id === categoryId) ?? null;
-  const showCategoryPreview = Boolean(previewLabels && selectedCategory);
+  const selectedVehicle = vehicles.find((vehicle) => vehicle.id === selectedVehicleId) ?? null;
+  const selectedCategory = selectedVehicle
+    ? categories.find((category) => category.id === selectedVehicle.categoryId) ?? null
+    : null;
+  const previewData = selectedVehicle && selectedCategory ? {
+    id: selectedVehicle.id,
+    name: `${selectedVehicle.year} ${selectedVehicle.make} ${selectedVehicle.model}`,
+    description: selectedVehicle.categoryName,
+    photoUrls: buildRentalVehiclePhotoUrls(selectedVehicle.photoUrl, selectedCategory.photoUrls),
+    dailyRate: selectedCategory.dailyRate,
+    depositAmount: selectedCategory.depositAmount,
+    currency: selectedCategory.currency,
+    specs: selectedCategory.specs,
+  } : null;
+  const showCategoryPreview = Boolean(previewLabels && previewData);
   const useTwoColumnLayout = Boolean(showCategoryPreview && (isProfileBookingPage || isWebsiteBookingPage));
   const [startDate, setStartDate] = useState(initialStartDate);
   const [startTime, setStartTime] = useState(initialStartTime);
@@ -251,6 +302,7 @@ export function BookingFormBlock({
 
   // Live Quote & UI State
   const [quote, setQuote] = useState<RentalQuote | null>(null);
+  const [availableAlternatives, setAvailableAlternatives] = useState<PublicRentalVehicle[] | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [isQuoteLoading, setIsQuoteLoading] = useState(false);
   const [isSubmitting, startSubmit] = useTransition();
@@ -275,9 +327,21 @@ export function BookingFormBlock({
     }
   };
 
-  // Recalculate quote whenever dates or category change
+  const chooseVehicle = (id: string) => {
+    setSubmitError(null);
+    const next = new URL(window.location.href);
+    next.searchParams.set("vehicle", id);
+    next.searchParams.delete("category");
+    router.replace(`${next.pathname}${next.search}${next.hash}`, { scroll: false });
+  };
+
+  // Recalculate the category-rate quote for this exact car and date range.
   useEffect(() => {
-    if (!rentalConfig?.organizerId || !rentalConfig?.businessId || !categoryId || !startDate || !endDate) {
+    if (!rentalConfig?.organizerId || !rentalConfig?.businessId || !selectedVehicle || !startDate || !endDate) {
+      setQuote(null);
+      setQuoteError(null);
+      setIsQuoteLoading(false);
+      setAvailableAlternatives(null);
       return;
     }
 
@@ -295,11 +359,12 @@ export function BookingFormBlock({
     setQuote(null);
     setIsQuoteLoading(true);
     setQuoteError(null);
+    setAvailableAlternatives(null);
 
     getRentalQuote({
       organizerId: rentalConfig.organizerId,
       businessId: rentalConfig.businessId,
-      categoryId,
+      vehicleId: selectedVehicle.id,
       startsAt,
       endsAt,
     }).then((res) => {
@@ -313,10 +378,22 @@ export function BookingFormBlock({
           ? copy.quoteErrors.invalidDates
           : res.error === "Vehicle category not found."
             ? copy.quoteErrors.categoryNotFound
+            : res.error === "Vehicle unavailable for selected dates."
+              ? copy.quoteErrors.vehicleUnavailable
             : res.error?.startsWith("Too many requests")
               ? copy.quoteErrors.rateLimited
               : copy.quoteUnavailable;
         setQuoteError(useServerQuoteErrors ? res.error || copy.quoteUnavailable : quoteErrorLabel);
+        if (res.error === "Vehicle unavailable for selected dates.") {
+          getAvailablePublicRentalVehicles({
+            organizerId: rentalConfig.organizerId,
+            businessId: rentalConfig.businessId,
+            currentVehicleId: selectedVehicle.id,
+            categoryId: selectedVehicle.categoryId,
+            startsAt,
+            endsAt,
+          }).then((alternatives) => { if (active) setAvailableAlternatives(alternatives); });
+        }
       }
     }).catch(() => {
       if (!active) return;
@@ -328,7 +405,7 @@ export function BookingFormBlock({
     return () => {
       active = false;
     };
-  }, [rentalConfig?.organizerId, rentalConfig?.businessId, categoryId, startDate, startTime, endDate, endTime, copy, useServerQuoteErrors]);
+  }, [rentalConfig?.organizerId, rentalConfig?.businessId, selectedVehicle, startDate, startTime, endDate, endTime, copy, useServerQuoteErrors]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -336,6 +413,10 @@ export function BookingFormBlock({
 
     if (!rentalConfig?.organizerId || !rentalConfig?.businessId) {
       setSubmitError(copy.systemConfigurationError);
+      return;
+    }
+    if (!selectedVehicle) {
+      setSubmitError(copy.noVehicles);
       return;
     }
 
@@ -347,7 +428,7 @@ export function BookingFormBlock({
         const result = await submitPublicRentalBooking({
           organizerId: rentalConfig.organizerId,
           businessId: rentalConfig.businessId,
-          categoryId,
+          vehicleId: selectedVehicle.id,
           siteSlug,
           startsAt,
           endsAt,
@@ -364,7 +445,20 @@ export function BookingFormBlock({
         });
 
         if (!result.success) {
-          const message = result.error ? copy.actionErrors[result.error] : undefined;
+          const message = result.error === "vehicle_conflict"
+            ? copy.bookedDates
+            : result.error ? copy.actionErrors[result.error] : undefined;
+          if (result.error === "vehicle_conflict") {
+            const alternatives = await getAvailablePublicRentalVehicles({
+              organizerId: rentalConfig.organizerId,
+              businessId: rentalConfig.businessId,
+              currentVehicleId: selectedVehicle.id,
+              categoryId: selectedVehicle.categoryId,
+              startsAt,
+              endsAt,
+            });
+            setAvailableAlternatives(alternatives);
+          }
           const localizedMessage = message
             ?.replace("{minAge}", String(minDriverAge))
             ?.replace("{hours}", String(settings?.minNoticeHours ?? 2));
@@ -457,6 +551,30 @@ export function BookingFormBlock({
 
   const businessHome = businessHomeHref || (siteSlug ? `/site/${siteSlug}` : null);
   const businessLabel = rentalConfig?.businessName || "business";
+  const moreVehicles = selectedVehicle
+    ? availableAlternatives ?? (quoteError === copy.quoteErrors.vehicleUnavailable
+      ? []
+      : orderRentalVehicleAlternatives(vehicles, selectedVehicle.id, selectedVehicle.categoryId, 6))
+    : [];
+  const vehicleHref = (vehicle: PublicRentalVehicle) => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("vehicle", vehicle.id);
+    params.delete("category");
+    return `${pathname}?${params.toString()}`;
+  };
+  const moreVehicleTheme = isWebsiteBookingPage
+    ? {
+        card: "border-[var(--ps-border)] bg-[var(--ps-surface)] hover:border-[var(--ps-accent)] focus-visible:ring-[var(--ps-accent)] focus-visible:ring-offset-[var(--ps-surface)]",
+        title: "text-[var(--ps-text)]",
+        price: "text-[var(--ps-muted)]",
+        image: "bg-[var(--ps-neutral)]",
+      }
+    : {
+        card: "border-zinc-200 bg-white hover:border-brand-700 focus-visible:ring-brand-700 focus-visible:ring-offset-white dark:border-zinc-800 dark:bg-zinc-900 dark:focus-visible:ring-offset-zinc-900",
+        title: "text-zinc-900 dark:text-zinc-100",
+        price: "text-zinc-600 dark:text-zinc-300",
+        image: "bg-zinc-100 dark:bg-zinc-800",
+      };
   return (
     <section id="rental-booking-form" className={`w-full ${isProfileBookingPage || (isWebsiteBookingPage && showCategoryPreview) ? "max-w-7xl" : "max-w-3xl"} mx-auto py-8 sm:py-10 px-4 sm:px-6 lg:px-8`}>
       {businessHome && (
@@ -491,8 +609,8 @@ export function BookingFormBlock({
         {useTwoColumnLayout && previewLabels && (
           <div className="min-w-0 lg:sticky lg:top-6 lg:self-start">
             <VehicleCategoryPreview
-              key={selectedCategory?.id ?? "no-category"}
-              category={selectedCategory}
+              key={selectedVehicle?.id ?? "no-vehicle"}
+              category={previewData}
               labels={previewLabels}
               currencyLocale={currencyLocale || "en-US"}
               websiteTheme={isWebsiteBookingPage}
@@ -558,24 +676,35 @@ export function BookingFormBlock({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Category selection */}
-            <div className="sm:col-span-2">
-              <label htmlFor={`${hpId}-category`} className="mb-1 block text-sm font-semibold text-zinc-700 dark:text-zinc-300">
-                {copy.selectVehicle}
-              </label>
-              <select
-                id={`${hpId}-category`}
-                value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
-                className="min-h-11 w-full min-w-0 rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-sm text-zinc-900 shadow-xs focus:border-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} — {formatMoney(c.dailyRate, c.currency || rentalConfig?.currency || "USD")} / {copy.perDay}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {!selectedVehicle && (
+              <div className="sm:col-span-2" aria-labelledby={`${hpId}-vehicle-chooser-heading`}>
+                <h3 id={`${hpId}-vehicle-chooser-heading`} className="mb-3 text-sm font-semibold text-zinc-800 dark:text-zinc-200">{copy.chooseVehicle}</h3>
+                {chooserVehicles.length === 0 ? (
+                  <p className="min-h-20 border-y border-zinc-200 py-6 text-sm text-zinc-600 dark:border-zinc-800 dark:text-zinc-300">{copy.noVehicles}</p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {chooserVehicles.map((vehicle) => {
+                      const vehicleCategory = categories.find((category) => category.id === vehicle.categoryId);
+                      const name = `${vehicle.year} ${vehicle.make} ${vehicle.model}`;
+                      return (
+                        <button key={vehicle.id} type="button" onClick={() => chooseVehicle(vehicle.id)} className="flex min-h-20 min-w-0 items-center gap-3 rounded-xl border border-zinc-300 bg-white p-3 text-left transition-colors hover:border-brand-700 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800 motion-reduce:transition-none">
+                          {vehicle.photoUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={vehicle.photoUrl} alt="" className="h-14 w-20 shrink-0 rounded-lg object-cover" loading="lazy" />
+                          ) : <span className="h-14 w-20 shrink-0 rounded-lg bg-zinc-100 dark:bg-zinc-800" aria-hidden="true" />}
+                          <span className="min-w-0 flex-1">
+                            <span className="block break-words text-sm font-bold text-zinc-900 dark:text-zinc-100">{name}</span>
+                            <span className="mt-0.5 block text-xs text-zinc-600 dark:text-zinc-300">{vehicle.categoryName}</span>
+                            {vehicleCategory && <span className="mt-0.5 block text-xs font-semibold text-zinc-800 dark:text-zinc-200">{copy.fromDailyRate.replace("{price}", formatMoney(vehicleCategory.dailyRate, vehicleCategory.currency || rentalConfig?.currency || "USD"))}</span>}
+                          </span>
+                          <span className="inline-flex min-h-11 shrink-0 items-center rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white">{copy.chooseCar}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Pickup Location */}
             <div>
@@ -858,6 +987,30 @@ export function BookingFormBlock({
           </div>
         </div>
       </form>
+      {selectedVehicle && moreVehicles.length > 0 && (
+        <section aria-labelledby={`${hpId}-more-vehicles`} className="mt-8 border-t border-zinc-200 pt-6 dark:border-zinc-800">
+          <h3 id={`${hpId}-more-vehicles`} className="text-lg font-bold text-zinc-900 dark:text-zinc-100">{quoteError === copy.quoteErrors.vehicleUnavailable ? copy.bookedDates : copy.moreVehicles}</h3>
+          <div className="mt-4 grid grid-cols-2 items-stretch gap-3 md:grid-cols-3">
+            {moreVehicles.slice(0, 6).map((vehicle) => {
+              const category = categories.find((candidate) => candidate.id === vehicle.categoryId);
+              const title = formatRentalVehicleTitle(vehicle);
+              return (
+                <Link key={vehicle.id} href={vehicleHref(vehicle)} className={`flex h-full min-h-11 min-w-0 flex-col overflow-hidden rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 motion-reduce:transition-none ${moreVehicleTheme.card}`}>
+                  <span className={`relative block aspect-[4/3] w-full overflow-hidden ${moreVehicleTheme.image}`}>
+                    {vehicle.photoUrl ? (
+                      <Image src={vehicle.photoUrl} alt="" fill unoptimized sizes="(max-width: 767px) 46vw, (max-width: 1279px) 30vw, 24vw" loading="lazy" draggable={false} className="object-cover" />
+                    ) : null}
+                  </span>
+                  <span className="flex min-h-16 min-w-0 flex-1 flex-col justify-center p-2">
+                    <span className={`block truncate text-sm font-semibold ${moreVehicleTheme.title}`} title={title}>{title}</span>
+                    {category && <span className={`mt-0.5 block truncate text-xs font-medium ${moreVehicleTheme.price}`}>{copy.fromDailyRate.replace("{price}", formatMoney(category.dailyRate, category.currency || rentalConfig?.currency || "USD"))}</span>}
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
         </div>
       </div>
     </section>

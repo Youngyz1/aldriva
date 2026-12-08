@@ -23,6 +23,10 @@ type Labels = {
   enquireWhatsApp: string;
   callToEnquire: string;
   imageFallback: string;
+  categoryFilter: string;
+  allCategories: string;
+  makeFilter: string;
+  allMakes: string;
 };
 
 interface Props {
@@ -126,6 +130,8 @@ function OfferingCard({ item, businessName, logoUrl, labels }: {
 
 export function BusinessProfileOfferingsSection({ groups, businessName, logoUrl, labels }: Props) {
   const [activeType, setActiveType] = useState(groups[0]?.type ?? "products");
+  const [selectedRentalCategory, setSelectedRentalCategory] = useState("all");
+  const [selectedRentalMake, setSelectedRentalMake] = useState("all");
   const tabRefs = useRef(new Map<BusinessProfileOfferingGroup["type"], HTMLButtonElement>());
   if (!groups.length) return null;
 
@@ -185,6 +191,14 @@ export function BusinessProfileOfferingsSection({ groups, businessName, logoUrl,
 
       {groups.map((group) => {
         const selected = groups.length === 1 || activeType === group.type;
+        const rentalCategories = [...new Map(group.items.flatMap((item) => item.categoryId && item.categoryName ? [[item.categoryId, item.categoryName] as const] : []))];
+        const rentalMakes = [...new Set(group.items.map((item) => item.make).filter((value): value is string => Boolean(value)))];
+        const visibleItems = group.type === "rentals"
+          ? group.items.filter((item) =>
+              (selectedRentalCategory === "all" || item.categoryId === selectedRentalCategory) &&
+              (selectedRentalMake === "all" || item.make === selectedRentalMake),
+            )
+          : group.items;
         return (
           <div
             key={group.type}
@@ -196,8 +210,30 @@ export function BusinessProfileOfferingsSection({ groups, businessName, logoUrl,
             className="mt-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700"
           >
             {groups.length === 1 && <h3 className="sr-only">{labels[TYPE_LABEL[group.type]]}</h3>}
+            {group.type === "rentals" && (rentalCategories.length > 1 || rentalMakes.length > 1) && (
+              <div className="mb-5 flex flex-col gap-3 sm:flex-row">
+                {rentalCategories.length > 1 && (
+                  <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-semibold text-zinc-800">
+                    {labels.categoryFilter}
+                    <select value={selectedRentalCategory} onChange={(event) => setSelectedRentalCategory(event.target.value)} className="min-h-11 rounded-xl border border-zinc-300 bg-white px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700">
+                      <option value="all">{labels.allCategories}</option>
+                      {rentalCategories.map(([id, category]) => <option key={id} value={id}>{category}</option>)}
+                    </select>
+                  </label>
+                )}
+                {rentalMakes.length > 1 && (
+                  <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-semibold text-zinc-800">
+                    {labels.makeFilter}
+                    <select value={selectedRentalMake} onChange={(event) => setSelectedRentalMake(event.target.value)} className="min-h-11 rounded-xl border border-zinc-300 bg-white px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700">
+                      <option value="all">{labels.allMakes}</option>
+                      {rentalMakes.map((make) => <option key={make} value={make}>{make}</option>)}
+                    </select>
+                  </label>
+                )}
+              </div>
+            )}
             <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
-              {group.items.map((item) => <OfferingCard key={item.id} item={item} businessName={businessName} logoUrl={logoUrl} labels={labels} />)}
+              {visibleItems.map((item) => <OfferingCard key={item.id} item={item} businessName={businessName} logoUrl={logoUrl} labels={labels} />)}
             </div>
           </div>
         );

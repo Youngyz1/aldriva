@@ -1934,11 +1934,15 @@
       "viewProduct": "View product",
       "viewService": "View service",
       "viewMenu": "View menu",
-      "bookRental": "Check availability",
+      "bookRental": "Book",
       "enquireWhatsApp": "Enquire on WhatsApp",
       "callToEnquire": "Call to enquire",
       "enquireMessage": "Hello, I’m interested in {name}.",
-      "imageFallback": "Business logo"
+      "imageFallback": "Business logo",
+      "categoryFilter": "Category",
+      "allCategories": "All categories",
+      "makeFilter": "Make",
+      "allMakes": "All makes"
     },
     "hours": {
       "title": "Opening hours",
@@ -3130,7 +3134,7 @@
   "RentalBooking": {
     "backToProfile": "Back to business profile",
     "title": "Rent from {businessName}",
-    "intro": "Choose a vehicle category and dates to review a quote and send a booking request.",
+    "intro": "Choose a specific car and dates to review a quote and send a booking request.",
     "loading": "Loading rental options…",
     "loadingError": "We couldn’t load rental booking options. Please try again later.",
     "unavailableTitle": "Online booking is unavailable",
@@ -3146,7 +3150,7 @@
     "cancellationPolicy": "Cancellation policy",
     "form": {
       "heading": "Book a rental with {businessName}",
-      "subheading": "Choose your dates and vehicle category, then enter driver details to request a reservation.",
+      "subheading": "Choose your dates for this car, then enter driver details to request a reservation.",
       "dateRangeError": "Return date and time must be after pickup.",
       "quoteUnavailable": "We couldn’t load a quote. Check your dates and try again.",
       "systemConfigurationError": "Online booking is temporarily unavailable. Please contact the business.",
@@ -3160,7 +3164,17 @@
       "viewBooking": "View and track booking",
       "leaveEmpty": "Leave this field empty",
       "stepVehicle": "1. Vehicle and schedule",
-      "selectVehicle": "Select vehicle category",
+      "selectVehicle": "Choose a car",
+      "chooseCar": "Choose this car",
+      "chooseVehicle": "Choose a vehicle",
+      "categoryFilter": "Category",
+      "allCategories": "All categories",
+      "makeFilter": "Make",
+      "allMakes": "All makes",
+      "noVehicles": "No cars are available to book right now.",
+      "bookedDates": "This car is booked for those dates. Choose another available car.",
+      "moreVehicles": "More vehicles",
+      "fromDailyRate": "From {price} / day",
       "pickupLocation": "Pickup location",
       "returnLocation": "Return location",
       "mainDepot": "Main depot",
@@ -3211,6 +3225,7 @@
         "dob_in_future": "Date of birth must be in the past.",
         "under_age": "The driver must be at least {minAge} years old on the pickup date.",
         "category_not_found": "This vehicle category is no longer available.",
+        "vehicle_unavailable": "This car is no longer available to book.",
         "fully_booked": "No vehicles in this category are available for those dates.",
         "vehicle_conflict": "That vehicle is no longer available. Please review the dates and try again.",
         "duration_too_short": "The minimum rental is one day.",
@@ -3220,11 +3235,12 @@
       "quoteErrors": {
         "invalidDates": "Check the pickup and return dates and try again.",
         "rateLimited": "Too many quote requests. Wait a moment and try again.",
-        "categoryNotFound": "This vehicle category is no longer available."
+        "categoryNotFound": "This vehicle category is no longer available.",
+        "vehicleUnavailable": "This car is booked for those dates. Choose another available car."
       }
     },
     "vehiclePreview": {
-      "heading": "Selected vehicle category",
+      "heading": "Selected car",
       "dailyRate": "Daily rate",
       "deposit": "Refundable deposit",
       "specs": "Vehicle details",
@@ -3241,6 +3257,29 @@
       "photoLabel": "Photo {current} of {total}",
       "previousPhoto": "Previous photo",
       "nextPhoto": "Next photo"
+    },
+    "fleet": {
+      "book": "Book",
+      "noPhoto": "No photo available",
+      "from": "From",
+      "day": "day",
+      "categoryFilter": "Category",
+      "allCategories": "All categories",
+      "makeFilter": "Make",
+      "allMakes": "All makes",
+      "search": "Search make, model, or category",
+      "empty": "No vehicles match these filters.",
+      "resetFilters": "Reset filters",
+      "filter": "Filter",
+      "allTransmissions": "All transmissions",
+      "automaticOnly": "Automatic only",
+      "manualOnly": "Manual only",
+      "transmission": "Transmission",
+      "allSeats": "All seating capacities",
+      "fourPassengers": "4+ passengers",
+      "fivePassengers": "5+ passengers",
+      "sevenPassengers": "7+ passengers",
+      "passengerCapacity": "Passenger capacity"
     }
   }
 }

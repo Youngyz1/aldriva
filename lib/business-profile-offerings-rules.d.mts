@@ -1,4 +1,5 @@
 export const BUSINESS_PROFILE_OFFERING_LIMIT: 12;
+export const BUSINESS_PROFILE_RENTAL_LIMIT: 48;
 
 export function normalizeBusinessProfileCurrency(value: unknown): string | null;
 export function getExplicitBusinessProfileCurrency(metadata: unknown): string | null;
@@ -12,7 +13,7 @@ export function resolveBusinessProfileOfferingPrice(
   | { kind: "amount"; amount: number; currency: string; from: boolean };
 
 export function buildBusinessProfileHref(locale: string | null | undefined, businessSlug: string): string;
-export function buildBusinessRentalBookingHref(locale: string | null | undefined, businessSlug: string, categoryId: string): string;
+export function buildBusinessRentalBookingHref(locale: string | null | undefined, businessSlug: string, vehicleId: string): string;
 
 export function buildBusinessProfileOfferingAction(options: {
   type: "products" | "services" | "menu" | "rentals";

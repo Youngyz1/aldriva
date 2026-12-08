@@ -24,6 +24,10 @@ export interface VehicleCategoryPreviewLabels {
   nextPhoto: string;
 }
 
+type RentalVehiclePreview = Pick<PublicRentalCategory, "id" | "name" | "description" | "dailyRate" | "depositAmount" | "currency" | "specs"> & {
+  photoUrls: string[];
+};
+
 const SPEC_LABELS = ["seats", "transmission", "doors", "luggage", "ac"] as const;
 
 export function VehicleCategoryPreview({
@@ -32,7 +36,7 @@ export function VehicleCategoryPreview({
   currencyLocale,
   websiteTheme = false,
 }: {
-  category: PublicRentalCategory | null;
+  category: RentalVehiclePreview | null;
   labels: VehicleCategoryPreviewLabels;
   currencyLocale: string;
   websiteTheme?: boolean;

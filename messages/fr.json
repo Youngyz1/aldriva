@@ -1934,11 +1934,15 @@
       "viewProduct": "Voir le produit",
       "viewService": "Voir le service",
       "viewMenu": "Voir le menu",
-      "bookRental": "Vérifier la disponibilité",
+      "bookRental": "Réserver",
       "enquireWhatsApp": "Demander sur WhatsApp",
       "callToEnquire": "Appeler pour se renseigner",
       "enquireMessage": "Bonjour, je souhaite en savoir plus sur {name}.",
-      "imageFallback": "Logo de l’entreprise"
+      "imageFallback": "Logo de l’entreprise",
+      "categoryFilter": "Catégorie",
+      "allCategories": "Toutes les catégories",
+      "makeFilter": "Marque",
+      "allMakes": "Toutes les marques"
     },
     "hours": {
       "title": "Heures d’ouverture",
@@ -3130,7 +3134,7 @@
   "RentalBooking": {
     "backToProfile": "Retour au profil de l’entreprise",
     "title": "Louer auprès de {businessName}",
-    "intro": "Choisissez une catégorie de véhicule et vos dates pour consulter un devis et envoyer une demande.",
+    "intro": "Choisissez une voiture précise et vos dates pour consulter un devis et envoyer une demande.",
     "loading": "Chargement des options de location…",
     "loadingError": "Impossible de charger les options de réservation. Réessayez plus tard.",
     "unavailableTitle": "La réservation en ligne est indisponible",
@@ -3146,7 +3150,7 @@
     "cancellationPolicy": "Politique d’annulation",
     "form": {
       "heading": "Réserver une location auprès de {businessName}",
-      "subheading": "Choisissez vos dates et une catégorie de véhicule, puis saisissez les renseignements du conducteur.",
+      "subheading": "Choisissez vos dates pour cette voiture, puis saisissez les renseignements du conducteur.",
       "dateRangeError": "La date et l’heure de retour doivent être postérieures à la prise en charge.",
       "quoteUnavailable": "Impossible de charger le devis. Vérifiez les dates et réessayez.",
       "systemConfigurationError": "La réservation en ligne est temporairement indisponible. Contactez l’entreprise.",
@@ -3160,7 +3164,17 @@
       "viewBooking": "Suivre la réservation",
       "leaveEmpty": "Laissez ce champ vide",
       "stepVehicle": "1. Véhicule et dates",
-      "selectVehicle": "Choisir une catégorie de véhicule",
+      "selectVehicle": "Choisir une voiture",
+      "chooseCar": "Choisir cette voiture",
+      "chooseVehicle": "Choisir un véhicule",
+      "categoryFilter": "Catégorie",
+      "allCategories": "Toutes les catégories",
+      "makeFilter": "Marque",
+      "allMakes": "Toutes les marques",
+      "noVehicles": "Aucune voiture n’est disponible à la réservation pour le moment.",
+      "bookedDates": "Cette voiture est réservée à ces dates. Choisissez une autre voiture disponible.",
+      "moreVehicles": "Plus de véhicules",
+      "fromDailyRate": "À partir de {price} / jour",
       "pickupLocation": "Lieu de prise en charge",
       "returnLocation": "Lieu de retour",
       "mainDepot": "Dépôt principal",
@@ -3211,6 +3225,7 @@
         "dob_in_future": "La date de naissance doit être passée.",
         "under_age": "Le conducteur doit avoir au moins {minAge} ans à la prise en charge.",
         "category_not_found": "Cette catégorie de véhicule n’est plus disponible.",
+        "vehicle_unavailable": "Cette voiture n’est plus disponible à la réservation.",
         "fully_booked": "Aucun véhicule de cette catégorie n’est disponible à ces dates.",
         "vehicle_conflict": "Ce véhicule n’est plus disponible. Vérifiez les dates et réessayez.",
         "duration_too_short": "La location doit durer au moins un jour.",
@@ -3220,11 +3235,12 @@
       "quoteErrors": {
         "invalidDates": "Vérifiez les dates de prise en charge et de retour.",
         "rateLimited": "Trop de demandes de devis. Patientez un instant avant de réessayer.",
-        "categoryNotFound": "Cette catégorie de véhicule n’est plus disponible."
+        "categoryNotFound": "Cette catégorie de véhicule n’est plus disponible.",
+        "vehicleUnavailable": "Cette voiture est réservée à ces dates. Choisissez une autre voiture disponible."
       }
     },
     "vehiclePreview": {
-      "heading": "Catégorie de véhicule sélectionnée",
+      "heading": "Voiture sélectionnée",
       "dailyRate": "Tarif journalier",
       "deposit": "Dépôt remboursable",
       "specs": "Caractéristiques du véhicule",
@@ -3241,6 +3257,29 @@
       "photoLabel": "Photo {current} sur {total}",
       "previousPhoto": "Photo précédente",
       "nextPhoto": "Photo suivante"
+    },
+    "fleet": {
+      "book": "Réserver",
+      "noPhoto": "Aucune photo disponible",
+      "from": "À partir de",
+      "day": "jour",
+      "categoryFilter": "Catégorie",
+      "allCategories": "Toutes les catégories",
+      "makeFilter": "Marque",
+      "allMakes": "Toutes les marques",
+      "search": "Rechercher une marque, un modèle ou une catégorie",
+      "empty": "Aucun véhicule ne correspond à ces filtres.",
+      "resetFilters": "Réinitialiser les filtres",
+      "filter": "Filtrer",
+      "allTransmissions": "Toutes les transmissions",
+      "automaticOnly": "Automatique uniquement",
+      "manualOnly": "Manuelle uniquement",
+      "transmission": "Transmission",
+      "allSeats": "Toutes les capacités",
+      "fourPassengers": "4 passagers et plus",
+      "fivePassengers": "5 passagers et plus",
+      "sevenPassengers": "7 passagers et plus",
+      "passengerCapacity": "Capacité de passagers"
     }
   }
 }

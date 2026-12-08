@@ -71,7 +71,7 @@ import { V2SiteFooter } from "@/components/site/v2/V2SiteFooter";
 import { MobileTabBar } from "@/components/site/v2/MobileTabBar";
 import { DraftPreviewBanner } from "@/components/site/DraftPreviewBanner";
 import type { StorefrontRentalConfig } from "@/components/site/blocks/rental/types";
-import { listPublicRentalCategories, listPublicRentalBranches } from "@/lib/actions/rental-public";
+import { listPublicRentalCategories, listPublicRentalBranches, listPublicRentalVehicles } from "@/lib/actions/rental-public";
 import { getRentalSettings } from "@/lib/actions/rental-settings";
 import { TABLE_CONTEXT_COOKIE, type TableContextPayload } from "@/lib/table-qr";
 import { safeImageSrc } from "@/lib/image-url";
@@ -789,8 +789,9 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
   if (isRentalBusiness && linkedBusiness?.id && website.tenant_id) {
     const orgId = website.tenant_id;
     const bizId = linkedBusiness.id;
-    const [rentalCategories, rentalBranches, { settings: rentalSettings }] = await Promise.all([
+    const [rentalCategories, rentalVehicles, rentalBranches, { settings: rentalSettings }] = await Promise.all([
       listPublicRentalCategories(orgId, bizId),
+      listPublicRentalVehicles(orgId, bizId),
       listPublicRentalBranches(bizId),
       getRentalSettings(orgId, bizId),
     ]);
@@ -807,6 +808,7 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
       currency: currency || "USD",
       settings: rentalSettings,
       categories: rentalCategories,
+      vehicles: rentalVehicles,
       branches: rentalBranches,
     };
   }
