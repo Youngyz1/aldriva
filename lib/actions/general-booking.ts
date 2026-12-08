@@ -202,9 +202,9 @@ export async function submitGeneralBookingRequestWithClient(
 
     // 6c. Optional service reference (migration 217 booking_details): when
     // supplied, it must resolve to this site's organizer and an active service.
-    const hasSuppliedServiceId = input.serviceId !== undefined && input.serviceId !== null;
     const requestedServiceId = typeof input.serviceId === "string" ? input.serviceId.trim() : "";
-    const validatedService = hasSuppliedServiceId && requestedServiceId
+    const hasSuppliedServiceId = requestedServiceId.length > 0;
+    const validatedService = hasSuppliedServiceId
       ? await validatePublicServiceId(organizerId, requestedServiceId)
       : null;
     if (hasSuppliedServiceId && !validatedService) {

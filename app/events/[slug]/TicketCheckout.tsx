@@ -7,6 +7,7 @@ import dynamic from "next/dynamic";
 import { StripeProvider, PaymentForm, OrderSummary } from "@/components/payments";
 import type { SeatData } from "@/components/SeatMap";
 import { adaptPlan, shouldUse3DPicker, PICKER_MAX_SEATS, parseHeldEntries, allLiveHolds } from "@/lib/seating-adapter";
+import { resolveSeatTicketTierSelection } from "@/lib/seat-ticket-tier-selection.mjs";
 import type { HoldEntry } from "@/lib/seating-adapter";
 import type { VenueSeat } from "@/components/ui/venue-seat-picker-3d";
 
@@ -221,9 +222,11 @@ export default function TicketCheckout({
 
   function hasValidTicketTierSelection() {
     if (selectedSeats.length > 0) {
-      return selectedSeats.every((seat) =>
-        typeof seat.ticket_type_id === "string" && tickets.some((ticket) => ticket.id === seat.ticket_type_id)
-      );
+      return resolveSeatTicketTierSelection(
+        selectedSeats,
+        venueLayout?.sections ?? [],
+        tickets
+      ).canCheckout;
     }
     const chosenTicketIds = Object.entries(selectedQuantities).filter(([, quantity]) => quantity > 0);
     return chosenTicketIds.length > 0 && chosenTicketIds.every(([ticketId]) => tickets.some((ticket) => ticket.id === ticketId));
@@ -239,9 +242,14 @@ export default function TicketCheckout({
   // same state (selectedSeats → summary, preparePayment, crypto, free).
   // Holds are NOT recorded here — only a successful hold writes myHeldIds.
   function applySeatSelection(selected: SeatData[]) {
-    setSelectedSeats(selected);
+    const resolved = resolveSeatTicketTierSelection(
+      selected,
+      venueLayout?.sections ?? [],
+      tickets
+    );
+    setSelectedSeats(resolved.seats);
     const counts: Record<string, number> = {};
-    for (const s of selected) {
+    for (const s of resolved.seats) {
       const ticketId = s.ticket_type_id;
       if (ticketId && tickets.some((ticket) => ticket.id === ticketId)) {
         counts[ticketId] = (counts[ticketId] || 0) + 1;
