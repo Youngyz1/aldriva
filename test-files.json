@@ -462,5 +462,6 @@
   "lib/pos/__tests__/pos-receipt-view.test.ts",
   "lib/pos/__tests__/pos-receipt-guards.test.ts",
   "lib/rental/__tests__/receipt-content.test.ts",
-  "lib/receipt/__tests__/printer-geometry.test.ts"
+  "lib/receipt/__tests__/printer-geometry.test.ts",
+  "lib/pos/__tests__/receipt-content.test.ts"
 ]

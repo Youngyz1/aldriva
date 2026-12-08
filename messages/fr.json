@@ -2645,7 +2645,10 @@
     "receiptMethodCash": "Espèces",
     "receiptMethodCard": "Carte",
     "receiptMethodOther": "Autre",
-    "receiptNotCompleted": "Vente non finalisée"
+    "receiptNotCompleted": "Vente non finalisée",
+    "saleReceiptLoading": "Préparation du reçu…",
+    "saleReceiptLoadError": "Nous n’avons pas pu charger le reçu. Vous pouvez quand même commencer une nouvelle vente.",
+    "saleReceiptRetry": "Réessayer"
   },
   "Workforce": {
     "wfTitle": "Effectifs",

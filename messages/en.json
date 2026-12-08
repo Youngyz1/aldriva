@@ -2645,7 +2645,10 @@
     "receiptMethodCash": "Cash",
     "receiptMethodCard": "Card",
     "receiptMethodOther": "Other",
-    "receiptNotCompleted": "Not a completed sale"
+    "receiptNotCompleted": "Not a completed sale",
+    "saleReceiptLoading": "Preparing the receipt…",
+    "saleReceiptLoadError": "We could not load the receipt. You can still start a new sale.",
+    "saleReceiptRetry": "Try again"
   },
   "Workforce": {
     "wfTitle": "Workforce",
