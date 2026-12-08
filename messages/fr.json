@@ -3238,7 +3238,9 @@
       "yes": "Oui",
       "no": "Non",
       "galleryLabel": "photos",
-      "photoLabel": "Photo {current} sur {total}"
+      "photoLabel": "Photo {current} sur {total}",
+      "previousPhoto": "Photo précédente",
+      "nextPhoto": "Photo suivante"
     }
   }
 }

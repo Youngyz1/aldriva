@@ -1,5 +1,6 @@
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { safeImageSrc } from "@/lib/image-url";
+import { buildRentalCategoryPhotoUrls } from "@/lib/rental-category-photos.mjs";
 import { formatMoney } from "@/lib/money";
 import {
   BUSINESS_PROFILE_OFFERING_LIMIT,
@@ -17,6 +18,7 @@ export interface BusinessProfileOffering {
   title: string;
   description: string | null;
   imageUrl: string | null;
+  photoUrls?: string[];
   eyebrow?: string | null;
   priceKind: "amount" | "contact" | "hidden";
   priceText?: string;
@@ -309,16 +311,32 @@ async function getRentals(admin: ReturnType<typeof createSupabaseAdmin>, busines
   businessSlug?: string; website: WebsiteInfo; contactActions: ContactAction[]; locale: string; enquiryMessage: (name: string) => string;
 }) {
   try {
-    const { data, error } = await admin
+    const photoFields = "id, business_id, name, slug, description, daily_rate, weekly_rate, currency, photo_url, photo_urls, sort_order, is_active";
+    const legacyPhotoFields = "id, business_id, name, slug, description, daily_rate, weekly_rate, currency, photo_url, sort_order, is_active";
+    const result = await admin
       .from("vehicle_categories")
-      .select("id, business_id, name, slug, description, daily_rate, weekly_rate, currency, photo_url, sort_order, is_active")
+      .select(photoFields)
       .eq("business_id", businessId)
       .eq("is_active", true)
       .order("sort_order", { ascending: true })
       .order("name", { ascending: true })
       .limit(BUSINESS_PROFILE_OFFERING_LIMIT);
-    if (error || !Array.isArray(data)) return [];
-    return data.flatMap((row: Record<string, unknown>) => {
+    let rentalRows = result.data as Record<string, unknown>[] | null;
+    let rentalError = result.error;
+    if (result.error && isMissingSchema(result.error)) {
+      const fallback = await admin
+        .from("vehicle_categories")
+        .select(legacyPhotoFields)
+        .eq("business_id", businessId)
+        .eq("is_active", true)
+        .order("sort_order", { ascending: true })
+        .order("name", { ascending: true })
+        .limit(BUSINESS_PROFILE_OFFERING_LIMIT);
+      rentalRows = fallback.data as Record<string, unknown>[] | null;
+      rentalError = fallback.error;
+    }
+    if (rentalError || !Array.isArray(rentalRows)) return [];
+    return rentalRows.flatMap((row: Record<string, unknown>) => {
       const dailyRate = Number(row.daily_rate);
       const weeklyRate = Number(row.weekly_rate);
       const amount = Number.isFinite(dailyRate) && dailyRate > 0
@@ -338,7 +356,7 @@ async function getRentals(admin: ReturnType<typeof createSupabaseAdmin>, busines
         enquiryMessage: options.enquiryMessage,
         availability: "booking",
       });
-      return offering ? [offering] : [];
+      return offering ? [{ ...offering, photoUrls: buildRentalCategoryPhotoUrls(row) }] : [];
     });
   } catch {
     return [];

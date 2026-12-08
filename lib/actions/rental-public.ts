@@ -23,6 +23,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { getSiteUrl } from "@/lib/site-url";
 import { createNotification } from "@/lib/notifications";
 import { toMinorUnits } from "@/lib/money";
+import { buildRentalCategoryPhotoUrls } from "@/lib/rental-category-photos.mjs";
 import Stripe from "stripe";
 
 export interface PublicRentalCategory {
@@ -37,6 +38,7 @@ export interface PublicRentalCategory {
   currency: string;
   specs: VehicleCategorySpecs;
   photoUrl: string | null;
+  photoUrls: string[];
 }
 
 export interface PublicRentalBranch {
@@ -67,6 +69,15 @@ export interface AvailabilityResult {
   reason?: string;
 }
 
+function isMissingPhotoUrlsColumn(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { code?: unknown; message?: unknown };
+  if (candidate.code === "42703") return true;
+  return typeof candidate.message === "string" &&
+    candidate.message.includes("photo_urls") &&
+    (candidate.message.includes("does not exist") || candidate.message.includes("schema cache"));
+}
+
 /**
  * List active vehicle categories for the public website.
  * Scrubbed projection: never includes physical vehicle assets.
@@ -79,7 +90,7 @@ export async function listPublicRentalCategories(
 
   let query = admin
     .from("vehicle_categories")
-    .select("id, business_id, name, slug, description, daily_rate, weekly_rate, deposit_amount, currency, specs, photo_url, sort_order")
+    .select("id, business_id, name, slug, description, daily_rate, weekly_rate, deposit_amount, currency, specs, photo_url, photo_urls, sort_order")
     .eq("organizer_id", organizerId)
     .eq("is_active", true)
     .order("sort_order", { ascending: true })
@@ -89,23 +100,39 @@ export async function listPublicRentalCategories(
     query = query.eq("business_id", businessId);
   }
 
-  const { data, error } = await query;
-  if (error || !data) {
+  const primaryResult = await query;
+  let rows = primaryResult.data as Array<Record<string, unknown>> | null;
+  let categoryError = primaryResult.error;
+  if (primaryResult.error && isMissingPhotoUrlsColumn(primaryResult.error)) {
+    let legacyQuery = admin
+      .from("vehicle_categories")
+      .select("id, business_id, name, slug, description, daily_rate, weekly_rate, deposit_amount, currency, specs, photo_url, sort_order")
+      .eq("organizer_id", organizerId)
+      .eq("is_active", true)
+      .order("sort_order", { ascending: true })
+      .order("name", { ascending: true });
+    if (businessId) legacyQuery = legacyQuery.eq("business_id", businessId);
+    const legacyResult = await legacyQuery;
+    rows = legacyResult.data as Array<Record<string, unknown>> | null;
+    categoryError = legacyResult.error;
+  }
+  if (categoryError || !rows) {
     return [];
   }
 
-  return data.map((row) => ({
-    id: row.id,
-    businessId: row.business_id,
-    name: row.name,
-    slug: row.slug,
-    description: row.description,
+  return rows.map((row) => ({
+    id: String(row.id),
+    businessId: String(row.business_id),
+    name: String(row.name),
+    slug: String(row.slug),
+    description: typeof row.description === "string" ? row.description : null,
     dailyRate: Number(row.daily_rate) || 0,
     weeklyRate: row.weekly_rate != null ? Number(row.weekly_rate) : null,
     depositAmount: Number(row.deposit_amount) || 0,
-    currency: row.currency || "USD",
+    currency: typeof row.currency === "string" ? row.currency : "USD",
     specs: (row.specs as VehicleCategorySpecs) || {},
-    photoUrl: row.photo_url,
+    photoUrl: typeof row.photo_url === "string" ? row.photo_url : null,
+    photoUrls: buildRentalCategoryPhotoUrls(row),
   }));
 }
 

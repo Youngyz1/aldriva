@@ -3960,6 +3960,8 @@ export async function BlockRenderer({
             no: t("no"),
             galleryLabel: t("galleryLabel"),
             photoLabel: t("photoLabel", { current: "{current}", total: "{total}" }),
+            previousPhoto: t("previousPhoto"),
+            nextPhoto: t("nextPhoto"),
           };
         }
         content = (

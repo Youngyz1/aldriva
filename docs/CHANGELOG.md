@@ -12,6 +12,12 @@
 
 # Aldriva - Platform Changelog & Evolution History
 
+## [2026-12-08] - Shared rental photo gallery (Part 2)
+
+- Built one Embla-based photo viewer with a swipeable main image, synchronized scrollable thumbnails, arrow buttons and keys, a visible position counter, fixed aspect ratio, optional captions and theme classes, safe image URLs, and reduced-motion behavior.
+- Replaced the rental booking preview's local thumbnails; both the profile booking route and website booking block use the shared gallery. The website theme remains intact. Public rental readers now return cover-first, de-duplicated `photoUrls` capped at eight, while existing cover-only cards remain unchanged.
+- Focused rental/profile suites pass (37/37), ESLint passes, and targeted TypeScript passes. Browser review could not reach the temporary local preview through the isolated browser; the active Chrome session showed user input, so it was left untouched.
+
 ## [2026-12-08] - Rental category multi-photo uploader (Part 1)
 
 - Added an EN/FR category gallery editor with upload state, validation errors, keyboard/button reordering, and an eight-photo limit. Create/update saves the ordered list and its first entry as the legacy cover; old covers preload when the list is empty. Stored files are not deleted when removed from a category.

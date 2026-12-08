@@ -1,5 +1,11 @@
 # Aldriva - Current Implementation State & Living Status
 
+## 2026-12-08 — Shared rental photo gallery (Part 2)
+
+- Added `components/shared/PhotoGallery.tsx`, an Embla-based viewer with swipe, keyboard and button navigation, a synchronized thumbnail strip, a fixed aspect frame, reduced-motion handling, and EN/FR control labels. It uses `safeImageSrc` and the shared allowed-host rules.
+- `VehicleCategoryPreview` now uses the shared viewer for profile and website booking. The website palette remains template-driven. Public rental readers return cover-first, unique `photoUrls` (up to eight); the profile offerings projection keeps its cover image while carrying the full list. Readers fall back to legacy cover-only columns if `photo_urls` is unavailable.
+- No SQL or migration files changed. Related tests pass (37/37), changed-file ESLint passes, and targeted TypeScript passes for the TypeScript files in the 36-path `origin/staging` diff plus new gallery files. Visual review was attempted, but neither the in-app browser nor the active Chrome session could safely reach the local preview.
+
 ## 2026-12-08 — Multi-photo foundation (draft)
 
 - Drafted migration 317 for ordered photo lists on vehicle categories, menu items, and services, with the existing cover columns retained. Backfill skips invalid or non-HTTPS covers, leaving an empty list so readers can keep using the cover column.
@@ -11,7 +17,7 @@
 - Added an EN/FR multi-photo uploader to `CategoryFormDialog` only, using the shared CMS media upload pipeline. It supports up to eight photos, per-upload status/errors, reorder buttons and Alt+ArrowUp/Down, and remove-without-storage-delete.
 - Category actions validate HTTPS URLs against the shared media host allowlist, reject duplicates and over-limit lists, and keep `photo_url` synchronized to the first `photo_urls` entry. Empty lists set the cover to `NULL`; an empty legacy list preloads the existing cover.
 - Edit mode now resets every field from the selected category when opened, including the legacy/list photo fallback. Empty category names are blocked with a localized message.
-- Public readers and menu/service forms are unchanged. Related tests pass (25/25), changed-file ESLint passes, and targeted TypeScript passes for changed TS/TSX files.
+- Menu/service forms are unchanged. The public rental reader and booking preview were extended in Part 2 above. Related Part 1 tests passed (25/25), changed-file ESLint passed, and targeted TypeScript passed for changed TS/TSX files.
 
 ## 2026-12-07 — Business profile polish follow-up
 

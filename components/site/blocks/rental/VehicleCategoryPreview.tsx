@@ -1,7 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { safeImageSrc } from "@/lib/image-url";
+import { PhotoGallery, type PhotoGalleryClassNames } from "@/components/shared/PhotoGallery";
 import { mapVehicleCategoryPreview } from "@/lib/business-profile-rental-booking.mjs";
 import type { PublicRentalCategory } from "@/lib/actions/rental-public";
 
@@ -21,6 +20,8 @@ export interface VehicleCategoryPreviewLabels {
   no: string;
   galleryLabel: string;
   photoLabel: string;
+  previousPhoto: string;
+  nextPhoto: string;
 }
 
 const SPEC_LABELS = ["seats", "transmission", "doors", "luggage", "ac"] as const;
@@ -36,36 +37,47 @@ export function VehicleCategoryPreview({
   currencyLocale: string;
   websiteTheme?: boolean;
 }) {
-  const [selectedPhoto, setSelectedPhoto] = useState(0);
   if (!category) return null;
 
   const preview = mapVehicleCategoryPreview(category);
   if (!preview) return null;
 
-  const photos = preview.photos.map((source) => safeImageSrc(source)).filter((source): source is string => Boolean(source));
-  const activeIndex = Math.min(selectedPhoto, Math.max(photos.length - 1, 0));
+  const photos = preview.photos.map((url) => ({ url }));
   const theme = websiteTheme
     ? {
         card: "rounded-2xl border border-[var(--ps-border)] bg-[var(--ps-surface)] p-3 text-[var(--ps-text)] sm:p-4",
-        image: "bg-[var(--ps-neutral)]",
         heading: "text-[var(--ps-text)]",
         muted: "text-[var(--ps-muted)]",
         body: "text-[var(--ps-text)]",
         divider: "border-[var(--ps-border)]",
-        activePhoto: "border-[var(--ps-accent)]",
-        inactivePhoto: "border-[var(--ps-border)]",
-        focusRing: "focus-visible:ring-[var(--ps-accent)]",
       }
     : {
         card: "rounded-2xl border border-zinc-200 bg-white p-3 sm:p-4 dark:border-zinc-800 dark:bg-zinc-900",
-        image: "bg-zinc-100 dark:bg-zinc-800",
         heading: "text-zinc-950 dark:text-zinc-100",
         muted: "text-zinc-600 dark:text-zinc-300",
         body: "text-zinc-800 dark:text-zinc-200",
         divider: "border-zinc-200 dark:border-zinc-800",
-        activePhoto: "border-brand-700",
-        inactivePhoto: "border-zinc-300 dark:border-zinc-700",
-        focusRing: "focus-visible:ring-brand-700",
+      };
+  const galleryClassNames: PhotoGalleryClassNames = websiteTheme
+    ? {
+        root: "mb-4 focus-visible:ring-[var(--ps-accent)] focus-visible:ring-offset-[var(--ps-surface)]",
+        frame: "bg-[var(--ps-neutral)]",
+        counter: "text-[var(--ps-muted)]",
+        previousButton: "border-[var(--ps-border)] bg-[var(--ps-surface)] text-[var(--ps-text)] hover:bg-[var(--ps-neutral)] focus-visible:ring-[var(--ps-accent)] focus-visible:ring-offset-[var(--ps-surface)]",
+        nextButton: "border-[var(--ps-border)] bg-[var(--ps-surface)] text-[var(--ps-text)] hover:bg-[var(--ps-neutral)] focus-visible:ring-[var(--ps-accent)] focus-visible:ring-offset-[var(--ps-surface)]",
+        thumbnailButton: "bg-[var(--ps-neutral)] focus-visible:ring-[var(--ps-accent)] focus-visible:ring-offset-[var(--ps-surface)]",
+        activeThumbnailButton: "border-[var(--ps-accent)]",
+        inactiveThumbnailButton: "border-[var(--ps-border)]",
+      }
+    : {
+        root: "mb-4 focus-visible:ring-brand-700",
+        frame: "bg-zinc-100 dark:bg-zinc-800",
+        counter: "text-zinc-600 dark:text-zinc-300",
+        previousButton: "border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-100 focus-visible:ring-brand-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800",
+        nextButton: "border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-100 focus-visible:ring-brand-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800",
+        thumbnailButton: "bg-zinc-100 dark:bg-zinc-800 focus-visible:ring-brand-700",
+        activeThumbnailButton: "border-brand-700",
+        inactiveThumbnailButton: "border-zinc-300 dark:border-zinc-700",
       };
   const formatMoney = (amount: number) => {
     try {
@@ -90,38 +102,13 @@ export function VehicleCategoryPreview({
 
   return (
     <aside aria-labelledby="vehicle-category-preview-heading" className={`min-w-0 ${theme.card}`}>
-      {photos.length > 0 && (
-        <div className="mb-4">
-          <div className={`aspect-[16/10] overflow-hidden rounded-xl ${theme.image}`}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              key={photos[activeIndex]}
-              src={photos[activeIndex]}
-              alt={preview.name}
-              loading="eager"
-              className="h-full w-full object-cover"
-              onError={(event) => { event.currentTarget.style.visibility = "hidden"; }}
-            />
-          </div>
-          {photos.length > 1 && (
-            <div role="group" aria-label={`${preview.name} ${labels.galleryLabel}`} className="mt-2 flex gap-2 overflow-x-auto pb-1">
-              {photos.map((source, index) => (
-                <button
-                  key={`${source}-${index}`}
-                  type="button"
-                  aria-pressed={activeIndex === index}
-                  aria-label={labels.photoLabel.replace("{current}", String(index + 1)).replace("{total}", String(photos.length))}
-                  onClick={() => setSelectedPhoto(index)}
-                  className={`min-h-11 min-w-11 shrink-0 overflow-hidden rounded-lg border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${theme.focusRing} ${activeIndex === index ? theme.activePhoto : theme.inactivePhoto}`}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={source} alt="" aria-hidden="true" loading="lazy" className="h-11 w-11 object-cover" />
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+      <PhotoGallery
+        photos={photos}
+        accessibleName={preview.name}
+        labels={labels}
+        aspectRatio="16 / 10"
+        classNames={galleryClassNames}
+      />
 
       <h2 id="vehicle-category-preview-heading" className={`break-words text-lg font-bold ${theme.heading}`}>
         {preview.name}

@@ -9,6 +9,12 @@
 - Edit opens now initialize/reset all category fields from the selected row, and an empty name is blocked with a localized error.
 - EN/FR strings and keyboard reorder controls are included. Public readers and menu/service forms remain out of scope. Focused tests pass (25/25), changed-file ESLint passes, and targeted TypeScript passes for changed TS/TSX files.
 
+## Rental category shared photo gallery (Part 2, 2026-12-08)
+
+- Added `components/shared/PhotoGallery.tsx` and replaced the local thumbnail viewer in `VehicleCategoryPreview`. Profile booking and website booking use the same component; website-theme classes remain scoped to the website preview.
+- `listPublicRentalCategories` supplies ordered `photoUrls` to profile booking and the website rental config. The business-profile offerings loader also supplies `photoUrls` while keeping `imageUrl` on the legacy cover. The shared list builder puts the cover first, removes duplicates, caps at eight, and falls back to the cover when `photo_urls` is empty or missing.
+- Control strings are localized in EN/FR. Focused tests pass (37/37), changed-file ESLint passes, and targeted TypeScript passes. Browser visual review remains unverified because the isolated browser could not reach the local server and the active Chrome session showed user input.
+
 ## Business public profile (Stage 1 of 4)
 
 - Implemented the business-record hero image, alt text, and tags draft plus an EN/FR dashboard editor and shared public profile page.

@@ -12,6 +12,10 @@ export function getRentalCategoryInitialPhotoUrls(category?: {
   photo_urls?: unknown;
   photo_url?: unknown;
 } | null): string[];
+export function buildRentalCategoryPhotoUrls(category?: {
+  photo_urls?: unknown;
+  photo_url?: unknown;
+} | null): string[];
 export function buildRentalCategoryPhotoFields(urls: string[]): {
   photo_urls: string[];
   photo_url: string | null;
