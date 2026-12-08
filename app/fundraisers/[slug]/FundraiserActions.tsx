@@ -87,8 +87,8 @@ export default function FundraiserFloatingActions({
 }: {
   title: string;
   slug: string;
-  raised: number;
-  goal: number;
+  raised: number | string;
+  goal: number | string;
   percentage: number;
   currency: string;
   donationCount?: number;

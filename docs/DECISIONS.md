@@ -780,3 +780,15 @@ Verification: changed-file ESLint clean; `tsc --noEmit` clean for changed files;
 **Reason:** Directory listings must work for businesses that have no site, while the homepage link-preview flow can consume the profile share image through og:image.
 
 **Access:** No table grants or RLS policy changed. The existing update action permits the business owner or an admin for these fields and explicitly rejects tenant-manager writes before its service-role update.
+
+## DEC-0075 — Fundraiser currency is selected once and remains single-currency
+
+- **Decision Date**: 2026-12-07
+- **Status**: Phase 2 runtime implementation is in the working tree; migration 315 is owner-reported applied on staging and migration 316 is draft-only.
+- **Decision**:
+  - Launch fundraiser currencies are USD, NGN, GHS, XOF, XAF, and KES. XOF/XAF use zero fractional digits; the other currencies use two.
+  - Each fundraiser has one currency selected at creation. It cannot change after any donation or Bachs processing job exists.
+  - Non-USD Bachs checkout is restricted to its matching corridor: NGN uses `NGN_CARD` and `NGN_BANK_TRANSFER`, GHS uses `MOMO_GHS`, XOF uses `MOMO_XOF`, XAF uses `MOMO_XAF`, and KES uses `MOMO_KES`. USD leaves current account defaults unchanged.
+  - There is no FX conversion. Platform-wide totals must be displayed separately by currency.
+  - Minimum donation values are one shared configuration table and remain explicitly marked as owner/Bachs placeholders until confirmed.
+- **Consequences**: `lib/currency.mjs` is the dependency-free source for supported codes, exponents, exact minor-unit conversion, Bachs corridors, presets, and placeholder minimums. Migration 315 is owner-reported applied on staging; migration 316 is a draft adding currency-matched totals and uppercase donation currency. The implementation is tracked in `docs/phases/phase-fundraiser-currency.md`.

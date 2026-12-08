@@ -16,7 +16,8 @@ import { adminPageCopy, buildStats } from "@/components/admin/page-strings";
 import type { AdminColumn, RowActionsConfig } from "@/components/admin/table/types";
 import { pageRange } from "@/components/admin/table/logic";
 import { tableStrings } from "@/components/admin/table/strings";
-import { formatAdminDate, formatAdminMoney } from "@/lib/admin-query";
+import { formatAdminDate } from "@/lib/admin-query";
+import { formatCurrencyTotals } from "@/lib/currency.mjs";
 import type {
   AdminOrganizerDetail,
   AdminOrganizerRow,
@@ -649,7 +650,7 @@ export default function OrganizersClient() {
                 ["Events", (drawerOrg.event_count || 0) + (drawerOrg.events_offset || 0)],
                 ["Fundraisers", drawerOrg.fundraiser_count],
                 ["Followers", (drawerOrg.follower_count || 0) + (drawerOrg.follower_offset || 0)],
-                ["Revenue", formatAdminMoney(drawerOrg.revenue)],
+                ["Revenue", formatCurrencyTotals(drawerOrg.revenue_by_currency) || "—"],
               ].map(([label, value]) => (
                 <div key={String(label)} className="rounded-xl bg-zinc-50 p-3 ring-1 ring-zinc-200/70">
                   <p className="text-[10px] font-black uppercase tracking-wider text-zinc-400">{label}</p>

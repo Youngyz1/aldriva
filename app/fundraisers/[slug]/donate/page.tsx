@@ -1,7 +1,5 @@
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { notFound } from "next/navigation";
-import { getVisitorCountry } from "@/lib/request-geo";
-import { getOptionalFundraiserFields } from "@/lib/fundraiser-data";
 import DonatePage from "./DonatePage";
 
 export default async function FundraiserDonatePage({
@@ -13,31 +11,25 @@ export default async function FundraiserDonatePage({
   const adminSupabase = createSupabaseAdmin();
 
   let fundraiser = null;
-  let defaultCountry = "US";
-
   try {
-    const [fundraiserRes, countryRes] = await Promise.all([
-      adminSupabase
-        .from("fundraisers")
-        .select("id, title, slug, organizer, banner, raised, goal")
-        .eq("slug", slug)
-        .maybeSingle(),
-      getVisitorCountry().catch(() => "US"),
-    ]);
+    const fundraiserRes = await adminSupabase
+      .from("fundraisers")
+      .select("id, title, slug, organizer, banner, raised, goal, currency")
+      .eq("slug", slug)
+      .maybeSingle();
     fundraiser = fundraiserRes.data;
-    defaultCountry = countryRes || "US";
   } catch (err) {
     console.error("[FundraiserDonatePage] Error loading page data:", err);
   }
 
   if (!fundraiser) return notFound();
 
-  const optionalFundraiser = await getOptionalFundraiserFields(fundraiser.id);
-  const goal = Number(fundraiser.goal ?? 0);
+  const goal = fundraiser.goal ?? 0;
 
   return (
     <DonatePage
       fundraiserTitle={fundraiser.title}
+      currency={fundraiser.currency || "USD"}
       fundraiserSlug={fundraiser.slug}
       organizerName={fundraiser.organizer || "Campaign organizer"}
       banner={
@@ -46,7 +38,6 @@ export default async function FundraiserDonatePage({
       }
       raised={fundraiser.raised ?? 0}
       goal={goal}
-      defaultCountry={defaultCountry}
     />
   );
 }

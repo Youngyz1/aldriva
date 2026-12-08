@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { parseMajorToMinor } from "@/lib/currency.mjs";
 
 export const FUNDRAISING_PROGRESS_DURATION = "260ms";
 export const FUNDRAISING_PROGRESS_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
@@ -47,14 +48,15 @@ export function calculateFundraisingPercentage(
   raised: number | string | null | undefined,
   goal: number | string | null | undefined
 ) {
-  const safeRaised = Math.max(0, Number(raised ?? 0));
-  const safeGoal = Number(goal ?? 0);
-
-  if (!Number.isFinite(safeRaised) || !Number.isFinite(safeGoal) || safeGoal <= 0) {
+  // Percentage math is computed in integer cents. The shared USD scale is
+  // only a ratio scale here; both values belong to the same fundraiser.
+  const raisedMinor = parseMajorToMinor(raised ?? "0", "USD");
+  const goalMinor = parseMajorToMinor(goal ?? "0", "USD");
+  if (raisedMinor === null || goalMinor === null || goalMinor <= BigInt(0)) {
     return 0;
   }
-
-  return clamp(Math.round((safeRaised / safeGoal) * 100), 0, 100);
+  const percentage = (raisedMinor * BigInt(100) + goalMinor / BigInt(2)) / goalMinor;
+  return Number(percentage > BigInt(100) ? BigInt(100) : percentage < BigInt(0) ? BigInt(0) : percentage);
 }
 
 export function getFundraisingProgressColor(percentage: number) {

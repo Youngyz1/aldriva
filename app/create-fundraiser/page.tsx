@@ -27,6 +27,15 @@ import BeneficiarySelector, {
 } from "@/components/fundraisers/BeneficiarySelector";
 import { validateBeneficiary, beneficiaryTypeLabel } from "@/lib/beneficiary";
 import { CAMPAIGN_CATEGORIES } from "@/lib/categories";
+import {
+  currencyExponent,
+  formatMajorCurrency,
+  formatMinorToMajor,
+  getGoalPresets,
+  MIN_DONATION_MINOR,
+  parseMajorToMinor,
+  SUPPORTED_CURRENCIES,
+} from "@/lib/currency.mjs";
 
 // Fundraiser photos keep their full originals; the detail-page hero
 // (FundraiserMediaSlider) frames them at its own mobile ratio.
@@ -50,8 +59,8 @@ function generateSlug(title: string) {
   return slugify(title);
 }
 
-function money(value: string | number) {
-  return `$${Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+function money(value: string | number, currency: string) {
+  return formatMajorCurrency(value || "0", currency) ?? `0 ${currency}`;
 }
 
 export default function CreateFundraiserPage() {
@@ -111,6 +120,7 @@ export default function CreateFundraiserPage() {
 
   const [form, setForm] = useState({
     title: "",
+    currency: "USD",
     short_description: "",
     story: "",
     goal: "",
@@ -168,13 +178,21 @@ export default function CreateFundraiserPage() {
   }, [router]);
 
   const progress = useMemo(() => {
-    const goal = Number(form.goal || 0);
-    const raised = Number(form.raised || 0);
-    return goal ? Math.min(Math.round((raised / goal) * 100), 100) : 0;
-  }, [form.goal, form.raised]);
+    const goal = parseMajorToMinor(form.goal || "0", form.currency);
+    const raised = parseMajorToMinor(form.raised || "0", form.currency);
+    return goal && goal > BigInt(0) && raised !== null
+      ? Number((raised * BigInt(100) + goal / BigInt(2)) / goal) > 100
+        ? 100
+        : Number((raised * BigInt(100) + goal / BigInt(2)) / goal)
+      : 0;
+  }, [form.currency, form.goal, form.raised]);
 
   function handleChange(event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) {
     setNotice("");
+    if (event.target.name === "currency") {
+      setForm((current) => ({ ...current, currency: event.target.value, goal: "", raised: "" }));
+      return;
+    }
     if (event.target.name === "organizer_id") {
       const selectedOrganizer = organizers.find((organizer) => organizer.id === event.target.value);
       setForm({
@@ -216,6 +234,16 @@ export default function CreateFundraiserPage() {
     setError("");
     setNotice("");
 
+    const goalMinor = parseMajorToMinor(form.goal, form.currency);
+    const raisedMinor = parseMajorToMinor(form.raised || "0", form.currency);
+    if (
+      goalMinor === null || goalMinor < MIN_DONATION_MINOR[form.currency as keyof typeof MIN_DONATION_MINOR] ||
+      raisedMinor === null
+    ) {
+      setError(`Enter a valid goal of at least ${formatMinorToMajor(MIN_DONATION_MINOR[form.currency as keyof typeof MIN_DONATION_MINOR], form.currency)} ${form.currency}; use ${currencyExponent(form.currency) === 0 ? "whole amounts" : "up to two decimal places"}.`);
+      setLoading(false);
+      return;
+    }
     const slug = generateSlug(form.title);
     const { data: { session } } = await supabase.auth.getSession();
 
@@ -346,8 +374,9 @@ export default function CreateFundraiserPage() {
         title: form.title,
         slug,
         story,
-        goal: Number(form.goal),
-        raised: Number(form.raised) || 0,
+        goal: formatMinorToMajor(goalMinor, form.currency),
+        raised: formatMinorToMajor(raisedMinor, form.currency),
+        currency: form.currency,
         organizer: form.organizer,
         organizer_id: form.organizer_id || null,
         beneficiary: beneficiaryResult.value,
@@ -446,7 +475,7 @@ export default function CreateFundraiserPage() {
         <h3 className="mt-4 text-xl font-black">{form.title || "Fundraiser Title"}</h3>
         <p className="mt-1 text-sm font-medium text-zinc-500">by {form.organizer || "Organizer Name"}</p>
         <div className="mt-4">
-          <p className="text-sm font-black">{money(form.raised)} raised of {money(form.goal)} goal</p>
+          <p className="text-sm font-black">{money(form.raised, form.currency)} raised of {money(form.goal, form.currency)} goal</p>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-zinc-200">
             <div className="h-full rounded-full bg-brand-600" style={{ width: `${progress}%` }} />
           </div>
@@ -627,12 +656,24 @@ export default function CreateFundraiserPage() {
         {currentStep === 1 && (
           <CreatorPanel title="Goal & Story">
             <div className="grid gap-5">
+              <CreatorField label="Campaign Currency" hint="Choose one currency for this fundraiser. It cannot change after a donation or processing job is created.">
+                <select name="currency" value={form.currency} onChange={handleChange} className={greenInputClass}>
+                  {SUPPORTED_CURRENCIES.map((code) => <option key={code} value={code}>{code}</option>)}
+                </select>
+              </CreatorField>
               <div className="grid gap-5 md:grid-cols-2">
                 <CreatorField label="Fundraising Goal">
-                  <input name="goal" value={form.goal} onChange={handleChange} required type="number" min="1" placeholder="20000" className={greenInputClass} />
+                  <input name="goal" value={form.goal} onChange={handleChange} required type="text" inputMode={currencyExponent(form.currency) === 0 ? "numeric" : "decimal"} min="1" step={currencyExponent(form.currency) === 0 ? "1" : "0.01"} placeholder={currencyExponent(form.currency) === 0 ? "20000" : "20000.00"} className={greenInputClass} />
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {getGoalPresets(form.currency).map((preset) => (
+                      <button key={preset} type="button" onClick={() => setForm((current) => ({ ...current, goal: String(preset) }))} className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-bold text-zinc-700 hover:bg-zinc-50">
+                        {money(String(preset), form.currency)}
+                      </button>
+                    ))}
+                  </div>
                 </CreatorField>
                 <CreatorField label="Funds Raised So Far">
-                  <input name="raised" value={form.raised} onChange={handleChange} type="number" min="0" placeholder="0" className={greenInputClass} />
+                  <input name="raised" value={form.raised} onChange={handleChange} type="text" inputMode={currencyExponent(form.currency) === 0 ? "numeric" : "decimal"} placeholder="0" className={greenInputClass} />
                 </CreatorField>
               </div>
               {/* asGroup, not a <label>: the editor contains hidden
@@ -723,8 +764,8 @@ export default function CreateFundraiserPage() {
             <div className="grid gap-4">
               {[
                 ["Category", form.category],
-                ["Goal", money(form.goal)],
-                ["Raised", money(form.raised)],
+                ["Goal", money(form.goal, form.currency)],
+                ["Raised", money(form.raised, form.currency)],
                 ["Photos", String(photoUrls.length)],
                 ["Visibility", visibility],
               ].map(([label, value]) => (

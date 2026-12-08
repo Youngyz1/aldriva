@@ -1,5 +1,5 @@
 export type BachsDonationPollResult =
-  | { status: "confirmed"; donationId: string; amount: number; isNonprofit: boolean }
+  | { status: "confirmed"; donationId: string; amount: string; isNonprofit: boolean }
   | { status: "timed_out" }
   | { status: "aborted" };
 
@@ -35,13 +35,14 @@ function sleep(milliseconds: number, signal?: AbortSignal) {
 function confirmedResponse(value: unknown) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
   const data = value as Record<string, unknown>;
-  const amount = typeof data.amount === "string" ? Number(data.amount) : NaN;
+  const amount = typeof data.amount === "string" && /^\d+(?:\.\d+)?$/.test(data.amount)
+    ? data.amount
+    : null;
   if (
     data.status !== "confirmed" ||
     typeof data.donationId !== "string" ||
     !data.donationId ||
-    !Number.isFinite(amount) ||
-    amount < 0 ||
+    amount === null ||
     typeof data.isNonprofit !== "boolean"
   ) {
     return null;

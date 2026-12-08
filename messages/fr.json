@@ -817,7 +817,7 @@
       "topCurrencyNote": "Dons les plus élevés en {currency}.",
       "anonymous": "Anonyme",
       "noDonations": "Aucun don pour le moment.",
-      "noTopDonations": "Aucun don en USD pour le moment.",
+      "noTopDonations": "Aucun don en {currency} pour le moment.",
       "seeAll": "Voir tout",
       "seeTop": "Voir les plus élevés",
       "modalTitle": "Dons",

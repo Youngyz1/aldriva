@@ -6,6 +6,7 @@ import fs from "fs";
 import path from "path";
 import { BRAND } from "@/config/branding";
 import type { BachsDonationEmailPayload } from "@/lib/bachs-donation";
+import { formatMajorCurrency } from "@/lib/currency.mjs";
 
 const supabaseAdmin = createSupabaseAdmin();
 
@@ -48,7 +49,7 @@ function generateDocumentId(): string {
 
 export async function generateCertificatePdf(
   donorName: string,
-  amount: number,
+  amount: number | string,
   currency: string,
   fundraiserTitle: string,
   donationDate: string,
@@ -149,8 +150,7 @@ export async function generateCertificatePdf(
   );
 
   // ── Bold maroon donation amount ────────────────────────────────────────────
-  const currencySymbol = currency.toUpperCase() === "USD" ? "$" : currency.toUpperCase() + " ";
-  const formattedAmount = `${currencySymbol}${amount.toLocaleString("en-US")}`;
+  const formattedAmount = formatMajorCurrency(amount, currency, "en-US") ?? `${currency} ${amount}`;
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(14);
@@ -341,7 +341,7 @@ export async function processDonationCertificate(
             <h2 style="color: #8B1A1A; margin-bottom: 20px;">Your Certificate of Appreciation</h2>
             <p>Hi ${donation.donor_name || "there"},</p>
             <p>On behalf of everyone at <strong>${BRAND.name}</strong>, thank you for your generous donation of
-               <strong>$${donation.amount.toFixed(2)} ${donation.currency.toUpperCase()}</strong>
+               <strong>${formatMajorCurrency(donation.amount, donation.currency, "en-US") ?? `${donation.currency} ${donation.amount}`}</strong>
                to <strong>${fundraiser.title}</strong>.</p>
             <p>Please find attached your official Certificate of Appreciation.
                You can download and share it to inspire others to give.</p>

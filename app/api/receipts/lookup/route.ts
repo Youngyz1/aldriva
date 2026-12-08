@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
 
   const { data: donation } = await supabaseAdmin
     .from("donations")
-    .select("id, fundraiser_id")
+    .select("id, fundraiser_id, amount, currency")
     .eq("payment_intent_id", piId)
     .maybeSingle();
 
@@ -81,5 +81,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     id: donation.id,
     is_nonprofit: isNonprofit,
+    amount: donation.amount,
+    currency: String(donation.currency || "USD").toUpperCase(),
   });
 }

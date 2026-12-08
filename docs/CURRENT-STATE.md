@@ -1,5 +1,12 @@
 # Aldriva - Current Implementation State & Living Status
 
+## 2026-12-08 — Fundraiser currency (Phase 2 implementation)
+
+- Added server-authoritative Bachs currency checkout and strict webhook validation for USD, NGN, GHS, XOF, XAF, and KES. Legacy Stripe and NOWPayments donation routes reject non-USD campaigns.
+- Campaign forms, public fundraiser/donate views, receipts, certificates, and donation emails format exact values at the currency exponent. Platform fundraising, organizer, profile, admin, and report totals are grouped by currency.
+- Migration 315 is owner-reported applied on staging; no database query was made here. Migration 316 forward/rollback and Supabase forward mirror are draft-only. Migration 316 adds currency-matched raised totals, uppercase donation currency, Bachs job currency matching, and grouped total-raised RPC.
+- Verification output and remaining unknowns are provided in the final task report. Provider corridor availability and configured donation minimums still need owner/Bachs confirmation.
+
 ## 2026-12-07 — Business profile polish follow-up
 
 - Gallery captions now receive raw EN/FR templates and render “Photo 1 of 3” / “Photo 1 sur 3”. The dashboard editor no longer edits or sends hero image alt text; the public hero uses the business name as its alt text. The existing database column is unchanged.

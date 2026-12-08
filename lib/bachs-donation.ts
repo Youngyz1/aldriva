@@ -1,17 +1,30 @@
 import {
   webhooks,
+  type PaymentMethodCorridor,
   type CheckoutSessionResponse,
   type CreateCheckoutSessionRequest,
   type WebhookEvent,
 } from "@bachs/sdk";
+import {
+  currencyExponent,
+  formatMinorToMajor,
+  getBachsPaymentMethodTypes,
+  MIN_DONATION_MINOR,
+  normalizeCurrency,
+  parseMajorToMinor,
+} from "./currency.mjs";
 
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const donationReferencePrefix = "aldriva_donation_";
-const usdCode = "USD";
-// The recovery table stores each amount in numeric(12, 2), whose largest
-// representable USD amount is 9,999,999,999.99.
-export const MAX_BACHS_AMOUNT_CENTS = 999_999_999_999;
+const MAX_BACHS_AMOUNT_MAJOR_WHOLE = BigInt(9_999_999_999);
+
+export function maxBachsAmountMinor(code: unknown) {
+  const exponent = currencyExponent(code);
+  if (exponent === null) return null;
+  const scale = BigInt(10) ** BigInt(exponent);
+  return MAX_BACHS_AMOUNT_MAJOR_WHOLE * scale + (scale - BigInt(1));
+}
 
 export class BachsDonationValidationError extends Error {
   constructor(readonly code: string) {
@@ -27,29 +40,6 @@ export class BachsDonationProcessingError extends Error {
   }
 }
 
-export function parseUsdCents(value: unknown): number | null {
-  const raw = typeof value === "number" ? String(value) : value;
-  if (typeof raw !== "string" || !/^\d+(?:\.\d{1,2})?$/.test(raw.trim())) {
-    return null;
-  }
-
-  const [whole, fractional = ""] = raw.trim().split(".");
-  const wholeUnits = Number(whole);
-  const cents = Number((fractional + "00").slice(0, 2));
-  const total = wholeUnits * 100 + cents;
-  return Number.isSafeInteger(wholeUnits) &&
-    Number.isSafeInteger(total) &&
-    total <= MAX_BACHS_AMOUNT_CENTS
-    ? total
-    : null;
-}
-
-export function formatUsdCents(cents: number): string {
-  const whole = Math.floor(cents / 100);
-  const remainder = cents % 100;
-  return `${whole}.${String(remainder).padStart(2, "0")}`;
-}
-
 export type BachsDonationCheckoutInput = {
   fundraiserId: string;
   fundraiserSlug: string;
@@ -59,22 +49,25 @@ export type BachsDonationCheckoutInput = {
   donorUserId: string;
   message: string;
   anonymous: boolean;
-  donationCents: number;
-  tipCents: number;
+  donationMinor: bigint;
+  tipMinor: bigint;
+  currency: string;
   checkoutAttemptId: string;
   successUrl: string;
   cancelUrl: string;
 };
 
 export function buildBachsDonationCheckout(input: BachsDonationCheckoutInput) {
-  const totalCents = input.donationCents + input.tipCents;
+  const currency = normalizeCurrency(input.currency);
+  const maxMinor = maxBachsAmountMinor(currency);
+  const paymentMethodTypes = getBachsPaymentMethodTypes(currency);
+  const totalMinor = input.donationMinor + input.tipMinor;
   if (
-    !Number.isSafeInteger(input.donationCents) ||
-    input.donationCents < 100 ||
-    !Number.isSafeInteger(input.tipCents) ||
-    input.tipCents < 0 ||
-    !Number.isSafeInteger(totalCents) ||
-    totalCents > MAX_BACHS_AMOUNT_CENTS
+    currency === null ||
+    maxMinor === null ||
+    input.donationMinor < MIN_DONATION_MINOR[currency] ||
+    input.tipMinor < BigInt(0) ||
+    totalMinor > maxMinor
   ) {
     throw new BachsDonationValidationError("invalid_amount");
   }
@@ -95,17 +88,17 @@ export function buildBachsDonationCheckout(input: BachsDonationCheckoutInput) {
     donor_email: input.donorEmail,
     user_id: input.donorUserId,
     message: input.message,
-    donation_amount: formatUsdCents(input.donationCents),
-    tip_amount: formatUsdCents(input.tipCents),
-    total_amount: formatUsdCents(totalCents),
-    currency: usdCode,
+    donation_amount: formatMinorToMajor(input.donationMinor, currency)!,
+    tip_amount: formatMinorToMajor(input.tipMinor, currency)!,
+    total_amount: formatMinorToMajor(totalMinor, currency)!,
+    currency,
     anonymous: String(input.anonymous),
   };
 
   const request: CreateCheckoutSessionRequest = {
     pricing: {
-      currency: usdCode,
-      amount: formatUsdCents(totalCents),
+      currency,
+      amount: formatMinorToMajor(totalMinor, currency)!,
       price_type: "fixed",
     },
     ...(input.donorEmail
@@ -116,7 +109,10 @@ export function buildBachsDonationCheckout(input: BachsDonationCheckoutInput) {
           },
         }
       : {}),
-    billing_currency: usdCode,
+    billing_currency: currency,
+    ...(paymentMethodTypes === null
+      ? {}
+      : { payment_method_types: paymentMethodTypes as PaymentMethodCorridor[] }),
     reference,
     metadata,
     success_url: input.successUrl,
@@ -127,7 +123,7 @@ export function buildBachsDonationCheckout(input: BachsDonationCheckoutInput) {
     request,
     idempotencyKey: `aldriva-donation-${input.checkoutAttemptId}`,
     reference,
-    totalCents,
+    totalMinor,
   };
 }
 
@@ -144,10 +140,10 @@ export type VerifiedBachsDonation = {
   reference: string;
   fundraiserId: string;
   fundraiserSlug: string;
-  donationAmountCents: number;
-  tipCents: number;
-  totalCents: number;
-  currency: "USD";
+  donationAmountMinor: bigint;
+  tipMinor: bigint;
+  totalMinor: bigint;
+  currency: string;
   donorName: string;
   donorEmail: string | null;
   donorUserId: string | null;
@@ -176,7 +172,8 @@ function optionalCheckoutEmail(checkout: CheckoutSessionResponse) {
 
 export function validateBachsDonationPayment(
   eventData: Record<string, unknown>,
-  checkout: CheckoutSessionResponse
+  checkout: CheckoutSessionResponse,
+  fundraiserCurrency: unknown
 ): VerifiedBachsDonation {
   const metadata = asRecord(checkout.metadata);
   const eventMetadata = asRecord(eventData.metadata);
@@ -243,34 +240,41 @@ export function validateBachsDonationPayment(
     throw new BachsDonationValidationError("invalid_fundraiser_metadata");
   }
 
-  const donationAmountCents = parseUsdCents(metadata.donation_amount);
-  const tipCents = parseUsdCents(metadata.tip_amount);
-  const metadataTotalCents = parseUsdCents(metadata.total_amount);
-  // Local-currency payments (e.g. NGN bank transfer) report amount/currency in the
-  // payer's currency; settlement_* carries the USD amount we actually receive.
-  const eventChargeCurrency = requiredString(eventData, "currency")?.toUpperCase();
-  const eventSettlementCurrency = requiredString(eventData, "settlement_currency")?.toUpperCase();
+  const currency = normalizeCurrency(fundraiserCurrency);
+  if (!currency) {
+    throw new BachsDonationValidationError("invalid_fundraiser_currency");
+  }
+
+  const donationAmountMinor = parseMajorToMinor(metadata.donation_amount, currency);
+  const tipMinor = parseMajorToMinor(metadata.tip_amount, currency);
+  const metadataTotalMinor = parseMajorToMinor(metadata.total_amount, currency);
+  // A USD fundraiser may be paid in a local currency and settled in USD, as
+  // before. For non-USD fundraisers, only the exact campaign currency counts.
+  const eventChargeCurrency = requiredString(eventData, "currency");
+  const eventSettlementCurrency = requiredString(eventData, "settlement_currency");
   const eventSettledInUsd =
-    eventChargeCurrency !== usdCode && eventSettlementCurrency === usdCode;
-  const eventAmountCents = parseUsdCents(
-    eventSettledInUsd ? eventData.settlement_amount : eventData.amount
+    currency === "USD" && eventChargeCurrency !== "USD" && eventSettlementCurrency === "USD";
+  const eventAmountMinor = parseMajorToMinor(
+    eventSettledInUsd ? eventData.settlement_amount : eventData.amount,
+    currency
   );
-  const checkoutAmountCents = parseUsdCents(checkout.amount);
-  const metadataCurrency = requiredString(metadata, "currency")?.toUpperCase();
+  const checkoutAmountMinor = parseMajorToMinor(checkout.amount, currency);
+  const metadataCurrency = requiredString(metadata, "currency");
   const eventCurrency = eventSettledInUsd ? eventSettlementCurrency : eventChargeCurrency;
-  const checkoutCurrency = requiredString(checkout, "currency")?.toUpperCase();
+  const checkoutCurrency = requiredString(checkout, "currency");
+  const minimumMinor = MIN_DONATION_MINOR[currency];
 
   if (
-    donationAmountCents === null ||
-    donationAmountCents < 100 ||
-    tipCents === null ||
-    metadataTotalCents === null ||
-    metadataTotalCents !== donationAmountCents + tipCents ||
-    eventAmountCents !== metadataTotalCents ||
-    checkoutAmountCents !== metadataTotalCents ||
-    metadataCurrency !== usdCode ||
-    eventCurrency !== usdCode ||
-    checkoutCurrency !== usdCode
+    donationAmountMinor === null ||
+    donationAmountMinor < minimumMinor ||
+    tipMinor === null ||
+    metadataTotalMinor === null ||
+    metadataTotalMinor !== donationAmountMinor + tipMinor ||
+    eventAmountMinor !== metadataTotalMinor ||
+    checkoutAmountMinor !== metadataTotalMinor ||
+    metadataCurrency !== currency ||
+    eventCurrency !== currency ||
+    checkoutCurrency !== currency
   ) {
     throw new BachsDonationValidationError("amount_or_currency_mismatch");
   }
@@ -306,10 +310,10 @@ export function validateBachsDonationPayment(
     reference,
     fundraiserId,
     fundraiserSlug,
-    donationAmountCents,
-    tipCents,
-    totalCents: metadataTotalCents,
-    currency: "USD",
+    donationAmountMinor,
+    tipMinor,
+    totalMinor: metadataTotalMinor,
+    currency,
     donorName: publicName,
     donorEmail: rawEmail,
     donorUserId: rawUserId || null,

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState, useEffect, Suspense } from "react";
 import { supabase } from "@/lib/supabase";
+import { formatMajorCurrency } from "@/lib/currency.mjs";
 
 function DonationConfirmationContent() {
   const router = useRouter();
@@ -24,6 +25,8 @@ function DonationConfirmationContent() {
   // Receipt state
   const [donationId, setDonationId] = useState<string | null>(null);
   const [isNonprofit, setIsNonprofit] = useState(false);
+  const [donationCurrency, setDonationCurrency] = useState("USD");
+  const [recordedAmount, setRecordedAmount] = useState<string | null>(null);
   const [loadingReceipt, setLoadingReceipt] = useState(false);
   const sessionId = searchParams.get("session_id");
 
@@ -46,6 +49,8 @@ function DonationConfirmationContent() {
           const data = await res.json();
           setDonationId(data.id);
           setIsNonprofit(data.is_nonprofit);
+          setDonationCurrency(String(data.currency || "USD").toUpperCase());
+          setRecordedAmount(data.amount == null ? null : String(data.amount));
           setLoadingReceipt(false);
           clearInterval(intervalId);
         } else if (attempts > 15) {
@@ -64,12 +69,8 @@ function DonationConfirmationContent() {
   }, [sessionId]);
 
   const formattedAmount = useMemo(() => {
-    return Number(amount || 0).toLocaleString("en-US", {
-      style: "currency",
-      currency: "USD",
-      maximumFractionDigits: 0,
-    });
-  }, [amount]);
+    return formatMajorCurrency(recordedAmount ?? amount, donationCurrency) ?? `${amount} ${donationCurrency}`;
+  }, [amount, donationCurrency, recordedAmount]);
 
   async function resolveFundraiserId() {
     const storedId = window.localStorage.getItem(
