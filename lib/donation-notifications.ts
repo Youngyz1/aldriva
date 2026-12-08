@@ -2,11 +2,12 @@ import "server-only";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { createNotification } from "@/lib/notifications";
 import type { BachsDonationEmailPayload } from "@/lib/bachs-donation";
+import { formatMajorCurrency } from "./currency.mjs";
 
 export type DonationNotificationParams = {
   fundraiserId: string;
   donorName: string;
-  amount: number;
+  amount: number | string;
   currency: string;
   message: string | null;
   base: string;
@@ -89,7 +90,7 @@ export async function notifyOrganizerOfDonation(
     const safeDonorName = escapeHtml(donorName);
     const safeMessage = params.message ? escapeHtml(params.message) : "";
     const safeBase = params.base.replace(/\/+$/, "");
-    const amount = `$${params.amount.toFixed(2)} ${params.currency.toUpperCase()}`;
+    const amount = formatMajorCurrency(params.amount, params.currency, "en-US") ?? `${params.currency} ${params.amount}`;
 
     const emailHtml = `
       <!DOCTYPE html>
@@ -163,7 +164,7 @@ export async function notifyOrganizerOfDonation(
       userId: ownerUserId,
       type: "donation",
       title: "New donation received",
-      body: `${donorName} donated $${params.amount.toFixed(2)} ${params.currency.toUpperCase()} to "${fundraiserTitle}".`,
+      body: `${donorName} donated ${amount} to "${fundraiserTitle}".`,
       link: fundraiser.slug ? `/fundraisers/${fundraiser.slug}` : null,
       relatedType: "fundraiser",
       relatedId: params.fundraiserId,

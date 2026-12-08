@@ -46,7 +46,7 @@ export async function GET(req: NextRequest) {
       'organizers',
       'events',
       'fundraisers',
-      'revenue',
+      'revenue_by_currency',
       'joined',
       'last_login',
     ];
@@ -61,7 +61,7 @@ export async function GET(req: NextRequest) {
       organizers: u.organizer_count,
       events: u.event_count,
       fundraisers: u.fundraiser_count,
-      revenue: u.revenue,
+      revenue_by_currency: JSON.stringify(u.revenue_by_currency),
       joined: u.created_at,
       last_login: u.last_login ?? '',
     }));

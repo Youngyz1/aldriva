@@ -6,6 +6,7 @@ import { enforceRateLimit } from "@/lib/rate-limit";
 import { tagCryptoOrderId, getNowPaymentsConfig } from "@/lib/cryptoPayment";
 import { getSiteUrl } from "@/lib/site-url";
 import { resolveTicketCheckoutPricing } from "@/lib/ticket-pricing";
+import { formatMinorToMajor, parseMajorToMinor } from "@/lib/currency.mjs";
 
 if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
   throw new Error("SUPABASE_SERVICE_ROLE_KEY is not set.");
@@ -76,6 +77,9 @@ export async function POST(req: NextRequest) {
     let orderDescription = "";
     let fundraiserId: string | null = null;
     let eventSlug = "";
+    let invoiceAmount: number | string = numAmount;
+    let invoiceCurrency = currency.toLowerCase();
+    let donationRecordAmount: number | string = numAmount;
 
     if (type === "donation") {
       if (!fundraiserSlug) {
@@ -85,13 +89,37 @@ export async function POST(req: NextRequest) {
       // Look up fundraiser by slug
       const { data: fundraiser, error: fundErr } = await supabaseAdmin
         .from("fundraisers")
-        .select("id, title")
+        .select("id, title, currency")
         .eq("slug", fundraiserSlug)
         .maybeSingle();
 
       if (fundErr || !fundraiser) {
         return NextResponse.json({ error: "Fundraiser not found." }, { status: 404 });
       }
+
+      const fundraiserCurrency = String(fundraiser.currency || "USD").toUpperCase();
+      if (fundraiserCurrency !== "USD") {
+        return NextResponse.json(
+          { error: `NOWPayments donation checkout is only available for USD fundraisers. This fundraiser accepts ${fundraiserCurrency} through its campaign checkout.` },
+          { status: 409 }
+        );
+      }
+      if (String(currency).toUpperCase() !== "USD") {
+        return NextResponse.json(
+          { error: "Legacy NOWPayments donation checkout only accepts USD." },
+          { status: 400 }
+        );
+      }
+      const amountMinor = parseMajorToMinor(amount, "USD");
+      if (amountMinor === null || amountMinor <= BigInt(0)) {
+        return NextResponse.json(
+          { error: "Donation amount must be positive and use no more than two decimal places." },
+          { status: 400 }
+        );
+      }
+      invoiceAmount = formatMinorToMajor(amountMinor, "USD")!;
+      donationRecordAmount = invoiceAmount;
+      invoiceCurrency = "usd";
 
       fundraiserId = fundraiser.id;
       cancelUrl = `${baseUrl}/fundraisers/${fundraiserSlug}`;
@@ -178,8 +206,8 @@ export async function POST(req: NextRequest) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        price_amount: numAmount,
-        price_currency: currency.toLowerCase(),
+        price_amount: invoiceAmount,
+        price_currency: invoiceCurrency,
         // Tagged with the kind so the IPN webhook can dispatch to exactly
         // one table instead of probing donations/ticket_orders in sequence.
         // The row's own primary key (orderId) is untouched — only what we
@@ -213,8 +241,8 @@ export async function POST(req: NextRequest) {
         donor_email: donorEmail || null,
         user_id: userId,
         message: message || null,
-        amount: numAmount,
-        currency: currency.toUpperCase(),
+        amount: donationRecordAmount,
+        currency: "USD",
         status: "pending",
         payment_intent_id: paymentId,
         payment_method: "crypto",

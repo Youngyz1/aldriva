@@ -22,6 +22,7 @@ type PublicFundraiser = {
   goal: number | string | null;
   raised: number | string | null;
   raised_amount: number | string | null;
+  currency: string | null;
   category: string | null;
   created_at: string | null;
   status: string | null;
@@ -75,10 +76,12 @@ type PublicProduct = {
 type DonationActivity = {
   id: string;
   amount: number | string | null;
+  currency: string;
   created_at: string;
   fundraiser: {
     title: string;
     slug: string;
+    currency: string;
   };
 };
 
@@ -87,11 +90,13 @@ type FundraiserRelation = {
   slug: string | null;
   status: string | null;
   deleted_at: string | null;
+  currency: string | null;
 };
 
 type DonationRow = {
   id: string;
   amount: number | string | null;
+  currency: string | null;
   created_at: string;
   fundraisers: FundraiserRelation | FundraiserRelation[] | null;
 };
@@ -125,14 +130,16 @@ function publicDonationActivity(rows: DonationRow[]): DonationActivity[] {
       return {
         id: row.id,
         amount: row.amount,
+        currency: String(row.currency || fundraiser.currency || "USD").toUpperCase(),
         created_at: row.created_at,
         fundraiser: {
           title: fundraiser.title,
           slug: fundraiser.slug,
+          currency: String(fundraiser.currency || row.currency || "USD").toUpperCase(),
         },
       };
     })
-    .filter((row): row is DonationActivity => Boolean(row))
+    .filter((row): row is DonationActivity => row !== null)
     .slice(0, 12);
 }
 
@@ -188,7 +195,7 @@ export default async function PublicProfilePage({
   // Personal fundraisers only: organizer_id IS NULL
   let fundraisersQuery = supabaseAdmin
     .from("fundraisers")
-    .select("id, title, slug, banner, image_url, goal, raised, raised_amount, category, created_at, status")
+    .select("id, title, slug, banner, image_url, goal, raised, raised_amount, currency, category, created_at, status")
     .eq("user_id", id)
     .is("organizer_id", null)
     .is("deleted_at", null);
@@ -278,7 +285,7 @@ export default async function PublicProfilePage({
     productsQuery,
     supabaseAdmin
       .from("donations")
-      .select("id, amount, created_at, fundraisers(title, slug, status, deleted_at)")
+      .select("id, amount, currency, created_at, fundraisers(title, slug, status, deleted_at, currency)")
       .eq("user_id", id)
       .in("status", ["completed", "succeeded"])
       .neq("donor_name", "Anonymous")

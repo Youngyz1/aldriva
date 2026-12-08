@@ -5,6 +5,8 @@
 
 import { supabaseAdmin } from '@/lib/dashboard-context';
 import { COUNTED_DONATION_STATUSES } from '@/lib/fundraiser-dashboard';
+import { calculateFundraisingPercentage } from '@/lib/fundraising-progress';
+import { aggregateMajorAmountsByCurrency, normalizeCurrency, parseMajorToMinor, sumMajorAmountsByCurrency } from '@/lib/currency.mjs';
 import {
   getDateRangeStart,
   slugify,
@@ -29,6 +31,30 @@ import type {
   DashboardOrganizerStats,
   PaginatedResult,
 } from '@/types/dashboard-management';
+
+function compareRaisedDescending(
+  left: { currency: string; raised: string; title: string },
+  right: { currency: string; raised: string; title: string }
+) {
+  const currencyOrder = left.currency.localeCompare(right.currency);
+  if (currencyOrder) return currencyOrder;
+  const leftMinor = parseMajorToMinor(left.raised, left.currency) ?? BigInt(0);
+  const rightMinor = parseMajorToMinor(right.raised, right.currency) ?? BigInt(0);
+  return leftMinor === rightMinor ? left.title.localeCompare(right.title) : leftMinor > rightMinor ? -1 : 1;
+}
+
+function compareDonationAmounts(
+  left: { amount: string; currency: string },
+  right: { amount: string; currency: string },
+  direction: 'asc' | 'desc'
+) {
+  const currencyOrder = left.currency.localeCompare(right.currency);
+  if (currencyOrder) return currencyOrder;
+  const leftMinor = parseMajorToMinor(left.amount, left.currency) ?? BigInt(0);
+  const rightMinor = parseMajorToMinor(right.amount, right.currency) ?? BigInt(0);
+  if (leftMinor === rightMinor) return 0;
+  return (leftMinor < rightMinor ? -1 : 1) * (direction === 'asc' ? 1 : -1);
+}
 
 type DashboardEventRecord = {
   id: string;
@@ -378,7 +404,7 @@ export async function queryDashboardFundraisers(params: {
   // personal-ownership path.
   let query = supabaseAdmin
     .from('fundraisers')
-    .select('id, title, slug, goal, raised, category, created_at, status');
+    .select('id, title, slug, goal, raised, currency, category, created_at, status');
 
   query =
     organizerIds.length > 0
@@ -405,10 +431,13 @@ export async function queryDashboardFundraisers(params: {
   }
 
   let rows: DashboardFundraiserRow[] = (fundraisers ?? []).map((fr) => {
-    const goal = Number(fr.goal ?? 0);
-    const raised = Number(fr.raised ?? 0);
-    const progress = goal > 0 ? Math.min(Math.round((raised / goal) * 100), 100) : 0;
-    const campaignStatus: 'active' | 'completed' = goal > 0 && raised >= goal ? 'completed' : 'active';
+    const currency = normalizeCurrency(fr.currency) ?? 'USD';
+    const goal = String(fr.goal ?? '0');
+    const raised = String(fr.raised ?? '0');
+    const goalMinor = parseMajorToMinor(goal, currency) ?? BigInt(0);
+    const raisedMinor = parseMajorToMinor(raised, currency) ?? BigInt(0);
+    const progress = calculateFundraisingPercentage(raised, goal);
+    const campaignStatus: 'active' | 'completed' = goalMinor > BigInt(0) && raisedMinor >= goalMinor ? 'completed' : 'active';
     return {
       id: fr.id,
       title: fr.title,
@@ -416,6 +445,7 @@ export async function queryDashboardFundraisers(params: {
       category: fr.category ?? null,
       goal,
       raised,
+      currency,
       donor_count: donorMap[fr.id] ?? 0,
       progress,
       status: campaignStatus,
@@ -433,7 +463,7 @@ export async function queryDashboardFundraisers(params: {
     total: rows.length,
     active: rows.filter((r) => r.status === 'active').length,
     completed: rows.filter((r) => r.status === 'completed').length,
-    raised: rows.reduce((s, r) => s + r.raised, 0),
+    raised_by_currency: sumMajorAmountsByCurrency(rows, 'raised', 'currency'),
     donors: rows.reduce((s, r) => s + r.donor_count, 0),
   };
 
@@ -445,7 +475,7 @@ export async function queryDashboardFundraisers(params: {
       rows.sort((a, b) => a.title.localeCompare(b.title));
       break;
     case 'most_raised':
-      rows.sort((a, b) => b.raised - a.raised || a.title.localeCompare(b.title));
+      rows.sort(compareRaisedDescending);
       break;
     case 'most_donors':
       rows.sort((a, b) => b.donor_count - a.donor_count || a.title.localeCompare(b.title));
@@ -469,7 +499,7 @@ export async function getDashboardFundraiserDetail(
 ): Promise<DashboardFundraiserDetail | null> {
   let query = supabaseAdmin
     .from('fundraisers')
-    .select('id, title, slug, goal, raised, category, status, created_at, story, organizer_id, organizers(name)')
+    .select('id, title, slug, goal, raised, currency, category, status, created_at, story, organizer_id, organizers(name)')
     .eq('id', fundraiserId);
 
   query =
@@ -493,9 +523,12 @@ export async function getDashboardFundraiserDetail(
       .eq('fundraiser_id', fr.id),
   ]);
 
-  const goal = Number(fr.goal ?? 0);
-  const raised = Number(fr.raised ?? 0);
-  const progress = goal > 0 ? Math.min(Math.round((raised / goal) * 100), 100) : 0;
+  const currency = normalizeCurrency(fr.currency) ?? 'USD';
+  const goal = String(fr.goal ?? '0');
+  const raised = String(fr.raised ?? '0');
+  const goalMinor = parseMajorToMinor(goal, currency) ?? BigInt(0);
+  const raisedMinor = parseMajorToMinor(raised, currency) ?? BigInt(0);
+  const progress = calculateFundraisingPercentage(raised, goal);
   const org = Array.isArray(fr.organizers) ? fr.organizers[0] : fr.organizers;
 
   return {
@@ -505,9 +538,10 @@ export async function getDashboardFundraiserDetail(
     category: fr.category ?? null,
     goal,
     raised,
+    currency,
     donor_count: donorCount ?? 0,
     progress,
-    status: goal > 0 && raised >= goal ? 'completed' : 'active',
+    status: goalMinor > BigInt(0) && raisedMinor >= goalMinor ? 'completed' : 'active',
     review_status: ((fr as unknown as { status?: string }).status ?? 'published') as DashboardFundraiserRow['review_status'],
     created_at: fr.created_at,
     short_description: fr.story ? String(fr.story).slice(0, 200) : null,
@@ -541,7 +575,7 @@ export async function queryDashboardOrganizers(params: {
     verified: 0,
     pending: 0,
     followers: 0,
-    revenue: 0,
+    revenue_by_currency: {},
   };
 
   if (organizerIds.length === 0) {
@@ -559,7 +593,7 @@ export async function queryDashboardOrganizers(params: {
 
   const [eventsRes, fundraisersRes, followsRes] = await Promise.all([
     supabaseAdmin.from('events').select('id, organizer_id').in('organizer_id', ids),
-    supabaseAdmin.from('fundraisers').select('id, organizer_id, raised').in('organizer_id', ids),
+    supabaseAdmin.from('fundraisers').select('id, organizer_id, raised, currency').in('organizer_id', ids),
     supabaseAdmin.from('organizer_follows').select('organizer_id').in('organizer_id', ids),
   ]);
 
@@ -569,26 +603,27 @@ export async function queryDashboardOrganizers(params: {
   const eventIdToOrg = new Map(events.map((e) => [e.id, e.organizer_id]));
   const allEventIds = events.map((e) => e.id);
 
-  const revenueMap = new Map<string, number>();
+  const revenueRowsByOrg = new Map<string, Array<{ amount: number | string; currency: string }>>();
   for (const fr of fundraisers) {
     if (!fr.organizer_id) continue;
-    revenueMap.set(
-      fr.organizer_id,
-      (revenueMap.get(fr.organizer_id) ?? 0) + Number(fr.raised ?? 0)
-    );
+    const rows = revenueRowsByOrg.get(fr.organizer_id) ?? [];
+    rows.push({ amount: fr.raised ?? '0', currency: fr.currency || 'USD' });
+    revenueRowsByOrg.set(fr.organizer_id, rows);
   }
 
   if (allEventIds.length > 0) {
     const { data: orders } = await supabaseAdmin
       .from('ticket_orders')
-      .select('event_id, total_amount')
+      .select('event_id, total_amount, currency')
       .eq('status', 'valid')
       .in('event_id', allEventIds);
 
     for (const order of orders ?? []) {
       const orgId = eventIdToOrg.get(order.event_id);
       if (!orgId) continue;
-      revenueMap.set(orgId, (revenueMap.get(orgId) ?? 0) + Number(order.total_amount ?? 0));
+      const rows = revenueRowsByOrg.get(orgId) ?? [];
+      rows.push({ amount: order.total_amount ?? '0', currency: order.currency || 'USD' });
+      revenueRowsByOrg.set(orgId, rows);
     }
   }
 
@@ -601,7 +636,7 @@ export async function queryDashboardOrganizers(params: {
     follower_count: follows.filter((f) => f.organizer_id === org.id).length,
     event_count: events.filter((e) => e.organizer_id === org.id).length,
     fundraiser_count: fundraisers.filter((f) => f.organizer_id === org.id).length,
-    revenue: revenueMap.get(org.id) ?? 0,
+    revenue_by_currency: sumMajorAmountsByCurrency(revenueRowsByOrg.get(org.id) ?? []),
     created_at: org.created_at,
   }));
 
@@ -615,7 +650,9 @@ export async function queryDashboardOrganizers(params: {
     verified: rows.filter((r) => r.status === 'verified').length,
     pending: rows.filter((r) => r.status === 'pending').length,
     followers: rows.reduce((s, r) => s + r.follower_count, 0),
-    revenue: rows.reduce((s, r) => s + r.revenue, 0),
+    revenue_by_currency: sumMajorAmountsByCurrency(rows.flatMap((row) =>
+      Object.entries(row.revenue_by_currency).map(([currency, amount]) => ({ currency, amount }))
+    )),
   };
 
   switch (sort) {
@@ -632,7 +669,10 @@ export async function queryDashboardOrganizers(params: {
       rows.sort((a, b) => b.event_count - a.event_count || a.name.localeCompare(b.name));
       break;
     case 'most_revenue':
-      rows.sort((a, b) => b.revenue - a.revenue || a.name.localeCompare(b.name));
+      rows.sort((a, b) =>
+        Object.keys(a.revenue_by_currency).sort().join(',').localeCompare(Object.keys(b.revenue_by_currency).sort().join(',')) ||
+        a.name.localeCompare(b.name)
+      );
       break;
     case 'newest':
     default:
@@ -697,10 +737,8 @@ export async function queryDashboardDonations(params: {
   } = params;
 
   const emptyStats: DashboardDonationStats = {
-    total_raised: 0,
+    amounts_by_currency: {},
     donations: 0,
-    average_gift: 0,
-    largest_gift: 0,
   };
 
   const dateStart = getDateRangeStart(date);
@@ -713,7 +751,7 @@ export async function queryDashboardDonations(params: {
 
     let personalQuery = supabaseAdmin
       .from('donations')
-      .select('id, fundraiser_id, donor_name, donor_email, amount, status, created_at, fundraisers(id, title, slug)')
+      .select('id, fundraiser_id, donor_name, donor_email, amount, currency, status, created_at, fundraisers(id, title, slug, currency)')
       .eq('user_id', userId);
 
     if (dateStart) personalQuery = personalQuery.gte('created_at', dateStart);
@@ -730,7 +768,8 @@ export async function queryDashboardDonations(params: {
         campaign_id: d.fundraiser_id,
         campaign_title: fr?.title ?? '—',
         campaign_slug: fr?.slug ?? null,
-        amount: Number(d.amount ?? 0),
+        amount: String(d.amount ?? '0'),
+        currency: String(d.currency || fr?.currency || 'USD').toUpperCase(),
         status: d.status ?? 'succeeded',
         created_at: d.created_at,
       };
@@ -745,12 +784,9 @@ export async function queryDashboardDonations(params: {
     }
 
     const succeeded = rows.filter((r) => (COUNTED_DONATION_STATUSES as readonly string[]).includes(r.status));
-    const amounts = succeeded.map((r) => r.amount);
     const stats: DashboardDonationStats = {
-      total_raised: amounts.reduce((s, n) => s + n, 0),
+      amounts_by_currency: aggregateMajorAmountsByCurrency(succeeded, 'amount', 'currency'),
       donations: rows.length,
-      average_gift: amounts.length ? amounts.reduce((s, n) => s + n, 0) / amounts.length : 0,
-      largest_gift: amounts.length ? Math.max(...amounts) : 0,
     };
 
     switch (sort) {
@@ -758,10 +794,10 @@ export async function queryDashboardDonations(params: {
         rows.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
         break;
       case 'amount_high':
-        rows.sort((a, b) => b.amount - a.amount);
+        rows.sort((a, b) => compareDonationAmounts(a, b, 'desc'));
         break;
       case 'amount_low':
-        rows.sort((a, b) => a.amount - b.amount);
+        rows.sort((a, b) => compareDonationAmounts(a, b, 'asc'));
         break;
       case 'newest':
       default:
@@ -779,7 +815,7 @@ export async function queryDashboardDonations(params: {
 
   const { data: fundraisers } = await supabaseAdmin
     .from('fundraisers')
-    .select('id, title, slug')
+    .select('id, title, slug, currency')
     .in('organizer_id', organizerIds);
 
   const frMap = Object.fromEntries((fundraisers ?? []).map((f) => [f.id, f]));
@@ -790,7 +826,7 @@ export async function queryDashboardDonations(params: {
 
   let donationQuery = supabaseAdmin
     .from('donations')
-    .select('id, fundraiser_id, donor_name, donor_email, amount, status, created_at')
+    .select('id, fundraiser_id, donor_name, donor_email, amount, currency, status, created_at')
     .in('fundraiser_id', fundraiserIds);
 
   if (dateStart) donationQuery = donationQuery.gte('created_at', dateStart);
@@ -807,7 +843,8 @@ export async function queryDashboardDonations(params: {
       campaign_id: d.fundraiser_id,
       campaign_title: fr?.title ?? '—',
       campaign_slug: fr?.slug ?? null,
-      amount: Number(d.amount ?? 0),
+      amount: String(d.amount ?? '0'),
+      currency: String(d.currency || fr?.currency || 'USD').toUpperCase(),
       status: d.status ?? 'succeeded',
       created_at: d.created_at,
     };
@@ -822,12 +859,9 @@ export async function queryDashboardDonations(params: {
   }
 
   const succeeded = rows.filter((r) => (COUNTED_DONATION_STATUSES as readonly string[]).includes(r.status));
-  const amounts = succeeded.map((r) => r.amount);
   const stats: DashboardDonationStats = {
-    total_raised: amounts.reduce((s, n) => s + n, 0),
+    amounts_by_currency: aggregateMajorAmountsByCurrency(succeeded, 'amount', 'currency'),
     donations: rows.length,
-    average_gift: amounts.length ? amounts.reduce((s, n) => s + n, 0) / amounts.length : 0,
-    largest_gift: amounts.length ? Math.max(...amounts) : 0,
   };
 
   switch (sort) {
@@ -835,10 +869,10 @@ export async function queryDashboardDonations(params: {
       rows.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
       break;
     case 'amount_high':
-      rows.sort((a, b) => b.amount - a.amount);
+      rows.sort((a, b) => compareDonationAmounts(a, b, 'desc'));
       break;
     case 'amount_low':
-      rows.sort((a, b) => a.amount - b.amount);
+      rows.sort((a, b) => compareDonationAmounts(a, b, 'asc'));
       break;
     case 'newest':
     default:
@@ -855,7 +889,7 @@ export async function getDashboardDonationDetail(
 ): Promise<DashboardDonationDetail | null> {
   const { data: d } = await supabaseAdmin
     .from('donations')
-    .select('id, fundraiser_id, donor_name, donor_email, amount, status, created_at, message, fundraisers(title, slug, organizer_id)')
+    .select('id, fundraiser_id, donor_name, donor_email, amount, currency, status, created_at, message, fundraisers(title, slug, organizer_id, currency)')
     .eq('id', donationId)
     .maybeSingle();
 
@@ -871,7 +905,8 @@ export async function getDashboardDonationDetail(
     campaign_id: d.fundraiser_id,
     campaign_title: (fr as { title?: string } | null)?.title ?? '—',
     campaign_slug: (fr as { slug?: string | null } | null)?.slug ?? null,
-    amount: Number(d.amount ?? 0),
+    amount: String(d.amount ?? '0'),
+    currency: String(d.currency || (fr as { currency?: string } | null)?.currency || 'USD').toUpperCase(),
     status: d.status ?? 'succeeded',
     created_at: d.created_at,
     message: d.message ?? null,
@@ -1030,11 +1065,12 @@ export function exportFundraisersCsv(rows: DashboardFundraiserRow[]) {
       category: r.category || 'Other',
       raised: r.raised,
       goal: r.goal,
+      currency: r.currency,
       progress: `${r.progress}%`,
       donors: r.donor_count,
       status: r.status,
     })),
-    ['campaign', 'category', 'raised', 'goal', 'progress', 'donors', 'status']
+    ['campaign', 'category', 'raised', 'goal', 'currency', 'progress', 'donors', 'status']
   );
 }
 
@@ -1045,10 +1081,10 @@ export function exportOrganizersCsv(rows: DashboardOrganizerRow[]) {
       followers: r.follower_count,
       events: r.event_count,
       fundraisers: r.fundraiser_count,
-      revenue: r.revenue,
+      revenue_by_currency: JSON.stringify(r.revenue_by_currency),
       status: r.status,
     })),
-    ['name', 'followers', 'events', 'fundraisers', 'revenue', 'status']
+    ['name', 'followers', 'events', 'fundraisers', 'revenue_by_currency', 'status']
   );
 }
 
@@ -1059,10 +1095,11 @@ export function exportDonationsCsv(rows: DashboardDonationRow[]) {
       email: r.donor_email,
       campaign: r.campaign_title,
       amount: r.amount,
+      currency: r.currency,
       status: r.status,
       date: r.created_at,
     })),
-    ['donor', 'email', 'campaign', 'amount', 'status', 'date']
+    ['donor', 'email', 'campaign', 'amount', 'currency', 'status', 'date']
   );
 }
 

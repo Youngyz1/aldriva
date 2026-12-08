@@ -1,23 +1,12 @@
 # Aldriva - Current Implementation State & Living Status
 
-## 2026-12-08 — Shared rental photo gallery (Part 2)
+## 2026-12-08 — Fundraiser currency (Phase 2 implementation)
 
-- Added `components/shared/PhotoGallery.tsx`, an Embla-based viewer with swipe, keyboard and button navigation, a synchronized thumbnail strip, a fixed aspect frame, reduced-motion handling, and EN/FR control labels. It uses `safeImageSrc` and the shared allowed-host rules.
-- `VehicleCategoryPreview` now uses the shared viewer for profile and website booking. The website palette remains template-driven. Public rental readers return cover-first, unique `photoUrls` (up to eight); the profile offerings projection keeps its cover image while carrying the full list. Readers fall back to legacy cover-only columns if `photo_urls` is unavailable.
-- No SQL or migration files changed. Related tests pass (37/37), changed-file ESLint passes, and targeted TypeScript passes for the TypeScript files in the 36-path `origin/staging` diff plus new gallery files. Visual review was attempted, but neither the in-app browser nor the active Chrome session could safely reach the local preview.
-
-## 2026-12-08 — Multi-photo foundation (draft)
-
-- Drafted migration 317 for ordered photo lists on vehicle categories, menu items, and services, with the existing cover columns retained. Backfill skips invalid or non-HTTPS covers, leaving an empty list so readers can keep using the cover column.
-- Added the shared eight-URL validator, one CHECK per list column, a rollback that refuses to discard gallery-only data, and a byte-identical Supabase mirror. The owner reports migration 317 is applied and its columns exist; this was not independently queried. Dashboard/gallery reader code is not part of the migration draft.
-- Local all-ref/worktree scan found migration 316 as the highest existing number. The live origin lookup failed; locally cached `origin/staging` and this branch both point to `4fd5b583`.
-
-## 2026-12-08 — Rental category photo uploader (Part 1)
-
-- Added an EN/FR multi-photo uploader to `CategoryFormDialog` only, using the shared CMS media upload pipeline. It supports up to eight photos, per-upload status/errors, reorder buttons and Alt+ArrowUp/Down, and remove-without-storage-delete.
-- Category actions validate HTTPS URLs against the shared media host allowlist, reject duplicates and over-limit lists, and keep `photo_url` synchronized to the first `photo_urls` entry. Empty lists set the cover to `NULL`; an empty legacy list preloads the existing cover.
-- Edit mode now resets every field from the selected category when opened, including the legacy/list photo fallback. Empty category names are blocked with a localized message.
-- Menu/service forms are unchanged. The public rental reader and booking preview were extended in Part 2 above. Related Part 1 tests passed (25/25), changed-file ESLint passed, and targeted TypeScript passed for changed TS/TSX files.
+- Added server-authoritative Bachs currency checkout and strict webhook validation for USD, NGN, GHS, XOF, XAF, and KES. The fundraiser currency sets price, goal, and display; every Bachs checkout omits `payment_method_types`, and the webhook verifies either the exact charge amount in campaign currency or the exact settlement amount in campaign currency. Legacy Stripe and NOWPayments donation routes reject non-USD campaigns.
+- Bachs confirmation polling is bounded to 60 seconds and 30 attempts at a 2-second interval, honors `Retry-After` with exponential 429 backoff, and keeps only one active poll per checkout. The per-IP status bucket is 80 requests per 10 minutes to cover the normal poll plus one manual retry.
+- Campaign forms, public fundraiser/donate views, receipts, certificates, and donation emails format exact values at the currency exponent. Platform fundraising, organizer, profile, admin, and report totals are grouped by currency.
+- Migration 315 is owner-reported applied on staging; no database query was made here. Migration 316 forward/rollback and Supabase forward mirror are draft-only. Migration 316 adds currency-matched raised totals, uppercase donation currency, Bachs job currency matching, and grouped total-raised RPC.
+- Verification output and remaining unknowns are provided in the final task report. Account-enabled Bachs payment methods and configured donation minimums still need owner/Bachs confirmation.
 
 ## 2026-12-07 — Business profile polish follow-up
 

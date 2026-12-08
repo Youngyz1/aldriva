@@ -11,7 +11,8 @@ import DashboardTableCard from "@/components/dashboard/DashboardTableCard";
 import DashboardDrawer from "@/components/dashboard/DashboardDrawer";
 import DashboardEmptyState from "@/components/dashboard/DashboardEmptyState";
 import { StatusBadge } from "@/components/admin/ModerationBadge";
-import { formatAdminDate, formatAdminMoney } from "@/lib/admin-query";
+import { formatAdminDate } from "@/lib/admin-query";
+import { formatCurrencyTotals } from "@/lib/currency.mjs";
 import { useDashboardParams } from "@/hooks/use-dashboard-params";
 import { useDashboardExport } from "@/hooks/use-dashboard-export";
 import type {
@@ -114,7 +115,7 @@ function OrganizersClientInner() {
         { label: "Verified", value: stats.verified },
         { label: "Pending", value: stats.pending },
         { label: "Followers", value: stats.followers },
-        { label: "Revenue", value: formatAdminMoney(stats.revenue) },
+        { label: "Revenue", value: formatCurrencyTotals(stats.revenue_by_currency) || "—" },
       ]
     : [];
 
@@ -260,7 +261,7 @@ function OrganizersClientInner() {
                   <td className="py-3 pr-4 font-black">{row.follower_count}</td>
                   <td className="py-3 pr-4 font-black">{row.event_count}</td>
                   <td className="py-3 pr-4 font-black">{row.fundraiser_count}</td>
-                  <td className="py-3 pr-4 font-black text-emerald-700">{formatAdminMoney(row.revenue)}</td>
+                  <td className="py-3 pr-4 font-black text-emerald-700">{formatCurrencyTotals(row.revenue_by_currency) || "—"}</td>
                   <td className="py-3 pr-4"><StatusBadge status={row.status} /></td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-1.5">
@@ -305,7 +306,7 @@ function OrganizersClientInner() {
                 ["Followers", drawerOrg.follower_count],
                 ["Events", drawerOrg.event_count],
                 ["Fundraisers", drawerOrg.fundraiser_count],
-                ["Revenue", formatAdminMoney(drawerOrg.revenue)],
+                ["Revenue", formatCurrencyTotals(drawerOrg.revenue_by_currency) || "—"],
                 ["Visibility", drawerOrg.visibility],
                 ["Created", formatAdminDate(drawerOrg.created_at)],
               ].map(([label, value]) => (

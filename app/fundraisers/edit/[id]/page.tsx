@@ -15,6 +15,15 @@ import BeneficiaryInvite from "@/components/fundraisers/BeneficiaryInvite";
 import { validateBeneficiary, resolveBeneficiary } from "@/lib/beneficiary";
 import { CAMPAIGN_CATEGORIES } from "@/lib/categories";
 import { slugify } from "@/lib/slug";
+import {
+  currencyExponent,
+  formatMajorCurrency,
+  formatMinorToMajor,
+  getGoalPresets,
+  MIN_DONATION_MINOR,
+  parseMajorToMinor,
+  SUPPORTED_CURRENCIES,
+} from "@/lib/currency.mjs";
 
 // Fundraiser photos keep their full originals; the detail-page hero
 // (FundraiserMediaSlider) frames them at its own mobile ratio.
@@ -45,9 +54,11 @@ export default function EditFundraiserPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [slug, setSlug] = useState("");
+  const [currencyLocked, setCurrencyLocked] = useState(false);
   const [organizers, setOrganizers] = useState<OrganizerProfile[]>([]);
   const [form, setForm] = useState({
     title: "",
+    currency: "USD",
     organizer_id: "",
     organizer: "",
     goal: "",
@@ -148,9 +159,22 @@ export default function EditFundraiserPage() {
         ? ownedOrganizers.find((organizer) => organizer.id === fundraiser.organizer_id) ?? ownedOrganizers[0]
         : undefined;
 
+      let locked = true;
+      try {
+        const lockResponse = await fetch(`/api/dashboard/fundraisers/${fundraiserId}`);
+        if (lockResponse.ok) {
+          const lockPayload = await lockResponse.json();
+          locked = Boolean(lockPayload.currencyLocked);
+        }
+      } catch {
+        // Fail closed when the lock state cannot be confirmed.
+      }
+      setCurrencyLocked(locked);
+
       setSlug(fundraiser.slug || "");
       setForm({
         title: fundraiser.title || "",
+        currency: fundraiser.currency || "USD",
         organizer_id: selectedOrganizer?.id || "",
         organizer: selectedOrganizer?.name || fundraiser.organizer || "",
         goal: fundraiser.goal?.toString() || "",
@@ -225,6 +249,11 @@ export default function EditFundraiserPage() {
   }, [fundraiserId, router]);
 
   function update(field: string, value: string) {
+    if (field === "currency") {
+      if (currencyLocked) return;
+      setForm((current) => ({ ...current, currency: value, goal: "", raised: "" }));
+      return;
+    }
     if (field === "organizer_id") {
       const selectedOrganizer = organizers.find((organizer) => organizer.id === value);
       setForm((current) => ({
@@ -269,6 +298,12 @@ export default function EditFundraiserPage() {
     setError("");
 
     try {
+      const goalMinor = parseMajorToMinor(form.goal, form.currency);
+      const raisedMinor = parseMajorToMinor(form.raised || "0", form.currency);
+      const minimumMinor = MIN_DONATION_MINOR[form.currency as keyof typeof MIN_DONATION_MINOR];
+      if (goalMinor === null || raisedMinor === null || !minimumMinor || goalMinor < minimumMinor) {
+        throw new Error(`Enter a valid goal of at least ${formatMinorToMajor(minimumMinor || BigInt(1), form.currency)} ${form.currency}; use ${currencyExponent(form.currency) === 0 ? "whole amounts" : "up to two decimal places"}.`);
+      }
       const nextSlug = generateSlug(form.title);
       // organizer_id is optional — "Personal fundraiser" (empty) is a
       // valid, intentional choice, not just a fallback for users with
@@ -310,8 +345,9 @@ export default function EditFundraiserPage() {
           organizer_id: form.organizer_id || null,
           beneficiary: beneficiaryResult.value,
           beneficiary_id: beneficiaryData.beneficiaryId,
-          goal: Number(form.goal),
-          raised: Number(form.raised) || 0,
+          currency: form.currency,
+          goal: formatMinorToMajor(goalMinor, form.currency),
+          raised: formatMinorToMajor(raisedMinor, form.currency),
           banner: form.banner,
           video_url: form.video_url || null,
           story: form.story,
@@ -385,9 +421,28 @@ export default function EditFundraiserPage() {
               ))}
             </select>
           )}
+          <label className="block space-y-2 text-sm font-semibold text-zinc-700">
+            <span>Campaign currency{currencyLocked ? " (locked after a donation or payment attempt)" : ""}</span>
+            <select value={form.currency} onChange={(event) => update("currency", event.target.value)} disabled={currencyLocked} className={inputClass}>
+              {SUPPORTED_CURRENCIES.map((code) => <option key={code} value={code}>{code}</option>)}
+            </select>
+          </label>
           <div className="grid gap-5 md:grid-cols-2">
-            <input value={form.goal} onChange={(event) => update("goal", event.target.value)} required type="number" min="1" placeholder="Goal" className={inputClass} />
-            <input value={form.raised} onChange={(event) => update("raised", event.target.value)} type="number" min="0" placeholder="Raised so far" className={inputClass} />
+            <label className="block space-y-2 text-sm font-semibold text-zinc-700">
+              <span>Fundraising goal</span>
+              <input value={form.goal} onChange={(event) => update("goal", event.target.value)} required type="text" inputMode={currencyExponent(form.currency) === 0 ? "numeric" : "decimal"} placeholder={currencyExponent(form.currency) === 0 ? "Goal in whole units" : "Goal"} className={inputClass} />
+              <span className="flex flex-wrap gap-2">
+                {getGoalPresets(form.currency).map((preset) => (
+                  <button key={preset} type="button" onClick={() => update("goal", String(preset))} className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-bold text-zinc-700 hover:bg-zinc-50">
+                    {formatMajorCurrency(String(preset), form.currency)}
+                  </button>
+                ))}
+              </span>
+            </label>
+            <label className="block space-y-2 text-sm font-semibold text-zinc-700">
+              <span>Funds raised so far</span>
+              <input value={form.raised} onChange={(event) => update("raised", event.target.value)} type="text" inputMode={currencyExponent(form.currency) === 0 ? "numeric" : "decimal"} placeholder="0" className={inputClass} />
+            </label>
           </div>
           <div className="space-y-4 border-t border-zinc-200 pt-6">
             <h2 className="text-lg font-black text-zinc-950">Who are you fundraising for?</h2>

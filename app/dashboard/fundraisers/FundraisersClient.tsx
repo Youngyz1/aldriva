@@ -11,7 +11,8 @@ import DashboardDrawer from "@/components/dashboard/DashboardDrawer";
 import DashboardEmptyState from "@/components/dashboard/DashboardEmptyState";
 import RowActionsMenu from "@/components/dashboard/RowActionsMenu";
 import AdminConfirmDialog from "@/components/admin/AdminConfirmDialog";
-import { formatAdminDate, formatAdminMoney } from "@/lib/admin-query";
+import { formatAdminDate } from "@/lib/admin-query";
+import { formatExactCurrency, formatCurrencyTotals } from "@/lib/currency.mjs";
 import { useDashboardParams } from "@/hooks/use-dashboard-params";
 import { useDashboardExport } from "@/hooks/use-dashboard-export";
 import { cn } from "@/lib/utils";
@@ -146,7 +147,7 @@ function FundraisersClientInner() {
         { label: "Total Campaigns", value: stats.total },
         { label: "Active", value: stats.active },
         { label: "Completed", value: stats.completed },
-        { label: "Raised", value: formatAdminMoney(stats.raised) },
+        { label: "Raised", value: formatCurrencyTotals(stats.raised_by_currency) || "—" },
         { label: "Donors", value: stats.donors },
       ]
     : [];
@@ -266,11 +267,11 @@ function FundraisersClientInner() {
                   <ReviewBadge status={row.review_status} />
                   <div className="mt-1 flex items-center justify-between">
                     <span className="text-xs font-bold text-zinc-500 uppercase">{row.category || "Other"}</span>
-                    <p className="text-sm font-medium text-emerald-700">{formatAdminMoney(row.raised)} raised</p>
+                    <p className="text-sm font-medium text-emerald-700">{formatExactCurrency(row.raised, row.currency)} raised</p>
                   </div>
                 </button>
                 <div className="mt-3">
-                  <ProgressBar raised={row.raised} goal={row.goal} percentage={row.progress} height={8} showLabel={true} />
+                  <ProgressBar percentage={row.progress} height={8} showLabel={true} />
                 </div>
                 <div className="mt-4 flex flex-wrap gap-1.5">
                   <RowActionsMenu
@@ -309,8 +310,8 @@ function FundraisersClientInner() {
                       <ReviewBadge status={row.review_status} />
                     </td>
                     <td className="py-3 pr-4 text-xs font-bold text-zinc-500 uppercase">{row.category || "Other"}</td>
-                    <td className="py-3 pr-4 font-black text-emerald-700">{formatAdminMoney(row.raised)}</td>
-                    <td className="py-3 pr-4 font-black">{formatAdminMoney(row.goal)}</td>
+                    <td className="py-3 pr-4 font-black text-emerald-700">{formatExactCurrency(row.raised, row.currency)}</td>
+                    <td className="py-3 pr-4 font-black">{formatExactCurrency(row.goal, row.currency)}</td>
                     <td className="py-3 pr-4 font-black text-violet-700">{row.progress}%</td>
                     <td className="py-3 pr-4 font-black">{row.donor_count}</td>
                     <td className="py-3 pr-4">
@@ -362,8 +363,8 @@ function FundraisersClientInner() {
           <div className="space-y-6">
             <section className="grid grid-cols-2 gap-3">
               {[
-                ["Raised", formatAdminMoney(drawerItem.raised)],
-                ["Goal", formatAdminMoney(drawerItem.goal)],
+                ["Raised", formatExactCurrency(drawerItem.raised, drawerItem.currency)],
+                ["Goal", formatExactCurrency(drawerItem.goal, drawerItem.currency)],
                 ["Donors", drawerItem.donor_count],
                 ["Progress", `${drawerItem.progress}%`],
                 ["Category", drawerItem.category ?? "—"],

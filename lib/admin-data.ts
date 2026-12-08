@@ -6,7 +6,6 @@ import "server-only";
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
-  formatAdminMoney,
   getDateRangeStart,
   getUserDisplayName,
   getUserUsername,
@@ -31,6 +30,7 @@ import type {
   UserStatus,
 } from '@/types/admin-management';
 import type { EntityRole } from '@/lib/entity-auth';
+import { formatExactCurrency, parseMajorToMinor, sumMajorAmountsByCurrency } from '@/lib/currency.mjs';
 
 function getAdminClient(): SupabaseClient {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co';
@@ -108,15 +108,15 @@ async function getOrganizerCountMaps(organizerIds: string[]) {
   const eventCounts = new Map<string, number>();
   const fundraiserCounts = new Map<string, number>();
   const followerCounts = new Map<string, number>();
-  const revenueMap = new Map<string, number>();
+  const revenueRowsByOrganizer = new Map<string, Array<{ amount: number | string; currency: string }>>();
 
   if (organizerIds.length === 0) {
-    return { eventCounts, fundraiserCounts, followerCounts, revenueMap };
+    return { eventCounts, fundraiserCounts, followerCounts, revenueRowsByOrganizer };
   }
 
   const [eventsRes, fundraisersRes, followsRes] = await Promise.all([
     supabaseAdmin.from('events').select('organizer_id').in('organizer_id', organizerIds),
-    supabaseAdmin.from('fundraisers').select('organizer_id, raised').in('organizer_id', organizerIds),
+    supabaseAdmin.from('fundraisers').select('organizer_id, raised, currency').in('organizer_id', organizerIds),
     supabaseAdmin.from('organizer_follows').select('organizer_id').in('organizer_id', organizerIds),
   ]);
 
@@ -131,10 +131,9 @@ async function getOrganizerCountMaps(organizerIds: string[]) {
       fundraiser.organizer_id,
       (fundraiserCounts.get(fundraiser.organizer_id) ?? 0) + 1
     );
-    revenueMap.set(
-      fundraiser.organizer_id,
-      (revenueMap.get(fundraiser.organizer_id) ?? 0) + Number(fundraiser.raised ?? 0)
-    );
+    const rows = revenueRowsByOrganizer.get(fundraiser.organizer_id) ?? [];
+    rows.push({ amount: fundraiser.raised ?? '0', currency: fundraiser.currency || 'USD' });
+    revenueRowsByOrganizer.set(fundraiser.organizer_id, rows);
   }
 
   for (const follow of followsRes.data ?? []) {
@@ -153,17 +152,19 @@ async function getOrganizerCountMaps(organizerIds: string[]) {
   if (allEventIds.length > 0) {
     const { data: orders } = await supabaseAdmin
       .from('ticket_orders')
-      .select('event_id, total_amount')
+      .select('event_id, total_amount, currency')
       .in('event_id', allEventIds);
 
     for (const order of orders ?? []) {
       const orgId = eventIdToOrganizer.get(order.event_id);
       if (!orgId) continue;
-      revenueMap.set(orgId, (revenueMap.get(orgId) ?? 0) + Number(order.total_amount ?? 0));
+      const rows = revenueRowsByOrganizer.get(orgId) ?? [];
+      rows.push({ amount: order.total_amount ?? '0', currency: order.currency || 'USD' });
+      revenueRowsByOrganizer.set(orgId, rows);
     }
   }
 
-  return { eventCounts, fundraiserCounts, followerCounts, revenueMap };
+  return { eventCounts, fundraiserCounts, followerCounts, revenueRowsByOrganizer };
 }
 
 function sortOrganizers(rows: AdminOrganizerRow[], sort: OrganizerSort) {
@@ -239,7 +240,7 @@ export async function queryOrganizers(params: {
   });
 
   const organizerIds = filtered.map((o) => o.id);
-  const { eventCounts, fundraiserCounts, followerCounts, revenueMap } = await getOrganizerCountMaps(organizerIds);
+  const { eventCounts, fundraiserCounts, followerCounts, revenueRowsByOrganizer } = await getOrganizerCountMaps(organizerIds);
 
   const rows: AdminOrganizerRow[] = filtered.map((org) => {
     const authUser = authResult.users.find((u) => u.id === org.user_id);
@@ -250,7 +251,7 @@ export async function queryOrganizers(params: {
     const eventCount = eventCounts.get(org.id) ?? 0;
     const fundraiserCount = fundraiserCounts.get(org.id) ?? 0;
     const followerCount = followerCounts.get(org.id) ?? 0;
-    const revenue = revenueMap.get(org.id) ?? 0;
+    const revenueByCurrency = sumMajorAmountsByCurrency(revenueRowsByOrganizer.get(org.id) ?? []);
 
     return {
       id: org.id,
@@ -265,7 +266,7 @@ export async function queryOrganizers(params: {
       follower_count: followerCount,
       follower_offset: org.follower_offset ?? 0,
       events_offset: org.events_offset ?? 0,
-      revenue,
+      revenue_by_currency: revenueByCurrency,
       created_at: org.created_at,
       verified_at: org.verified_at ?? null,
       badges: [],
@@ -281,7 +282,7 @@ export async function queryOrganizers(params: {
     if (row.status === 'verified') row.badges.push('verified');
     if (row.status === 'suspended') row.badges.push('suspended');
     if (row.event_count >= 10) row.badges.push('top');
-    if (row.revenue >= 10000) row.badges.push('revenue');
+    if ((parseMajorToMinor(row.revenue_by_currency.USD ?? '0', 'USD') ?? BigInt(0)) >= BigInt(1_000_000)) row.badges.push('revenue');
   }
 
   const sorted = sortOrganizers(rows, sort);
@@ -424,7 +425,7 @@ export async function queryUsers(params: {
   }
 
   const userIds = candidates.map((u) => u.id);
-  const revenueMap = new Map<string, number>();
+  const revenueRowsByUser = new Map<string, Array<{ amount: number | string; currency: string }>>();
 
   if (userIds.length > 0) {
     const { data: userOrganizers } = await supabaseAdmin
@@ -436,14 +437,16 @@ export async function queryUsers(params: {
     if (orgIds.length > 0) {
       const { data: fundraisers } = await supabaseAdmin
         .from('fundraisers')
-        .select('organizer_id, raised')
+        .select('organizer_id, raised, currency')
         .in('organizer_id', orgIds);
 
       const orgToUser = new Map((userOrganizers ?? []).map((o) => [o.id, o.user_id]));
       for (const fr of fundraisers ?? []) {
         const uid = fr.organizer_id ? orgToUser.get(fr.organizer_id) : undefined;
         if (!uid) continue;
-        revenueMap.set(uid, (revenueMap.get(uid) ?? 0) + Number(fr.raised ?? 0));
+        const rows = revenueRowsByUser.get(uid) ?? [];
+        rows.push({ amount: fr.raised ?? '0', currency: fr.currency || 'USD' });
+        revenueRowsByUser.set(uid, rows);
       }
     }
   }
@@ -460,7 +463,7 @@ export async function queryUsers(params: {
       organizer_count: activityMaps.organizerCounts.get(authUser.id) ?? 0,
       event_count: activityMaps.eventCounts.get(authUser.id) ?? 0,
       fundraiser_count: activityMaps.fundraiserCounts.get(authUser.id) ?? 0,
-      revenue: revenueMap.get(authUser.id) ?? 0,
+      revenue_by_currency: sumMajorAmountsByCurrency(revenueRowsByUser.get(authUser.id) ?? []),
       created_at: profile.created_at ?? authUser.created_at,
       last_login: authUser.last_sign_in_at ?? null,
       is_current_user: currentUserId === authUser.id,
@@ -501,11 +504,11 @@ export async function getOrganizerDetail(id: string): Promise<AdminOrganizerDeta
   const email = authUser?.email ?? '';
   const ownerName = authUser ? getUserDisplayName(profile, authUser) : 'Unknown';
 
-  const { eventCounts, fundraiserCounts, followerCounts, revenueMap } = await getOrganizerCountMaps([org.id]);
+  const { eventCounts, fundraiserCounts, followerCounts, revenueRowsByOrganizer } = await getOrganizerCountMaps([org.id]);
   const eventCount = eventCounts.get(org.id) ?? 0;
   const fundraiserCount = fundraiserCounts.get(org.id) ?? 0;
   const followerCount = followerCounts.get(org.id) ?? 0;
-  const revenue = revenueMap.get(org.id) ?? 0;
+  const revenueByCurrency = sumMajorAmountsByCurrency(revenueRowsByOrganizer.get(org.id) ?? []);
 
   // Fetch visibility audit history (newest first)
   const { data: auditRows } = await supabaseAdmin
@@ -612,7 +615,7 @@ export async function getOrganizerDetail(id: string): Promise<AdminOrganizerDeta
     follower_count: followerCount,
     follower_offset: org.follower_offset ?? 0,
     events_offset: org.events_offset ?? 0,
-    revenue,
+    revenue_by_currency: revenueByCurrency,
     created_at: org.created_at,
     verified_at: org.verified_at ?? null,
     badges: [],
@@ -665,7 +668,7 @@ export async function getUserDetail(
     .order('created_at', { ascending: false });
 
   const organizerIds = (organizers ?? []).map((o) => o.id);
-  let revenue = 0;
+  let revenueByCurrency: Record<string, string> = {};
   const recentActivity: AdminUserDetail['recent_activity'] = [];
 
   if (organizerIds.length > 0) {
@@ -678,11 +681,12 @@ export async function getUserDetail(
         .limit(5),
       supabaseAdmin
         .from('fundraisers')
-        .select('id, title, slug, raised, created_at, organizer_id')
+        .select('id, title, slug, raised, currency, created_at, organizer_id')
         .in('organizer_id', organizerIds)
         .order('created_at', { ascending: false })
-        .limit(5),
     ]);
+
+    revenueByCurrency = sumMajorAmountsByCurrency(fundraisersRes.data ?? [], 'raised', 'currency');
 
     for (const event of eventsRes.data ?? []) {
       recentActivity.push({
@@ -696,12 +700,11 @@ export async function getUserDetail(
     }
 
     for (const fr of fundraisersRes.data ?? []) {
-      revenue += Number(fr.raised ?? 0);
       recentActivity.push({
         id: fr.id,
         type: 'fundraiser',
         title: fr.title,
-        detail: `${formatAdminMoney(fr.raised)} raised`,
+        detail: `${formatExactCurrency(fr.raised, fr.currency || 'USD')} raised`,
         at: fr.created_at,
         href: fr.slug ? `/fundraisers/${fr.slug}` : undefined,
       });
@@ -711,7 +714,7 @@ export async function getUserDetail(
     if (fundraiserIds.length > 0) {
       const { data: donations } = await supabaseAdmin
         .from('donations')
-        .select('id, amount, donor_name, created_at, fundraiser_id')
+        .select('id, amount, currency, donor_name, created_at, fundraiser_id')
         .in('fundraiser_id', fundraiserIds)
         .order('created_at', { ascending: false })
         .limit(5);
@@ -721,7 +724,7 @@ export async function getUserDetail(
           id: donation.id,
           type: 'donation',
           title: donation.donor_name || 'Anonymous donation',
-          detail: formatAdminMoney(donation.amount),
+          detail: formatExactCurrency(donation.amount, donation.currency || 'USD') || 'Donation recorded',
           at: donation.created_at,
         });
       }
@@ -780,7 +783,7 @@ export async function getUserDetail(
     organizer_count: activityMaps.organizerCounts.get(id) ?? 0,
     event_count: activityMaps.eventCounts.get(id) ?? 0,
     fundraiser_count: activityMaps.fundraiserCounts.get(id) ?? 0,
-    revenue,
+    revenue_by_currency: revenueByCurrency,
     created_at: profile?.created_at ?? authUser.created_at,
     last_login: authUser.last_sign_in_at ?? null,
     is_current_user: currentUserId === id,

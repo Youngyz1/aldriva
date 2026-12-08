@@ -9,7 +9,7 @@ import DashboardToolbar from "@/components/dashboard/DashboardToolbar";
 import DashboardTableCard from "@/components/dashboard/DashboardTableCard";
 import DashboardDrawer from "@/components/dashboard/DashboardDrawer";
 import DashboardEmptyState from "@/components/dashboard/DashboardEmptyState";
-import { formatAdminMoney } from "@/lib/admin-query";
+import { formatExactCurrency, formatCurrencyTotals } from "@/lib/currency.mjs";
 import { useDashboardParams } from "@/hooks/use-dashboard-params";
 import { useDashboardExport } from "@/hooks/use-dashboard-export";
 import type {
@@ -116,10 +116,10 @@ function DonationsClientInner() {
 
   const statItems = stats
     ? [
-        { label: "Total Amount", value: formatAdminMoney(stats.total_raised) },
+        { label: "Total Amount", value: formatCurrencyTotals(Object.fromEntries(Object.entries(stats.amounts_by_currency).map(([code, totals]) => [code, totals.total]))) || "—" },
         { label: "Donations", value: stats.donations },
-        { label: "Average Gift", value: formatAdminMoney(stats.average_gift) },
-        { label: "Largest Gift", value: formatAdminMoney(stats.largest_gift) },
+        { label: "Average Gift", value: formatCurrencyTotals(Object.fromEntries(Object.entries(stats.amounts_by_currency).map(([code, totals]) => [code, totals.average])) ) || "—" },
+        { label: "Largest Gift", value: formatCurrencyTotals(Object.fromEntries(Object.entries(stats.amounts_by_currency).map(([code, totals]) => [code, totals.largest])) ) || "—" },
       ]
     : [];
 
@@ -252,7 +252,7 @@ function DonationsClientInner() {
                     )}
                   </td>
                   <td className="py-3 pr-4 font-black text-emerald-700 tabular-nums">
-                    {formatAdminMoney(row.amount)}
+                    {formatExactCurrency(row.amount, row.currency) ?? `${row.currency} ${row.amount}`}
                   </td>
                   <td className="py-3 pr-4">
                     <span
@@ -278,7 +278,7 @@ function DonationsClientInner() {
           setDrawerLoading(false);
         }}
         title={drawerItem?.donor_name ?? "Donation"}
-        subtitle={drawerItem ? formatAdminMoney(drawerItem.amount) : undefined}
+        subtitle={drawerItem ? formatExactCurrency(drawerItem.amount, drawerItem.currency) ?? `${drawerItem.currency} ${drawerItem.amount}` : undefined}
       >
         {drawerLoading ? (
           <div className="flex justify-center py-12">
@@ -289,7 +289,7 @@ function DonationsClientInner() {
             <section className="grid grid-cols-2 gap-3">
               {[
                 ["Campaign", drawerItem.campaign_title],
-                ["Amount", formatAdminMoney(drawerItem.amount)],
+                ["Amount", formatExactCurrency(drawerItem.amount, drawerItem.currency) ?? `${drawerItem.currency} ${drawerItem.amount}`],
                 ["Status", drawerItem.status],
                 ["Date", formatDonationDateTime(drawerItem.created_at)],
                 ["Email", drawerItem.donor_email || "—"],

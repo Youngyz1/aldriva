@@ -4,6 +4,7 @@ import { Resend } from "resend";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { BRAND } from "@/config/branding";
 import type { BachsDonationEmailPayload } from "@/lib/bachs-donation";
+import { formatMajorCurrency } from "@/lib/currency.mjs";
 
 const supabaseAdmin = createSupabaseAdmin();
 
@@ -11,7 +12,7 @@ export interface DonationReceiptData {
   id: string;
   donor_name: string | null;
   donor_email: string | null;
-  amount: number;
+  amount: number | string;
   currency: string;
   created_at: string;
   payment_intent_id: string | null;
@@ -102,8 +103,8 @@ export async function generateReceiptPdf(
 
   doc.text("Donation Amount:", 25, 101);
   doc.setFont("helvetica", "bold");
-  const currencySymbol = donation.currency.toUpperCase() === "USD" ? "$" : "";
-  doc.text(`${currencySymbol}${donation.amount.toFixed(2)} ${donation.currency.toUpperCase()}`, 70, 101);
+  const formattedAmount = formatMajorCurrency(donation.amount, donation.currency, "en-US") ?? `${donation.currency} ${donation.amount}`;
+  doc.text(formattedAmount, 70, 101);
 
   doc.setFont("helvetica", "normal");
   doc.text("Transaction Date:", 25, 108);
@@ -339,7 +340,7 @@ export async function processDonationReceipt(
         <div style="font-family: sans-serif; color: #18181b; max-width: 600px; margin: 0 auto; padding: 20px;">
           <h2 style="color: ${isNonprofit ? "#10b981" : "#4f46e5"}; margin-bottom: 20px;">Thank you for your donation!</h2>
           <p>Hi ${donation.donor_name || "there"},</p>
-          <p>We've successfully received your donation of <strong>$${donation.amount.toFixed(2)} ${donation.currency.toUpperCase()}</strong> to the fundraiser <strong>${fundraiser.title}</strong>.</p>
+          <p>We've successfully received your donation of <strong>${formatMajorCurrency(donation.amount, donation.currency, "en-US") ?? `${donation.currency} ${donation.amount}`}</strong> to the fundraiser <strong>${fundraiser.title}</strong>.</p>
           <p>Please find attached your official receipt PDF.</p>
           ${
             isNonprofit

@@ -2,6 +2,7 @@
   "lib/__tests__/business-profile-rules.test.cjs",
   "lib/__tests__/business-profile-details.test.cjs",
   "lib/__tests__/business-profile-offerings.test.cjs",
+  "lib/__tests__/currency.test.cjs",
   "lib/__tests__/homepage-hero-card-eligibility.test.cjs",
   "lib/__tests__/homepage-hero-open-card-placement.test.cjs",
   "lib/__tests__/homepage-hero-requests.test.cjs",
@@ -462,5 +463,6 @@
   "lib/pos/__tests__/pos-close-shift-input.test.ts",
   "lib/pos/__tests__/pos-receipt.test.ts",
   "lib/pos/__tests__/pos-receipt-view.test.ts",
-  "lib/pos/__tests__/pos-receipt-guards.test.ts"
+  "lib/pos/__tests__/pos-receipt-guards.test.ts",
+  "lib/__tests__/bachs-donation-currency.test.cjs"
 ]

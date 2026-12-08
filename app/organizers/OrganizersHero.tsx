@@ -1,6 +1,7 @@
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { HOMEPAGE_SETTING_KEYS, getHomepageSettings } from "@/lib/homepage-hero";
 import { cacheLife } from "next/cache";
+import { formatCurrencyTotals, sumMajorAmountsByCurrency } from "@/lib/currency.mjs";
 
 // CMS hero copy + the three site-wide stats shown in the hero band
 // (verified organizer count, events hosted, community raised) — same for
@@ -32,7 +33,7 @@ async function getOrganizersPageCmsAndStats() {
       .is("deleted_at", null),
     adminClient
       .from("fundraisers")
-      .select("raised")
+      .select("raised, currency")
       .eq("status", "published")
       .is("deleted_at", null),
   ]);
@@ -40,14 +41,11 @@ async function getOrganizersPageCmsAndStats() {
   const cms = getHomepageSettings(cmsRows);
   const totalVerifiedOrganizers = verifiedCount ?? 0;
   const totalEventsHosted = hostedCount ?? 0;
-  const totalCommunityRaised =
-    raisedData?.reduce((sum, f) => sum + Number(f.raised || 0), 0) || 0;
+  const totalCommunityRaised = formatCurrencyTotals(
+    sumMajorAmountsByCurrency(raisedData ?? [], "raised", "currency")
+  );
 
   return { cms, totalVerifiedOrganizers, totalEventsHosted, totalCommunityRaised };
-}
-
-function money(value: number) {
-  return `$${value.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
 }
 
 export default async function OrganizersHero() {
@@ -85,7 +83,7 @@ export default async function OrganizersHero() {
           <span>•</span>
           <span>{totalEventsHosted.toLocaleString()} Events Hosted</span>
           <span>•</span>
-          <span>{money(totalCommunityRaised)} Community Raised</span>
+          <span>{totalCommunityRaised} Community Raised</span>
         </div>
       </div>
     </section>

@@ -263,3 +263,13 @@ FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'public' AND c.relname LIKE 'business_worker%';
 ```
 
+## Fundraiser currency — migration 315 draft (2026-12-07)
+
+Migration 315 adds `fundraisers.currency` with a USD default and a format CHECK, prevents changing it after a donation or Bachs job exists, replaces the Bachs processing-job currency CHECK with the same three-letter format rule, and updates the enqueue RPC's currency validation. The forward migration, rollback, and byte-identical Supabase mirror are drafts; no SQL was applied. Its allocation followed a successful fetch and scan of 288 refs: 314 was latest and no 315+ migration existed. See the full register update and Phase 1 evidence in `docs/HANDOFF.md` §6 and `docs/phases/phase-fundraiser-currency.md`.
+
+| # | Forward file (`db/`) | Rollback twin | Supabase mirror | Applied |
+|---|---|---|---|---|
+| 313 | `migration_313_business_profile_hours_gallery_social.sql` | yes | `20261207000000_migration_313_business_profile_hours_gallery_social.sql` | UNKNOWN |
+| 314 | `migration_314_bachs_claim_job_by_id.sql` | yes | `20261207010000_migration_314_bachs_claim_job_by_id.sql` | No — draft per `docs/HANDOFF.md` |
+| 315 | `migration_315_fundraiser_currency.sql` | yes | `20261207020000_migration_315_fundraiser_currency.sql` | No — draft |
+
