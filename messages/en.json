@@ -854,11 +854,7 @@
     "donate": {
       "cta": "Donate {amount}",
       "ctaNow": "Donate now",
-      "trustPayWith": "Pay with card, bank transfer or crypto",
       "trustSecuredBy": "Secured by Bachs",
-      "methodCard": "Card",
-      "methodBank": "Bank transfer",
-      "methodCrypto": "Crypto",
       "legal": "By donating, you agree to our <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>. Payments are processed securely by Bachs.",
       "receiptSentTo": "A receipt and certificate will be sent to {email}",
       "receiptPreparing": "Your receipt is being prepared."

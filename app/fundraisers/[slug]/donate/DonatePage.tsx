@@ -9,9 +9,6 @@ import { safeImageSrc } from "@/lib/image-url";
 import LocalBrandedPlaceholder from "@/components/ui/LocalBrandedPlaceholder";
 import Link from "next/link";
 import {
-  IconBuildingBank as BankIcon,
-  IconCreditCard as CreditCardIcon,
-  IconDeviceMobile as MobileMoneyIcon,
   IconHeart as Heart,
   IconLock as LockIcon,
   IconShieldCheck as ShieldCheck,
@@ -202,14 +199,6 @@ export default function DonatePage({
     Boolean(bachsCheckoutId) &&
     (bachsNotice === "pending" || bachsNotice === "timed_out");
   const pct = calculateFundraisingPercentage(raised, goal);
-  const paymentMethods = currency === "USD"
-    ? [{ label: "Card", Icon: CreditCardIcon }]
-    : currency === "NGN"
-      ? [
-          { label: "Card", Icon: CreditCardIcon },
-          { label: "Bank transfer", Icon: BankIcon },
-        ]
-      : [{ label: "Mobile money", Icon: MobileMoneyIcon }];
 
   function pollBachsDonationConfirmation(checkoutId: string) {
     const active = bachsPollingRef.current;
@@ -712,27 +701,10 @@ export default function DonatePage({
         </div>
       )}
 
-      <div className="flex flex-col gap-3">
-          <p className="text-sm font-semibold text-zinc-800">
-            {t("trustPayWith")}
-          </p>
-          {/* Informational only: no hover, focus or selection affordances. */}
-          <ul
-            aria-label={t("trustPayWith")}
-            className={`grid gap-3 ${paymentMethods.length === 1 ? "grid-cols-1" : "grid-cols-2"}`}
-          >
-            {paymentMethods.map(({ label, Icon }) => (
-              <li key={label} className="flex min-w-0 flex-col items-center gap-2 rounded-xl border border-zinc-200 bg-white px-2 py-5">
-                <Icon className="h-8 w-8 text-zinc-800" aria-hidden="true" />
-                <span className="min-w-0 break-words text-center text-sm font-semibold text-zinc-800">{label}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="flex items-center justify-center gap-1.5 text-xs font-medium text-zinc-600">
-            <LockIcon className="h-4 w-4" aria-hidden="true" />
-            {t("trustSecuredBy")}
-          </p>
-      </div>
+      <p className="flex items-center justify-center gap-1.5 text-xs font-medium text-zinc-600">
+        <LockIcon className="h-4 w-4" aria-hidden="true" />
+        {t("trustSecuredBy")}
+      </p>
 
       {/* Payment section */}
       <button
