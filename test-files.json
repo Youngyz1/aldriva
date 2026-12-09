@@ -446,6 +446,7 @@
   "lib/pos/__tests__/import-commit-warning-read.test.ts",
   "lib/pos/__tests__/pos-errors.test.ts",
   "lib/pos/__tests__/pos-error-messages.test.ts",
+  "lib/pos/__tests__/pos-settings-errors.test.ts",
   "lib/pos/__tests__/pos-normalize.test.ts",
   "lib/pos/__tests__/pos-input.test.ts",
   "lib/pos/__tests__/pos-register-branch-rule.test.ts",

@@ -2899,7 +2899,8 @@
     "shiftsSalesEmpty": "No sales recorded for this shift.",
     "shiftsSalesTruncated": "Showing the 100 most recent sales.",
     "shiftsReceipt": "Receipt",
-    "shiftsNotCompleted": "Not completed"
+    "shiftsNotCompleted": "Not completed",
+    "currencyLockedNote": "The currency can’t be changed after the first sale or shift."
   },
   "Workforce": {
     "wfTitle": "Workforce",
@@ -3253,7 +3254,11 @@
     "pos_register_business_immutable": "A register cannot be moved to another business.",
     "pos_register_location_archived": "This stock location is archived. Choose another one.",
     "pos_register_location_invalid": "This stock location is not available for this business.",
-    "permission_escalation_denied": "You can only set up the Cashier role if you already hold its permissions yourself."
+    "permission_escalation_denied": "You can only set up the Cashier role if you already hold its permissions yourself.",
+    "pos_bad_tax_rate": "Enter a tax rate between 0 and 100, with up to 2 decimals.",
+    "pos_bad_tax_label": "The tax label is too long (40 characters maximum).",
+    "pos_bad_tax_country": "Enter a 2-letter country code.",
+    "pos_currency_locked": "The currency can’t be changed after the first sale or shift."
   },
   "PosImportErrors": {
     "unknown": "The import could not be completed. Please check the file and try again.",

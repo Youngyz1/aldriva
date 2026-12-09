@@ -8,16 +8,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { savePosSettings, type PosSettings } from "@/lib/actions/pos-settings";
+import { toPosErrorMessageKey } from "@/lib/pos/error-key";
 import { bpsToPercentString } from "@/lib/pos/settings";
 
 type Props = {
   businessId: string;
   backHref: string;
   initialSettings: PosSettings | null;
+  currencyLocked?: boolean;
 };
 
-export function PosSettingsForm({ businessId, backHref, initialSettings }: Props) {
+export function PosSettingsForm({ businessId, backHref, initialSettings, currencyLocked = false }: Props) {
   const t = useTranslations("Pos");
+  const te = useTranslations("PosErrors");
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -47,7 +50,7 @@ export function PosSettingsForm({ businessId, backHref, initialSettings }: Props
         offline_enabled: offlineEnabled,
       });
       if (!result.success) {
-        setError(result.error);
+        setError(te(toPosErrorMessageKey(result.messageKey) as never));
         return;
       }
       setSaved(true);
@@ -74,8 +77,10 @@ export function PosSettingsForm({ businessId, backHref, initialSettings }: Props
             placeholder={t("currencyPlaceholder")}
             maxLength={3}
             autoComplete="off"
+            readOnly={currencyLocked}
+            aria-readonly={currencyLocked}
           />
-          <p className="text-xs text-zinc-500">{t("currencyHelp")}</p>
+          <p className="text-xs text-zinc-500">{currencyLocked ? t("currencyLockedNote") : t("currencyHelp")}</p>
         </div>
 
         <div className="flex items-center justify-between gap-4 border-b border-zinc-200 pb-4">
