@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { cashStatement, shiftRowView, sumPaymentsByMethod } from "../shift-report.ts";
+import { cashStatement, isSafeCursorTimestamp, shiftRowView, sumPaymentsByMethod } from "../shift-report.ts";
 
 const baseRaw = {
   id: "s1",
@@ -132,4 +132,22 @@ test("cashStatement reports mismatch and null counted cash", () => {
   }, "NGN");
   assert.equal(stmt.expectedMatchesComputed, false);
   assert.equal(stmt.countedCash, null);
+});
+
+test("isSafeCursorTimestamp accepts valid ISO timestamps", () => {
+  assert.equal(isSafeCursorTimestamp("2026-12-09T10:00:00Z"), true);
+  assert.equal(isSafeCursorTimestamp("2026-12-09T10:00:00.123Z"), true);
+  assert.equal(isSafeCursorTimestamp("2026-12-09T10:00:00.123456Z"), true);
+  assert.equal(isSafeCursorTimestamp("2026-12-09T10:00:00+01:00"), true);
+  assert.equal(isSafeCursorTimestamp("2026-12-09T10:00:00-0530"), true);
+});
+
+test("isSafeCursorTimestamp rejects unsafe or malformed timestamps", () => {
+  assert.equal(isSafeCursorTimestamp("2026-12-09T10:00:00Z,foo"), false);
+  assert.equal(isSafeCursorTimestamp("2026-12-09T10:00:00Z)or("), false);
+  assert.equal(isSafeCursorTimestamp("2026-12-09 10:00:00Z"), false);
+  assert.equal(isSafeCursorTimestamp("not-a-date"), false);
+  assert.equal(isSafeCursorTimestamp("2026-12-09T10:00:00"), false); // missing tz
+  assert.equal(isSafeCursorTimestamp("2026-12-09T10:00:00Z;drop table"), false);
+  assert.equal(isSafeCursorTimestamp(""), false);
 });

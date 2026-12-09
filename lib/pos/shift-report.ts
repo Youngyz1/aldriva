@@ -5,6 +5,15 @@
  * no toLocale*, no Number(), no parseFloat. Money math uses BigInt.
  */
 
+export function isSafeCursorTimestamp(s: string): boolean {
+  if (typeof s !== "string" || s.length < 20 || s.length > 40) return false;
+  // Strict ISO-8601 shape; no comma/paren/space/SQL fragments.
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:?\d{2})$/.test(s)) return false;
+  if (s.includes(",") || s.includes("(") || s.includes(")") || s.includes(" ")) return false;
+  const t = new Date(s).getTime();
+  return Number.isFinite(t);
+}
+
 import { formatMinorForDisplay } from "./open-shift-input.ts";
 import { formatSignedMinor } from "./close-shift-input.ts";
 import { formatReceiptDate } from "./receipt-view.ts";

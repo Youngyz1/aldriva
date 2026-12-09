@@ -6,7 +6,7 @@ import { logPosError, mapPosError, posFail, posOk, type PosActionResult } from "
 import { clampLimit, isUuid } from "@/lib/pos/input";
 import { formatMinorForDisplay } from "@/lib/pos/open-shift-input";
 import { formatReceiptDate } from "@/lib/pos/receipt-view";
-import { cashStatement, shiftRowView, sumPaymentsByMethod, type ShiftReportRaw, type PaymentTotals, type CashStatement, type ShiftReportRowBase, type ShiftReportRowWithCash } from "@/lib/pos/shift-report";
+import { cashStatement, isSafeCursorTimestamp, shiftRowView, sumPaymentsByMethod, type ShiftReportRaw, type PaymentTotals, type CashStatement, type ShiftReportRowBase, type ShiftReportRowWithCash } from "@/lib/pos/shift-report";
 
 type ShiftStatus = "closed" | "force_closed";
 
@@ -50,9 +50,7 @@ function parseCursor(cursor: unknown): { closedAt: string; id: string } | null {
   if (idx <= 0 || idx === cursor.length - 1) return null;
   const closedAt = cursor.slice(0, idx);
   const id = cursor.slice(idx + 1);
-  if (!/^\d{4}-\d{2}-\d{2}T/.test(closedAt)) return null;
-  const t = new Date(closedAt).getTime();
-  if (!Number.isFinite(t)) return null;
+  if (!isSafeCursorTimestamp(closedAt)) return null;
   if (!isUuid(id)) return null;
   return { closedAt, id };
 }
@@ -154,7 +152,10 @@ export async function listClosedPosShifts(input: {
   if (input.registerId) query = query.eq("register_id", input.registerId);
   if (input.from) query = query.gte("closed_at", input.from);
   if (input.to) query = query.lte("closed_at", input.to);
-  if (cursor) query = query.or(`closed_at.lt.${cursor.closedAt},and(closed_at.eq.${cursor.closedAt},id.lt.${cursor.id})`);
+  if (cursor) {
+    // closedAt is validated by isSafeCursorTimestamp; quoting prevents filter injection.
+    query = query.or(`closed_at.lt."${cursor.closedAt}",and(closed_at.eq."${cursor.closedAt}",id.lt.${cursor.id})`);
+  }
 
   const { data, error } = await query;
   if (error) {
