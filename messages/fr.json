@@ -2925,7 +2925,8 @@
     "shiftsSalesTruncated": "Affichage des 100 ventes les plus récentes.",
     "shiftsReceipt": "Reçu",
     "shiftsNotCompleted": "Non terminée",
-    "currencyLockedNote": "La devise ne peut plus être modifiée après la première vente ou le premier quart."
+    "currencyLockedNote": "La devise ne peut plus être modifiée après la première vente ou le premier quart.",
+    "registerInUse": "Occupée"
   },
   "Workforce": {
     "wfTitle": "Effectifs",
