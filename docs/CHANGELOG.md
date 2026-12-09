@@ -12,6 +12,13 @@
 
 # Aldriva - Platform Changelog & Evolution History
 
+## [2026-12-09] - R3b/R3c service, menu, and product photo galleries
+
+- Added shared per-photo label, description, and alt editing to services, menu items, and the existing eight-photo product list; saves validate photo hosts, HTTPS, duplicates, list size, metadata bounds, and detail-key membership while pruning removed-photo details.
+- Added optional service location fields with shared bounds validation and private service → main branch → business fallback; public output shows only the rental formatter's location string.
+- Public offering, embed, catalog, and detail readers now expose safe cover-first galleries and filtered detail maps. Profile cards plus service, menu, storefront item, and product detail views use the shared gallery. The menu profile card keeps its `?item={id}` link.
+- Five focused test files, changed-file ESLint, and targeted TypeScript pass. Browser visual review remains unavailable because localhost socket access was denied. No SQL, migration, or payment code changed.
+
 ## [2026-12-09] - R3a city-only rental locations and fleet card copy
 
 - Restricted public rental location lines to city, then region/state, then country from vehicle → branch → business; profile fallback now uses the same safe formatter. Booking lookup continues to show full branch addresses.

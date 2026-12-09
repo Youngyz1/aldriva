@@ -3,7 +3,9 @@
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { createSlug } from "@/lib/slug";
 import { revalidatePath } from "next/cache";
-import { MAX_IMAGES, MAX_PREVIEW_IMAGES } from "@/lib/products-constants";
+import { MAX_PREVIEW_IMAGES } from "@/lib/products-constants";
+import { pruneRentalPhotoDetails } from "@/lib/rental-photo-details.mjs";
+import { validateItemPhotoList, validateItemPhotoMetadata } from "@/lib/item-photo-validation";
 import {
   isDigitalProductType,
   isValidLicense,
@@ -68,6 +70,7 @@ export type ProductInput = {
   name: string;
   description: string;
   images?: string[];
+  photo_details?: unknown;
   price_type: "one_time" | "subscription";
   stripe_price_id?: string | null;
   stock_quantity?: number | null;
@@ -192,7 +195,11 @@ export async function createProduct(input: ProductInput) {
     return { success: false, error: "SEO Description cannot exceed 180 characters" };
   }
 
-  const images = (input.images || []).slice(0, MAX_IMAGES);
+  const photoList = validateItemPhotoList(input.images ?? []);
+  if (!photoList.valid) return { success: false, error: photoList.error };
+  const photoDetails = validateItemPhotoMetadata(input.photo_details ?? {}, photoList.urls);
+  if (!photoDetails.valid) return { success: false, error: photoDetails.error };
+  const images = photoList.urls;
 
   const digital = normalizeDigitalFields(input);
   if (!digital.ok) {
@@ -230,6 +237,7 @@ export async function createProduct(input: ProductInput) {
       slug,
       description: trimmedDescription,
       images,
+      photo_details: photoDetails.details,
       price_type: input.price_type,
       stripe_price_id: input.stripe_price_id || null,
       stock_quantity: isDigital ? null : (input.stock_quantity ?? null),
@@ -292,8 +300,21 @@ export async function updateProduct(id: string, input: Partial<ProductInput>) {
     updates.seo_description = input.seo_description || null;
   }
 
-  if (input.images !== undefined) {
-    updates.images = input.images.slice(0, MAX_IMAGES);
+  if (input.images !== undefined || input.photo_details !== undefined) {
+    const { data: existingPhotos } = await supabase
+      .from("products")
+      .select("images, photo_details")
+      .eq("id", id)
+      .eq("owner_id", user.id)
+      .maybeSingle();
+    if (!existingPhotos) return { success: false, error: "Product not found" };
+    const photoList = validateItemPhotoList(input.images ?? existingPhotos.images ?? []);
+    if (!photoList.valid) return { success: false, error: photoList.error };
+    const detailInput = input.photo_details ?? pruneRentalPhotoDetails(existingPhotos.photo_details, photoList.urls);
+    const photoDetails = validateItemPhotoMetadata(detailInput, photoList.urls);
+    if (!photoDetails.valid) return { success: false, error: photoDetails.error };
+    if (input.images !== undefined) updates.images = photoList.urls;
+    updates.photo_details = photoDetails.details;
   }
 
   const digital = normalizeDigitalFields(input);

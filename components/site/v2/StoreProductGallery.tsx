@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { PhotoGallery, type PhotoGalleryPhoto } from "@/components/shared/PhotoGallery";
 
 /**
  * StoreProductGallery — product image gallery for site-local Store detail
@@ -9,17 +9,17 @@ import { useState } from "react";
  * than one image exists. Single-image products render exactly as before.
  */
 export function StoreProductGallery({
-  images,
+  photos,
   name,
   unavailableLabel,
+  locale,
 }: {
-  images: string[];
+  photos: readonly PhotoGalleryPhoto[];
   name: string;
   unavailableLabel: string;
+  locale: "en" | "fr";
 }) {
-  const [active, setActive] = useState(0);
-
-  if (images.length === 0) {
+  if (photos.length === 0) {
     return (
       <div className="overflow-hidden rounded-xl border border-[var(--ps-border)] bg-[var(--ps-neutral)]">
         <div className="flex aspect-square items-center justify-center px-8 text-center text-sm text-[var(--ps-muted)]">
@@ -29,53 +29,16 @@ export function StoreProductGallery({
     );
   }
 
-  const current = images[Math.min(active, images.length - 1)];
-
   return (
-    <div>
-      <div className="overflow-hidden rounded-xl border border-[var(--ps-border)] bg-[var(--ps-neutral)]">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          key={current}
-          src={current}
-          alt={name}
-          className="aspect-square w-full object-cover"
-        />
-      </div>
-      {images.length > 1 ? (
-        <div
-          className="mt-3 grid grid-cols-5 gap-2"
-          role="group"
-          aria-label={name}
-        >
-          {images.map((src, index) => {
-            const selected = index === Math.min(active, images.length - 1);
-            return (
-              <button
-                key={`${src}-${index}`}
-                type="button"
-                onClick={() => setActive(index)}
-                aria-pressed={selected}
-                aria-label={`${name} — ${index + 1}`}
-                className={`overflow-hidden rounded-lg border bg-[var(--ps-neutral)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ps-accent-hover)] ${
-                  selected
-                    ? "border-[var(--ps-accent-hover)]"
-                    : "border-[var(--ps-border)]"
-                }`}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={src}
-                  alt=""
-                  aria-hidden="true"
-                  loading="lazy"
-                  className="aspect-square w-full object-cover"
-                />
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-    </div>
+    <PhotoGallery
+      photos={photos}
+      accessibleName={locale === "fr" ? `Photos de ${name}` : `${name} photos`}
+      labels={locale === "fr"
+        ? { galleryLabel: `Photos de ${name}`, photoLabel: "Photo {current} sur {total}", previousPhoto: "Photo précédente", nextPhoto: "Photo suivante" }
+        : { galleryLabel: `${name} photos`, photoLabel: "Photo {current} of {total}", previousPhoto: "Previous photo", nextPhoto: "Next photo" }}
+      aspectRatio="1 / 1"
+      sizes="(max-width: 768px) 100vw, 50vw"
+      classNames={{ frame: "rounded-xl border border-[var(--ps-border)] bg-[var(--ps-neutral)]", image: "object-cover" }}
+    />
   );
 }

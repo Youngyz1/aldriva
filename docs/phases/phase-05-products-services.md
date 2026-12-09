@@ -2,6 +2,14 @@
 
 ---
 
+## 2026-12-09 — R3b/R3c shared photo details and service locations
+
+- Reused `MultiPhotoUploader` for service, menu-item, and existing product eight-photo editing. Save actions validate safe HTTPS URLs, host rules, no duplicates, eight-photo maximum, and detail-map limits/subset; removed photos lose their details. Service/menu covers synchronize to the first saved URL, while the service hero column follows the second gallery URL.
+- The product editor's eight-photo list is `products.images`. Its existing `cover_image_url` remains the separate digital-product cover; migration 319's validator also allows detail keys from `images`, `preview_images`, or that cover column.
+- Service location fields use migration 317/319 database bounds and shared location validation. Public services show only the rental formatter's service → active main branch → business location string; street address, label, and coordinates remain private.
+- Public readers now return safe cover-first, deduplicated `photoUrls` (maximum eight) and detail maps. Profile cards and public service/menu/product detail views use shared `PhotoGallery`; the menu profile action retains `?item={id}`.
+- User reports migrations 317 and 319 applied. No SQL/migration edits were made. Five focused test files, changed-file ESLint, and targeted TypeScript pass. Browser review remains unverified because localhost socket access was denied.
+
 ## 2026-12-08 — Multi-photo foundation draft
 
 - Drafted migration 317 to add `menu_items.image_urls` and `services.image_urls` beside the existing `image_url` cover fields. Product lists already exist and remain out of scope. The migration also adds `vehicle_categories.photo_urls`; individual vehicles, service categories, service tiers, and menu options remain out of scope because they are staff-only or subordinate catalog choices without an independent gallery requirement.

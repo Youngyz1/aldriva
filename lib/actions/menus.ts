@@ -3,7 +3,6 @@
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { requireTenantContext } from "@/lib/tenant-context";
-import { safeImageSrc } from "@/lib/image-url";
 import { revalidatePath } from "next/cache";
 import {
   validatePromoPrice,
@@ -11,6 +10,8 @@ import {
   type MenuItemOptionGroup,
 } from "@/lib/menu-pricing";
 import { DIETARY_TAGS, MENU_ALLERGENS } from "@/lib/menu-option-taxonomy";
+import { pruneRentalPhotoDetails } from "@/lib/rental-photo-details.mjs";
+import { validateItemPhotoList, validateItemPhotoMetadata } from "@/lib/item-photo-validation";
 
 const NAME_MAX = 80;
 const DESC_MAX = 500;
@@ -33,13 +34,6 @@ function validatePrice(v: unknown): string | null {
   if (v === undefined || v === null || v === "") return "Price is required";
   const n = Number(v);
   if (!Number.isFinite(n) || n < 0 || n > PRICE_MAX) return `Price must be 0–${PRICE_MAX}`;
-  return null;
-}
-function validateImageUrl(url: unknown): string | null {
-  if (!url) return null;
-  if (typeof url !== "string") return "Image URL must be string";
-  if (url.length > 2048) return "Image URL too long";
-  if (!safeImageSrc(url)) return "Invalid image URL";
   return null;
 }
 function validatePosition(v: unknown): string | null {
@@ -183,6 +177,8 @@ export async function createMenuItem(
     promo_price?: number | null;
     is_sold_out?: boolean;
     image_url?: string | null;
+    image_urls?: string[];
+    photo_details?: unknown;
     dietary_tags?: string[];
     allergens?: string[];
     modifiers?: { name: string; price_delta: number }[];
@@ -204,13 +200,16 @@ export async function createMenuItem(
   const priceErr = validatePrice(input.price);
   if (priceErr) return { success: false, error: priceErr };
 
+  const photoList = validateItemPhotoList(input.image_urls ?? (input.image_url ? [input.image_url] : []));
+  if (!photoList.valid) return { success: false, error: photoList.error };
+  const photoDetails = validateItemPhotoMetadata(input.photo_details ?? {}, photoList.urls);
+  if (!photoDetails.valid) return { success: false, error: photoDetails.error };
+
   if (input.promo_price !== undefined && input.promo_price !== null) {
     const promoErr = validatePromoPrice(input.promo_price, Number(input.price));
     if (promoErr) return { success: false, error: promoErr };
   }
 
-  const imgErr = validateImageUrl(input.image_url);
-  if (imgErr) return { success: false, error: imgErr };
   const dtErr = validateTags(input.dietary_tags, DIETARY_TAGS, "dietary_tags");
   if (dtErr) return { success: false, error: dtErr };
   const alErr = validateTags(input.allergens, MENU_ALLERGENS, "allergens");
@@ -228,7 +227,7 @@ export async function createMenuItem(
   const { data: section } = await admin.from("menu_sections").select("id, organizer_id").eq("id", sectionId).eq("organizer_id", organizerId).maybeSingle();
   if (!section) return { success: false, error: "Section not found or not owned by tenant" };
 
-  const sanitizedImage = input.image_url ? safeImageSrc(input.image_url) || null : null;
+  const sanitizedImage = photoList.urls[0] ?? null;
   let position = input.position;
   if (position === undefined || position === null) {
     const { data: maxRow } = await admin.from("menu_items").select("position").eq("section_id", sectionId).order("position", { ascending: false }).limit(1).maybeSingle();
@@ -247,6 +246,8 @@ export async function createMenuItem(
     promo_price: input.promo_price !== undefined && input.promo_price !== null ? Number(input.promo_price) : null,
     is_sold_out: input.is_sold_out ?? false,
     image_url: sanitizedImage,
+    image_urls: photoList.urls,
+    photo_details: photoDetails.details,
     dietary_tags: input.dietary_tags || [],
     allergens: input.allergens || [],
     modifiers: input.modifiers || [],
@@ -271,6 +272,8 @@ export async function updateMenuItem(
     promo_price?: number | null;
     is_sold_out?: boolean;
     image_url?: string | null;
+    image_urls?: string[];
+    photo_details?: unknown;
     dietary_tags?: string[];
     allergens?: string[];
     modifiers?: { name: string; price_delta: number }[];
@@ -287,6 +290,29 @@ export async function updateMenuItem(
   }
   const admin = createSupabaseAdmin();
   const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (input.image_urls !== undefined || input.image_url !== undefined || input.photo_details !== undefined) {
+    const { data: existingPhotos } = await admin
+      .from("menu_items")
+      .select("image_url, image_urls, photo_details")
+      .eq("id", itemId)
+      .eq("section_id", sectionId)
+      .eq("organizer_id", organizerId)
+      .maybeSingle();
+    if (!existingPhotos) return { success: false, error: "Menu item not found" };
+    const photoInput = input.image_urls ?? (input.image_url !== undefined
+      ? (input.image_url ? [input.image_url] : [])
+      : (Array.isArray(existingPhotos.image_urls) && existingPhotos.image_urls.length
+        ? existingPhotos.image_urls
+        : existingPhotos.image_url ? [existingPhotos.image_url] : []));
+    const photoList = validateItemPhotoList(photoInput);
+    if (!photoList.valid) return { success: false, error: photoList.error };
+    const detailInput = input.photo_details ?? pruneRentalPhotoDetails(existingPhotos.photo_details, photoList.urls);
+    const photoDetails = validateItemPhotoMetadata(detailInput, photoList.urls);
+    if (!photoDetails.valid) return { success: false, error: photoDetails.error };
+    updates.image_urls = photoList.urls;
+    updates.image_url = photoList.urls[0] ?? null;
+    updates.photo_details = photoDetails.details;
+  }
   if (input.name !== undefined) {
     const e = validateName(input.name);
     if (e) return { success: false, error: e };
@@ -331,11 +357,6 @@ export async function updateMenuItem(
     updates.is_sold_out = Boolean(input.is_sold_out);
   }
 
-  if (input.image_url !== undefined) {
-    const e = validateImageUrl(input.image_url);
-    if (e) return { success: false, error: e };
-    updates.image_url = input.image_url ? safeImageSrc(input.image_url) || null : null;
-  }
   if (input.dietary_tags !== undefined) {
     const e = validateTags(input.dietary_tags, DIETARY_TAGS, "dietary_tags");
     if (e) return { success: false, error: e };
