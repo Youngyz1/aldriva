@@ -8,7 +8,7 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
 
-DO \$
+DO $
 BEGIN
   IF to_regclass('public.pos_sales') IS NULL
      OR to_regclass('public.pos_sale_items') IS NULL
@@ -25,7 +25,7 @@ BEGIN
     RAISE EXCEPTION 'MIGRATION_321_PRECONDITION: pos_void_sale already exists';
   END IF;
 END
-\$;
+$;
 
 CREATE FUNCTION public.pos_void_sale(
   p_business_id uuid,
@@ -36,7 +36,7 @@ CREATE FUNCTION public.pos_void_sale(
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'public', 'pg_temp'
-AS \$
+AS $
 DECLARE
   v_uid uuid;
   v_reason text;
@@ -44,7 +44,6 @@ DECLARE
   v_shift public.pos_shifts%ROWTYPE;
   v_restock_count integer := 0;
   r record;
-  v_voided_idempotency_key text;
 BEGIN
   v_uid := auth.uid();
   IF v_uid IS NULL THEN
@@ -82,19 +81,6 @@ BEGIN
   END IF;
 
   IF v_sale.status = 'voided' THEN
-    SELECT (a.details ->> 'idempotency_key') INTO v_voided_idempotency_key
-      FROM public.pos_audit_logs a
-     WHERE a.business_id = p_business_id
-       AND a.event_type = 'pos.sale.void'
-       AND a.entity_type = 'pos_sales'
-       AND a.entity_id = p_sale_id
-       AND a.actor_user_id = v_uid
-       AND (a.details ->> 'idempotency_key') = p_idempotency_key
-     ORDER BY a.occurred_at DESC
-     LIMIT 1;
-    IF v_voided_idempotency_key IS NOT NULL THEN
-      RETURN jsonb_build_object('id', v_sale.id, 'status', v_sale.status, 'replayed', true);
-    END IF;
     RETURN jsonb_build_object('id', v_sale.id, 'status', v_sale.status, 'replayed', true);
   END IF;
 
@@ -118,6 +104,7 @@ BEGIN
      WHERE x.sale_id = v_sale.id
        AND x.business_id = p_business_id
        AND x.stock_applied = true
+       AND x.stock_anomaly_type IS NULL
        AND x.is_inventory_tracked = true
        AND x.inventory_item_id IS NOT NULL
        AND x.location_id IS NOT NULL
@@ -138,6 +125,7 @@ BEGIN
      WHERE x.sale_id = v_sale.id
        AND x.business_id = p_business_id
        AND x.stock_applied = true
+       AND x.stock_anomaly_type IS NULL
        AND x.is_inventory_tracked = true
        AND x.inventory_item_id IS NOT NULL
        AND x.location_id IS NOT NULL
@@ -179,7 +167,7 @@ BEGIN
 
   RETURN jsonb_build_object('id', v_sale.id, 'status', 'voided', 'replayed', false);
 END
-\$;
+$;
 
 ALTER FUNCTION public.pos_void_sale(uuid, uuid, text, text) OWNER TO postgres;
 
@@ -187,7 +175,7 @@ REVOKE ALL ON FUNCTION public.pos_void_sale(uuid, uuid, text, text)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.pos_void_sale(uuid, uuid, text, text) TO authenticated;
 
-DO \$
+DO $
 BEGIN
   IF to_regprocedure('public.pos_void_sale(uuid,uuid,text,text)') IS NULL THEN
     RAISE EXCEPTION 'MIGRATION_321_POSTCONDITION: pos_void_sale missing';
@@ -198,7 +186,7 @@ BEGIN
     RAISE EXCEPTION 'MIGRATION_321_POSTCONDITION: grants are not as expected on pos_void_sale';
   END IF;
 END
-\$;
+$;
 
 COMMIT;
 NOTIFY pgrst, 'reload schema';
