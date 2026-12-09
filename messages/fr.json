@@ -3300,7 +3300,10 @@
         "rateLimited": "Trop de demandes de devis. Patientez un instant avant de réessayer.",
         "categoryNotFound": "Cette catégorie de véhicule n’est plus disponible.",
         "vehicleUnavailable": "Cette voiture est réservée à ces dates. Choisissez une autre voiture disponible."
-      }
+      },
+      "paymentChoiceLabel": "Comment souhaitez-vous payer ?",
+      "paymentChoiceOnline": "Payer en ligne maintenant",
+      "paymentChoicePickup": "Payer au retrait"
     },
     "vehiclePreview": {
       "heading": "Voiture sélectionnée",

@@ -3978,6 +3978,9 @@ export async function BlockRenderer({
           bookedDates: formT("bookedDates"),
           moreVehicles: formT("moreVehicles"),
           fromDailyRate: formT("fromDailyRate", { price: "{price}" }),
+          paymentChoiceLabel: formT("paymentChoiceLabel"),
+          paymentChoiceOnline: formT("paymentChoiceOnline"),
+          paymentChoicePickup: formT("paymentChoicePickup"),
           actionErrors: { vehicle_unavailable: formT("actionErrors.vehicle_unavailable") },
           quoteErrors: { vehicleUnavailable: formT("quoteErrors.vehicleUnavailable") },
         };

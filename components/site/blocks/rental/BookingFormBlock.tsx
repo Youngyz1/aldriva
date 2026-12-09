@@ -31,6 +31,10 @@ import {
   type RentalQuote,
   type PublicRentalVehicle,
 } from "@/lib/actions/rental-public";
+import {
+  offersPaymentChoice,
+  type PaymentChoice,
+} from "@/lib/rental/payment-choice";
 
 interface BookingFormBlockProps {
   rentalConfig?: StorefrontRentalConfig;
@@ -119,6 +123,9 @@ export interface RentalBookingFormLabels {
   submitRequest: string;
   perDay: string;
   fromDailyRate: string;
+  paymentChoiceLabel: string;
+  paymentChoiceOnline: string;
+  paymentChoicePickup: string;
   actionErrors: Record<string, string>;
   quoteErrors: Record<string, string>;
 }
@@ -186,6 +193,9 @@ const ENGLISH_LABELS: RentalBookingFormLabels = {
   submitRequest: "Submit Booking Request",
   perDay: "day",
   fromDailyRate: "From {price} / day",
+  paymentChoiceLabel: "How would you like to pay?",
+  paymentChoiceOnline: "Pay online now",
+  paymentChoicePickup: "Pay at pickup",
   actionErrors: {
     invalid_submission: "Invalid submission detected.",
     rate_limited: "Too many booking requests. Please wait a moment before trying again.",
@@ -302,6 +312,7 @@ export function BookingFormBlock({
   const [driverLicenseCountry, setDriverLicenseCountry] = useState("US");
   const [driverDob, setDriverDob] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const [paymentChoice, setPaymentChoice] = useState<PaymentChoice>("online");
   const [hp, setHp] = useState("");
 
   // Live Quote & UI State
@@ -321,6 +332,12 @@ export function BookingFormBlock({
   const settings = rentalConfig?.settings;
   const requireLicenseDob = settings?.requireLicenseDob ?? true;
   const minDriverAge = settings?.minDriverAge ?? 21;
+  const showPaymentChoice = settings
+    ? offersPaymentChoice({
+        paymentPolicy: settings.paymentPolicy,
+        allowPayAtPickup: settings.allowPayAtPickup,
+      })
+    : false;
   const useServerQuoteErrors = !labels;
   const formatMoney = (amount: number, currency: string) => {
     if (!currencyLocale) return `$${amount.toFixed(2)}`;
@@ -446,6 +463,7 @@ export function BookingFormBlock({
           driverDob: driverDob || null,
           termsAccepted,
           hp,
+          ...(showPaymentChoice ? { paymentChoice } : {}),
         });
 
         if (!result.success) {
@@ -974,6 +992,47 @@ export function BookingFormBlock({
               {copy.terms.replace("{minAge}", String(minDriverAge))}
             </label>
           </div>
+
+          {showPaymentChoice && (
+            <fieldset className="space-y-3 pt-2">
+              <legend className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                {copy.paymentChoiceLabel}
+              </legend>
+              <div className="space-y-2">
+                <label
+                  htmlFor={`${hpId}-payment-choice-online`}
+                  className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800 dark:border-zinc-700 dark:text-zinc-200"
+                >
+                  <input
+                    id={`${hpId}-payment-choice-online`}
+                    type="radio"
+                    name={`${hpId}-payment-choice`}
+                    value="online"
+                    required
+                    checked={paymentChoice === "online"}
+                    onChange={() => setPaymentChoice("online")}
+                    className="h-4 w-4 shrink-0 border-zinc-300 text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2 dark:border-zinc-600"
+                  />
+                  <span>{copy.paymentChoiceOnline}</span>
+                </label>
+                <label
+                  htmlFor={`${hpId}-payment-choice-pickup`}
+                  className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800 dark:border-zinc-700 dark:text-zinc-200"
+                >
+                  <input
+                    id={`${hpId}-payment-choice-pickup`}
+                    type="radio"
+                    name={`${hpId}-payment-choice`}
+                    value="pickup"
+                    checked={paymentChoice === "pickup"}
+                    onChange={() => setPaymentChoice("pickup")}
+                    className="h-4 w-4 shrink-0 border-zinc-300 text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2 dark:border-zinc-600"
+                  />
+                  <span>{copy.paymentChoicePickup}</span>
+                </label>
+              </div>
+            </fieldset>
+          )}
 
           <div className="pt-4">
             <button

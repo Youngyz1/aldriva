@@ -128,6 +128,7 @@ export interface CreateRentalBookingInput {
   paymentMethod?: "cash" | "card_offline" | "mobile_money" | "card_terminal";
   amountReceived?: number;
   collectDepositNow?: boolean;
+  paymentChoice?: "pickup" | null;
 }
 
 export interface RecordDepositInput {
@@ -337,6 +338,7 @@ export async function createRentalBookingInternal(input: CreateRentalBookingInpu
       p_deposit_required_amount: depositAmount ?? 0,
       p_notes: input.notes ?? null,
       p_expires_at: input.expiresAt ?? null,
+      p_payment_choice: input.paymentChoice ?? null,
     }
   );
 

@@ -3300,7 +3300,10 @@
         "rateLimited": "Too many quote requests. Wait a moment and try again.",
         "categoryNotFound": "This vehicle category is no longer available.",
         "vehicleUnavailable": "This car is booked for those dates. Choose another available car."
-      }
+      },
+      "paymentChoiceLabel": "How would you like to pay?",
+      "paymentChoiceOnline": "Pay online now",
+      "paymentChoicePickup": "Pay at pickup"
     },
     "vehiclePreview": {
       "heading": "Selected car",
