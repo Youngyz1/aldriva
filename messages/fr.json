@@ -3299,7 +3299,8 @@
     "pos_bad_tax_label": "Le libellé de taxe est trop long (40 caractères maximum).",
     "pos_bad_tax_country": "Saisissez un code pays de 2 lettres.",
     "pos_currency_locked": "La devise ne peut plus être modifiée après la première vente ou le premier quart.",
-    "pos_void_not_allowed": "Cette vente ne peut être annulée que si son quart est ouvert et si la vente est finalisée."
+    "pos_void_not_allowed": "Cette vente ne peut être annulée que si son quart est ouvert et si la vente est finalisée.",
+    "pos_refund_not_allowed": "Ce remboursement ne peut pas être effectué. Vérifiez la vente, le quart ouvert et les lignes sélectionnées."
   },
   "PosImportErrors": {
     "unknown": "L’importation n’a pas pu être terminée. Vérifiez le fichier et réessayez.",

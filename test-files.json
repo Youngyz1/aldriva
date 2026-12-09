@@ -478,6 +478,7 @@
   "lib/__tests__/rental-payment-choice.test.cjs",
   "lib/__tests__/item-media.test.cjs",
   "lib/__tests__/pos-void-sale-migration.test.cjs",
+  "lib/__tests__/pos-refunds-migration.test.cjs",
   "lib/pos/__tests__/pos-void-input.test.ts",
   "lib/pos/__tests__/pos-void-ui.test.ts"
 ]
