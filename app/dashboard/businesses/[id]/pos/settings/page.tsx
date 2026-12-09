@@ -3,8 +3,23 @@ import { getCurrentUser } from "@/lib/auth";
 import { assertCanAccessBusinessStaffArea } from "@/lib/entity-authz";
 import { getPosAccess, getPosPermissions } from "@/lib/staff/pos-access-server";
 import { getPosSettings } from "@/lib/actions/pos-settings";
+import { createSupabaseServer } from "@/lib/supabase-server";
 import { PosSettingsForm } from "@/components/pos/PosSettingsForm";
 import { EnsureCashierRoleButton } from "@/components/pos/EnsureCashierRoleButton";
+
+async function isPosCurrencyLocked(businessId: string): Promise<boolean> {
+  try {
+    const supabase = await createSupabaseServer();
+    const [sales, shifts] = await Promise.all([
+      supabase.from("pos_sales").select("id", { count: "exact", head: true }).eq("business_id", businessId).limit(1),
+      supabase.from("pos_shifts").select("id", { count: "exact", head: true }).eq("business_id", businessId).limit(1),
+    ]);
+    if (sales.error || shifts.error) return false;
+    return (sales.count ?? 0) > 0 || (shifts.count ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
 
 export default async function BusinessPosSettingsPage({
   params,
@@ -22,7 +37,10 @@ export default async function BusinessPosSettingsPage({
   if (!access.canView) return notFound();
 
   const permissions = await getPosPermissions(businessId);
-  const settingsResult = await getPosSettings(businessId);
+  const [settingsResult, currencyLocked] = await Promise.all([
+    getPosSettings(businessId),
+    isPosCurrencyLocked(businessId),
+  ]);
   const initialSettings = settingsResult.success ? settingsResult.data : null;
 
   return (
@@ -31,6 +49,7 @@ export default async function BusinessPosSettingsPage({
         businessId={businessId}
         backHref={`/dashboard/businesses/${businessId}/pos`}
         initialSettings={initialSettings}
+        currencyLocked={currencyLocked}
       />
       {permissions.canManage ? (
         <EnsureCashierRoleButton

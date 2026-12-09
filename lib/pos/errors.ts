@@ -7,6 +7,7 @@ export const POS_ERROR_HINTS = [
   "pos_bad_input",
   "pos_bad_payment",
   "pos_count_required",
+  "pos_currency_locked",
   "pos_currency_mismatch",
   "pos_custom_forbidden",
   "pos_discount_forbidden",
@@ -44,6 +45,9 @@ export const POS_EXTRA_ERROR_KEYS = [
   "not_allowed",
   "generic_error",
   "invalid_input",
+  "pos_bad_tax_rate",
+  "pos_bad_tax_label",
+  "pos_bad_tax_country",
 ] as const;
 
 export type MappedPosError = {
@@ -92,6 +96,9 @@ export function mapPosError(error: unknown): MappedPosError {
   const rec = asRecord(error);
   const rawHint = rec?.hint;
   const hint = typeof rawHint === "string" ? rawHint.trim() : "";
+  if (hint === "save_failed") {
+    return { code: "generic_error", messageKey: "generic_error" };
+  }
   if (hint && HINT_SET.has(hint)) {
     if (hint === "pos_stock_short") {
       const stockShort = parsePosStockShortDetail(rec?.details);

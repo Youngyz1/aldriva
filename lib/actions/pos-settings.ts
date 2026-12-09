@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { assertCanAccessBusinessStaffArea } from "@/lib/entity-authz";
 import { normalizePosCurrency, percentStringToBps } from "@/lib/pos/settings";
-import type { ActionResult } from "@/lib/actions/staff-members";
+import { logPosError, mapPosError, posFail, posOk, type PosActionResult } from "@/lib/pos/errors";
 
 export type PosSettings = {
   business_id: string;
@@ -33,9 +33,9 @@ function cleanText(value: unknown): string | null {
   return v.length ? v : null;
 }
 
-export async function getPosSettings(businessId: string): Promise<ActionResult<PosSettings | null>> {
+export async function getPosSettings(businessId: string): Promise<PosActionResult<PosSettings | null>> {
   const auth = await assertCanAccessBusinessStaffArea(businessId);
-  if (!auth.ok) return { success: false, error: auth.error, code: "not_allowed" };
+  if (!auth.ok) return posFail("not_allowed");
 
   const supabase = await createSupabaseServer();
   const { data, error } = await supabase
@@ -44,33 +44,38 @@ export async function getPosSettings(businessId: string): Promise<ActionResult<P
     .eq("business_id", businessId)
     .maybeSingle();
 
-  if (error) return { success: false, error: error.message, code: "read_failed" };
-  return { success: true, data: (data as PosSettings | null) ?? null };
+  if (error) {
+    logPosError("getPosSettings", error);
+    const mapped = mapPosError(error);
+    if (mapped.code === "pos_unknown") return posFail("generic_error");
+    return posFail(mapped.code, mapped.messageKey);
+  }
+  return posOk((data as PosSettings | null) ?? null);
 }
 
 export async function savePosSettings(
   businessId: string,
   input: SavePosSettingsInput
-): Promise<ActionResult<{ saved: true }>> {
+): Promise<PosActionResult<{ saved: true }>> {
   const auth = await assertCanAccessBusinessStaffArea(businessId);
-  if (!auth.ok) return { success: false, error: auth.error, code: "not_allowed" };
+  if (!auth.ok) return posFail("not_allowed");
 
   const currency = normalizePosCurrency(input.currency);
-  if (!currency) return { success: false, error: "Invalid currency.", code: "pos_bad_currency" };
+  if (!currency) return posFail("pos_bad_currency");
 
   const taxRateBps = percentStringToBps(String(input.tax_rate_percent ?? ""));
   if (taxRateBps === null) {
-    return { success: false, error: "Tax rate must be between 0 and 100 with up to 2 decimals.", code: "pos_bad_tax_rate" };
+    return posFail("pos_bad_tax_rate");
   }
 
   const taxLabel = cleanText(input.tax_label);
   if (taxLabel && taxLabel.length > 40) {
-    return { success: false, error: "Tax label is too long.", code: "pos_bad_tax_label" };
+    return posFail("pos_bad_tax_label");
   }
   const rawCountry = cleanText(input.tax_country_code);
   const taxCountry = rawCountry ? rawCountry.toUpperCase() : null;
   if (taxCountry && !/^[A-Z]{2}$/.test(taxCountry)) {
-    return { success: false, error: "Tax country code must be 2 letters.", code: "pos_bad_tax_country" };
+    return posFail("pos_bad_tax_country");
   }
 
   const supabase = await createSupabaseServer();
@@ -86,16 +91,14 @@ export async function savePosSettings(
   });
 
   if (error) {
-    const hint = (error as { hint?: string }).hint;
-    return {
-      success: false,
-      error: hint || error.message || "Could not save POS settings.",
-      code: hint || "save_failed",
-    };
+    logPosError("savePosSettings", error);
+    const mapped = mapPosError(error);
+    if (mapped.code === "pos_unknown") return posFail("generic_error");
+    return posFail(mapped.code, mapped.messageKey);
   }
 
   revalidatePath("/dashboard/org");
   revalidatePath("/dashboard/businesses");
   revalidatePath("/dashboard/inventory");
-  return { success: true, data: { saved: true } };
+  return posOk({ saved: true });
 }
