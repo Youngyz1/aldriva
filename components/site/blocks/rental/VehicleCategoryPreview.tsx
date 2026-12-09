@@ -2,10 +2,13 @@
 
 import { PhotoGallery, type PhotoGalleryClassNames } from "@/components/shared/PhotoGallery";
 import { mapVehicleCategoryPreview } from "@/lib/business-profile-rental-booking.mjs";
+import { IconMapPin } from "@tabler/icons-react";
+import type { RentalPhotoDetails } from "@/lib/rental-photo-details.mjs";
 import type { PublicRentalCategory } from "@/lib/actions/rental-public";
 
 export interface VehicleCategoryPreviewLabels {
   heading: string;
+  location: string;
   dailyRate: string;
   deposit: string;
   specs: string;
@@ -26,6 +29,8 @@ export interface VehicleCategoryPreviewLabels {
 
 type RentalVehiclePreview = Pick<PublicRentalCategory, "id" | "name" | "description" | "dailyRate" | "depositAmount" | "currency" | "specs"> & {
   photoUrls: string[];
+  photoDetails?: Record<string, RentalPhotoDetails>;
+  location?: string | null;
 };
 
 const SPEC_LABELS = ["seats", "transmission", "doors", "luggage", "ac"] as const;
@@ -46,7 +51,11 @@ export function VehicleCategoryPreview({
   const preview = mapVehicleCategoryPreview(category);
   if (!preview) return null;
 
-  const photos = preview.photos.map((url) => ({ url }));
+  const photos = preview.photos.map((url) => ({
+    url,
+    alt: category.photoDetails?.[url]?.alt,
+    label: category.photoDetails?.[url]?.label,
+  }));
   const theme = websiteTheme
     ? {
         card: "rounded-2xl border border-[var(--ps-border)] bg-[var(--ps-surface)] p-3 text-[var(--ps-text)] sm:p-4",
@@ -117,6 +126,12 @@ export function VehicleCategoryPreview({
       <h2 id="vehicle-category-preview-heading" className={`break-words text-lg font-bold ${theme.heading}`}>
         {preview.name}
       </h2>
+      {category.location && (
+        <p className={`mt-2 flex min-w-0 items-start gap-1.5 text-sm ${theme.muted}`}>
+          <IconMapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0"><span className="font-medium">{labels.location}: </span>{category.location}</span>
+        </p>
+      )}
       {preview.description && <p className={`mt-1 whitespace-pre-line text-sm leading-6 ${theme.muted}`}>{preview.description}</p>}
 
       {(preview.dailyRate !== null || (preview.depositAmount !== null && preview.depositAmount > 0)) && (

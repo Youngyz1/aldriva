@@ -3934,7 +3934,7 @@ export async function BlockRenderer({
       {
         const t = await getTranslations("RentalBooking.fleet");
         const labels: RentalFleetLabels = {
-          book: t("book"), noPhoto: t("noPhoto"), from: t("from"), day: t("day"),
+          book: t("book"), location: t("location"), noPhoto: t("noPhoto"), from: t("from"), day: t("day"),
           categoryFilter: t("categoryFilter"), allCategories: t("allCategories"),
           makeFilter: t("makeFilter"), allMakes: t("allMakes"), search: t("search"),
           empty: t("empty"), resetFilters: t("resetFilters"), filter: t("filter"),
@@ -3950,7 +3950,7 @@ export async function BlockRenderer({
       {
         const t = await getTranslations("RentalBooking.fleet");
         const labels: RentalFleetLabels = {
-          book: t("book"), noPhoto: t("noPhoto"), from: t("from"), day: t("day"),
+          book: t("book"), location: t("location"), noPhoto: t("noPhoto"), from: t("from"), day: t("day"),
           categoryFilter: t("categoryFilter"), allCategories: t("allCategories"),
           makeFilter: t("makeFilter"), allMakes: t("allMakes"), search: t("search"),
           empty: t("empty"), resetFilters: t("resetFilters"), filter: t("filter"),
@@ -3969,6 +3969,7 @@ export async function BlockRenderer({
         const formLabels: Partial<RentalBookingFormLabels> = {
           chooseCar: formT("chooseCar"),
           chooseVehicle: formT("chooseVehicle"),
+          location: formT("location"),
           categoryFilter: formT("categoryFilter"),
           allCategories: formT("allCategories"),
           makeFilter: formT("makeFilter"),
@@ -3987,6 +3988,7 @@ export async function BlockRenderer({
           const t = await getTranslations("RentalBooking.vehiclePreview");
           previewLabels = {
             heading: t("heading"),
+            location: t("location"),
             dailyRate: t("dailyRate"),
             deposit: t("deposit"),
             specs: t("specs"),

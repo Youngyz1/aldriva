@@ -12,6 +12,7 @@ import type { VehicleCategoryRow } from "@/lib/actions/rental-categories";
 import { createVehicleCategory, updateVehicleCategory } from "@/lib/actions/rental-categories";
 import { getRentalCategoryFormInitialValues } from "@/lib/rental-category-form.mjs";
 import { RENTAL_CATEGORY_PHOTO_LIMIT } from "@/lib/rental-category-photos.mjs";
+import { pruneRentalPhotoDetails, type RentalPhotoDetails } from "@/lib/rental-photo-details.mjs";
 
 export interface CategoryFormDialogProps {
   organizerId: string;
@@ -45,6 +46,7 @@ export function CategoryFormDialog({
   const [luggage, setLuggage] = useState<number>(initialValues.luggage);
   const [ac, setAc] = useState<boolean>(initialValues.ac);
   const [photoUrls, setPhotoUrls] = useState<string[]>(initialValues.photoUrls);
+  const [photoDetails, setPhotoDetails] = useState<Record<string, RentalPhotoDetails>>(initialValues.photoDetails);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -62,6 +64,7 @@ export function CategoryFormDialog({
     setLuggage(initialValues.luggage);
     setAc(initialValues.ac);
     setPhotoUrls(initialValues.photoUrls);
+    setPhotoDetails(initialValues.photoDetails);
     setError(null);
   }, [open, initialValues]);
 
@@ -80,6 +83,11 @@ export function CategoryFormDialog({
     duplicate: t("duplicate"),
     moved: (index: number) => t("moved", { index }),
     removed: t("removed"),
+    details: {
+      label: t("detailLabel"),
+      description: t("detailDescription"),
+      alt: t("detailAlt"),
+    },
     upload: {
       queued: t("queued"),
       processing: t("processing"),
@@ -97,6 +105,8 @@ export function CategoryFormDialog({
     if (message === "photo_list_too_many") return t("tooMany");
     if (message === "photo_list_duplicate") return t("duplicate");
     if (message === "photo_list_invalid_url") return t("invalidUrl");
+    if (message === "photo_details_not_in_list" || message === "photo_details_invalid" || message === "photo_details_too_many") return t("detailsInvalid");
+    if (message?.startsWith("photo_details_")) return t("detailTooLong");
     return message || fallback;
   };
 
@@ -151,6 +161,7 @@ export function CategoryFormDialog({
           currency,
           specs,
           photoUrls,
+          photoDetails,
         });
         if (res.success && res.data) {
           onSaved(res.data);
@@ -170,6 +181,7 @@ export function CategoryFormDialog({
           currency,
           specs,
           photoUrls,
+          photoDetails,
         });
         if (res.success && res.data) {
           onSaved(res.data);
@@ -219,8 +231,11 @@ export function CategoryFormDialog({
               value={photoUrls}
               onChange={(urls) => {
                 setPhotoUrls(urls);
+                setPhotoDetails((current) => pruneRentalPhotoDetails(current, urls));
                 setError(null);
               }}
+              details={photoDetails}
+              onDetailsChange={(details) => setPhotoDetails(details)}
               bucket="cms-media"
               folder={`rental-categories/${organizerId}`}
               maxPhotos={RENTAL_CATEGORY_PHOTO_LIMIT}

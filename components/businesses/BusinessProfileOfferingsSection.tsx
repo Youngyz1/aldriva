@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRef, useState, type KeyboardEvent } from "react";
+import { IconMapPin } from "@tabler/icons-react";
 import type { BusinessProfileOffering, BusinessProfileOfferingGroup } from "@/lib/business-profile-offerings";
 
 type Labels = {
@@ -23,6 +24,7 @@ type Labels = {
   enquireWhatsApp: string;
   callToEnquire: string;
   imageFallback: string;
+  location: string;
   categoryFilter: string;
   allCategories: string;
   makeFilter: string;
@@ -87,7 +89,7 @@ function OfferingCard({ item, businessName, logoUrl, labels }: {
         {item.imageUrl ? (
           <Image
             src={item.imageUrl}
-            alt={`${item.title} — ${businessName}`}
+            alt={item.photoDetails?.[item.imageUrl]?.alt?.trim() || `${item.title} — ${businessName}`}
             fill
             unoptimized
             sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 340px"
@@ -106,6 +108,7 @@ function OfferingCard({ item, businessName, logoUrl, labels }: {
       <div className="flex flex-1 flex-col p-4 sm:p-5">
         {item.eyebrow && <p className="text-xs font-bold uppercase tracking-wide text-orange-800">{item.eyebrow}</p>}
         <h4 className="mt-1 break-words text-lg font-bold leading-6 text-zinc-950">{item.title}</h4>
+        {item.location && <p className="mt-2 flex min-w-0 items-start gap-1.5 text-sm text-zinc-600"><IconMapPin aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" /><span className="min-w-0"><span className="font-medium">{labels.location}: </span>{item.location}</span></p>}
         {item.description && <p className="mt-2 line-clamp-3 text-sm leading-6 text-zinc-700">{item.description}</p>}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           {item.priceKind === "amount" && item.priceText ? (

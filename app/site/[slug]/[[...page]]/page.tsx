@@ -73,6 +73,7 @@ import { MobileTabBar } from "@/components/site/v2/MobileTabBar";
 import { DraftPreviewBanner } from "@/components/site/DraftPreviewBanner";
 import type { StorefrontRentalConfig } from "@/components/site/blocks/rental/types";
 import { listPublicRentalCategories, listPublicRentalBranches, listPublicRentalVehicles } from "@/lib/actions/rental-public";
+import { resolveRentalVehicleLocation } from "@/lib/rental-public-vehicles.mjs";
 import { getRentalSettings } from "@/lib/actions/rental-settings";
 import { TABLE_CONTEXT_COOKIE, type TableContextPayload } from "@/lib/table-qr";
 import { safeImageSrc } from "@/lib/image-url";
@@ -209,13 +210,16 @@ export async function resolveWebsiteAndPage(
   // business's country (CI → XOF), else USD so legacy sites never change.
   const { data: countryRow } = await supabaseAdmin
     .from("businesses")
-    .select("id, country, industry, category, business_type, offerings, table_ordering_mode, created_at")
+    .select("id, address, city, state, country, industry, category, business_type, offerings, table_ordering_mode, created_at")
     .eq("organizer_id", website.tenant_id)
     .order("created_at", { ascending: true })
     .limit(1)
     .maybeSingle();
   const linkedBusiness = countryRow as {
     id?: string | null;
+    address?: string | null;
+    city?: string | null;
+    state?: string | null;
     country?: string | null;
     industry?: string | null;
     category?: string | null;
@@ -796,6 +800,11 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
       listPublicRentalBranches(bizId),
       getRentalSettings(orgId, bizId),
     ]);
+    const businessLocation = resolveRentalVehicleLocation(null, null, linkedBusiness);
+    const rentalVehiclesWithLocation = rentalVehicles.map((vehicle) => ({
+      ...vehicle,
+      location: vehicle.location || businessLocation,
+    }));
 
     rentalConfig = {
       enabled: true,
@@ -809,7 +818,7 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
       currency: currency || "USD",
       settings: rentalSettings,
       categories: rentalCategories,
-      vehicles: rentalVehicles,
+      vehicles: rentalVehiclesWithLocation,
       branches: rentalBranches,
     };
   }

@@ -12,6 +12,18 @@
 
 # Aldriva - Platform Changelog & Evolution History
 
+## [2026-12-09] - R3a city-only rental locations and fleet card copy
+
+- Restricted public rental location lines to city, then region/state, then country from vehicle → branch → business; profile fallback now uses the same safe formatter. Booking lookup continues to show full branch addresses.
+- Localized fleet availability text and active-locale short dates in EN/FR. Split plates and availability into separate rows with truncation for long plates and wrapping high-contrast availability text. No booking/status logic changed.
+
+## [2026-12-09] - Rental photo details, vehicle location, and lookup label
+
+- Added per-photo label, description, and alt text for rental vehicles and categories, including server validation and detail pruning when photos are removed. Vehicle edits synchronize the ordered photo list and legacy cover.
+- Added optional vehicle location fields and public item → branch → business fallback. Public vehicle readers return safe, deduplicated photo/location data without plate, VIN, or mileage.
+- Added gallery captions/alt text, location lines on rental cards and previews, and optional vehicle labels on booking lookup pages with duplicate-make-safe titles. Added EN/FR strings.
+- Focused tests pass (40/40), changed-file ESLint passes, and targeted TypeScript passes for 19 changed TS/TSX files. The public booking preview was checked at 320, 375, 768, 1024, and 1280px; EN/FR fit at 320px with no horizontal overflow. Dashboard editor visual review remains unverified without a signed-in preview. No SQL or migrations changed.
+
 ## [2026-12-08] - Stage R2 selected-item locking
 
 - Locked a chosen public service through the general booking form, rejected invalid service IDs, and added a localized active-service chooser for stale links.

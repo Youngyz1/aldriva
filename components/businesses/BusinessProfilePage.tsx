@@ -155,6 +155,7 @@ export async function BusinessProfilePage({ params }: Params) {
     locale,
     contactActions: actions,
     enquiryMessage: (name) => t("offerings.enquireMessage", { name }),
+    businessLocation: { address: business.address, city: business.city, state: business.state, country: business.country },
   });
   const websiteAction = actions.find((action) => action.kind === "website");
   const shareImage = getBusinessShareImage(business.hero_image, business.logo);
@@ -328,6 +329,7 @@ export async function BusinessProfilePage({ params }: Params) {
             enquireWhatsApp: t("offerings.enquireWhatsApp"),
             callToEnquire: t("offerings.callToEnquire"),
             imageFallback: t("offerings.imageFallback"),
+            location: t("location"),
             categoryFilter: t("offerings.categoryFilter"),
             allCategories: t("offerings.allCategories"),
             makeFilter: t("offerings.makeFilter"),
