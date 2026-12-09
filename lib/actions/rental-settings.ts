@@ -27,6 +27,7 @@ export interface RentalSettings {
   paymentLinkHours: number;
   lateFeeGraceMinutes: number;
   lateFeePerDay: number;
+  allowPayAtPickup: boolean;
 }
 
 const WRITE_ROLES: EntityRole[] = ["owner", "admin", "manager"];
@@ -47,6 +48,7 @@ const DEFAULT_SETTINGS: RentalSettings = {
   paymentLinkHours: 48,
   lateFeeGraceMinutes: 60,
   lateFeePerDay: 0,
+  allowPayAtPickup: false,
 };
 
 async function verifyAuth(organizerId: string, allowedRoles: EntityRole[]) {
@@ -71,7 +73,7 @@ export async function getRentalSettings(
     const { data, error } = await admin
       .from("businesses")
       .select(
-        "rental_allocation_mode, rental_confirmation_mode, rental_min_notice_hours, rental_billing_boundary, rental_require_license_dob, rental_min_driver_age, rental_deposit_policy, rental_cancellation_policy, rental_terms, rental_payment_policy, rental_advance_pct, rental_payment_link_hours, rental_late_fee_grace_minutes, rental_late_fee_per_day"
+        "rental_allocation_mode, rental_confirmation_mode, rental_min_notice_hours, rental_billing_boundary, rental_require_license_dob, rental_min_driver_age, rental_deposit_policy, rental_cancellation_policy, rental_terms, rental_payment_policy, rental_advance_pct, rental_payment_link_hours, rental_late_fee_grace_minutes, rental_late_fee_per_day, rental_allow_pay_at_pickup"
       )
       .eq("id", businessId)
       .eq("organizer_id", organizerId)
@@ -100,6 +102,7 @@ export async function getRentalSettings(
       paymentLinkHours: data.rental_payment_link_hours ?? DEFAULT_SETTINGS.paymentLinkHours,
       lateFeeGraceMinutes: Number.isFinite((data as any).rental_late_fee_grace_minutes) ? Number((data as any).rental_late_fee_grace_minutes) : DEFAULT_SETTINGS.lateFeeGraceMinutes,
       lateFeePerDay: Number.isFinite(Number((data as any).rental_late_fee_per_day)) ? Number((data as any).rental_late_fee_per_day) : DEFAULT_SETTINGS.lateFeePerDay,
+      allowPayAtPickup: data.rental_allow_pay_at_pickup === true,
     };
 
     return { settings };
@@ -244,6 +247,7 @@ export async function updateRentalSettings(
       paymentLinkHours: data.rental_payment_link_hours ?? DEFAULT_SETTINGS.paymentLinkHours,
       lateFeeGraceMinutes: Number.isFinite((data as any).rental_late_fee_grace_minutes) ? Number((data as any).rental_late_fee_grace_minutes) : DEFAULT_SETTINGS.lateFeeGraceMinutes,
       lateFeePerDay: Number.isFinite(Number((data as any).rental_late_fee_per_day)) ? Number((data as any).rental_late_fee_per_day) : DEFAULT_SETTINGS.lateFeePerDay,
+      allowPayAtPickup: (data as { rental_allow_pay_at_pickup?: boolean }).rental_allow_pay_at_pickup === true,
     };
 
     return { success: true, settings: updatedSettings };
