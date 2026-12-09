@@ -17,6 +17,7 @@ type Props = {
   settingsReady: boolean;
   registers: PosRegister[];
   openShifts: PosShift[];
+  busyRegisterIds: string[];
   permissions: PosPermissions;
   formOptions: PosRegisterFormOptions | null;
   loadErrorKey: string | null;
@@ -32,6 +33,7 @@ export function PosRegisterPicker({
   settingsReady,
   registers,
   openShifts,
+  busyRegisterIds,
   permissions,
   formOptions,
   loadErrorKey,
@@ -51,6 +53,8 @@ export function PosRegisterPicker({
     }
     return map;
   }, [openShifts]);
+
+  const busyRegisterIdSet = useMemo(() => new Set(busyRegisterIds), [busyRegisterIds]);
 
   const activeRegisters = registers.filter((r) => r.status === "active");
   const archivedRegisters = registers.filter((r) => r.status === "archived");
@@ -129,13 +133,19 @@ export function PosRegisterPicker({
           <div className="space-y-3">
             {activeRegisters.map((register) => {
               const openShift = openShiftByRegisterId.get(register.id) ?? null;
-              const showOpenForm = openFormRegisterId === register.id && !openShift;
+              const busyByOther = !openShift && busyRegisterIdSet.has(register.id);
+              const showOpenForm = openFormRegisterId === register.id && !openShift && !busyByOther;
               return (
                 <div key={register.id} className="rounded-xl border border-zinc-200 p-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-zinc-900">{register.name}</p>
                       <p className="text-sm text-zinc-600">{register.code}</p>
+                      {busyByOther ? (
+                        <span className="mt-2 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
+                          {t("registerInUse")}
+                        </span>
+                      ) : null}
                     </div>
                     {openShift ? (
                       <Link
@@ -144,7 +154,7 @@ export function PosRegisterPicker({
                       >
                         {t("resumeShift")}
                       </Link>
-                    ) : permissions.canShiftOpen && settingsReady && currency ? (
+                    ) : !busyByOther && permissions.canShiftOpen && settingsReady && currency ? (
                       <Button
                         type="button"
                         variant="outline"
@@ -163,7 +173,7 @@ export function PosRegisterPicker({
                     </div>
                   ) : null}
 
-                  {!openShift && !permissions.canShiftOpen ? (
+                  {!openShift && !busyByOther && !permissions.canShiftOpen ? (
                     <p className="mt-3 text-sm text-zinc-500">{t("pickerCannotOpen")}</p>
                   ) : null}
 

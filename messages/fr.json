@@ -2899,7 +2899,8 @@
     "shiftsSalesEmpty": "Aucune vente enregistrée pour ce quart.",
     "shiftsSalesTruncated": "Affichage des 100 ventes les plus récentes.",
     "shiftsReceipt": "Reçu",
-    "shiftsNotCompleted": "Non terminée"
+    "shiftsNotCompleted": "Non terminée",
+    "registerInUse": "Occupée"
   },
   "Workforce": {
     "wfTitle": "Effectifs",

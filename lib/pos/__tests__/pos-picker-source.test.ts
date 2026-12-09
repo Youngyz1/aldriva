@@ -30,6 +30,7 @@ const OPEN_FORM = "components/pos/OpenShiftForm.tsx";
 const CREATE_FORM = "components/pos/CreateRegisterForm.tsx";
 const REGISTER_HOME = "components/pos/PosRegisterHome.tsx";
 const SHIFT_OPEN_SINCE = "components/pos/ShiftOpenSince.tsx";
+const PICKER_DATA = "lib/pos/picker-data.ts";
 
 function tCalls(source: string): string[] {
   const out: string[] = [];
@@ -81,6 +82,23 @@ describe("POS picker source guards", () => {
     assert.ok(source.includes("openPosShift("), "OpenShiftForm missing openPosShift");
   });
 
+  test("busy register badge uses busyRegisterIds and never blocks an own shift", () => {
+    const picker = readText(PICKER);
+    assert.ok(picker.includes("busyRegisterIds: string[]"), "picker prop missing busyRegisterIds");
+    assert.ok(picker.includes("const busyRegisterIdSet = useMemo"), "picker missing busyRegisterIdSet");
+    assert.ok(picker.includes("const busyByOther = !openShift && busyRegisterIdSet.has(register.id);"), "picker missing busyByOther rule");
+    assert.ok(picker.includes('t("registerInUse")'), "picker missing registerInUse badge");
+    assert.ok(picker.includes("!busyByOther && permissions.canShiftOpen"), "open-shift action must be hidden for busy registers");
+    assert.ok(picker.includes("!openShift && !busyByOther && !permissions.canShiftOpen"), "cannot-open note must not show for busy registers");
+    assert.ok(picker.includes("const showOpenForm = openFormRegisterId === register.id && !openShift && !busyByOther;"), "open form must not show for busy registers");
+    assert.ok(picker.includes('t("resumeShift")'), "own shift must still show resume");
+
+    const loader = readText(PICKER_DATA);
+    assert.ok(loader.includes("listBusyPosRegisterIds"), "loader missing busy ids action");
+    assert.ok(loader.includes("const busyRegisterIds = busyRes.success ? busyRes.data : [];"), "loader must degrade busy ids to empty list");
+    assert.ok(!loader.includes("busyRes.messageKey"), "loader must not surface busy-id errors as loadErrorKey");
+  });
+
   test("POS error-key helper is used and not duplicated in client components", () => {
     for (const rel of [PICKER, OPEN_FORM, CREATE_FORM]) {
       const source = readText(rel);
@@ -100,6 +118,8 @@ describe("POS picker source guards", () => {
       assert.equal(typeof fr.Pos[key], "string", `fr Pos.${key} missing/not string`);
       assert.ok(String(fr.Pos[key]).trim().length > 0, `fr Pos.${key} empty`);
     }
+    assert.equal(en.Pos.registerInUse, "In use");
+    assert.equal(fr.Pos.registerInUse, "Occupée");
 
     const files = [PICKER, OPEN_FORM, CREATE_FORM, REGISTER_HOME, SHIFT_OPEN_SINCE];
     for (const rel of files) {

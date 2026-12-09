@@ -177,3 +177,35 @@ export async function closePosShift(input: {
   // No revalidate here: it would re-render the register page and unmount the closed panel.
   return posOk(mapped);
 }
+
+export async function listBusyPosRegisterIds(input: {
+  businessId: string;
+}): Promise<PosActionResult<string[]>> {
+  if (!isUuid(input.businessId)) return posFail("invalid_input");
+  const auth = await assertCanAccessBusinessStaffArea(input.businessId);
+  if (!auth.ok) return posFail("not_allowed");
+
+  const supabase = await createSupabaseServer();
+  const { data, error } = await supabase.rpc("pos_list_busy_registers", {
+    p_business_id: input.businessId,
+  });
+
+  if (error) {
+    const mapped = mapPosError(error);
+    if (mapped.code === "pos_unknown") logPosError("listBusyPosRegisterIds", error);
+    return { success: false, error: mapped.code, code: mapped.code, messageKey: mapped.messageKey, stockShort: mapped.stockShort };
+  }
+
+  const rows = Array.isArray(data) ? data : [];
+  const out: string[] = [];
+  for (const row of rows) {
+    const rec = typeof row === "object" && row !== null && !Array.isArray(row) ? (row as Record<string, unknown>) : null;
+    const id = typeof rec?.register_id === "string" ? rec.register_id : null;
+    if (!id || !isUuid(id)) {
+      console.error("[listBusyPosRegisterIds] code=invalid_shape hint=none");
+      return posFail("generic_error");
+    }
+    out.push(id);
+  }
+  return posOk(out);
+}

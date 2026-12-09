@@ -2899,7 +2899,8 @@
     "shiftsSalesEmpty": "No sales recorded for this shift.",
     "shiftsSalesTruncated": "Showing the 100 most recent sales.",
     "shiftsReceipt": "Receipt",
-    "shiftsNotCompleted": "Not completed"
+    "shiftsNotCompleted": "Not completed",
+    "registerInUse": "In use"
   },
   "Workforce": {
     "wfTitle": "Workforce",

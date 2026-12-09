@@ -31,6 +31,7 @@ export default async function BusinessPosPage({
       settingsReady={data.settings !== null}
       registers={data.registers}
       openShifts={data.openShifts}
+      busyRegisterIds={data.busyRegisterIds}
       permissions={data.permissions}
       formOptions={data.formOptions}
       loadErrorKey={data.loadErrorKey}
