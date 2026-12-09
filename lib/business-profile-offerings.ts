@@ -1,10 +1,31 @@
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { safeImageSrc } from "@/lib/image-url";
 import { buildPublicItemPhotoDetails, buildPublicItemPhotoUrls } from "@/lib/item-photo-gallery.mjs";
-import { listPublicRentalVehicles, type PublicRentalVehicle } from "@/lib/actions/rental-public";
-import { formatRentalVehicleTitle, resolveRentalVehicleLocation } from "@/lib/rental-public-vehicles.mjs";
+import {
+  getAvailableVehicleIdsForCategory,
+  listPublicRentalCategories,
+  type PublicRentalCategory,
+  type PublicRentalVehicle,
+} from "@/lib/actions/rental-public";
+import {
+  formatRentalVehicleTitle,
+  isBookablePublicRentalVehicle,
+  mapPublicRentalVehicle,
+  readPublicRentalLocationResult,
+  resolveRentalVehicleLocation,
+} from "@/lib/rental-public-vehicles.mjs";
 import type { RentalPhotoDetails } from "@/lib/rental-photo-details.mjs";
 import { formatMoney } from "@/lib/money";
+import { DEFAULT_SITE_TIMEZONE } from "@/lib/date-timezone";
+import { isValidBusinessTimezone } from "@/lib/business-profile-details.mjs";
+import { zonedTimeToUtc } from "@/lib/reservation-slots";
+import {
+  normalizeRentalSearchText,
+  parseRentalSearchParams,
+  serializeRentalSearchParams,
+  validateRentalSearchDates,
+  type RentalSearchParams,
+} from "@/lib/rental-search-rules.mjs";
 import {
   buildCatalogPageHref,
   catalogValuesEqual,
@@ -19,6 +40,7 @@ import {
 import {
   BUSINESS_PROFILE_RENTAL_LIMIT,
   buildBusinessProfileOfferingAction,
+  buildBusinessProfileHref,
   getExplicitBusinessProfileCurrency,
   normalizeBusinessProfileCurrency,
   resolveBusinessProfileOfferingPrice,
@@ -40,6 +62,8 @@ export interface BusinessProfileOffering {
   categoryName?: string;
   make?: string;
   year?: number;
+  transmission?: string;
+  seats?: number;
   priceKind: "amount" | "contact" | "hidden";
   priceText?: string;
   priceIsFrom?: boolean;
@@ -51,6 +75,7 @@ export interface BusinessProfileOfferingGroup {
   type: BusinessProfileOfferingType;
   items: BusinessProfileOffering[];
   filters?: BusinessProfileOfferingFilters;
+  rentalSearch?: RentalSearchView;
 }
 
 export interface BusinessProfileOfferingFilters {
@@ -67,7 +92,22 @@ export interface BusinessProfileOfferingFilters {
   resetHref: string;
   previousHref: string | null;
   nextHref: string | null;
-  active: boolean;
+}
+
+export interface RentalSearchView {
+  actionHref: string;
+  previousHref: string | null;
+  nextHref: string | null;
+  filters: RentalSearchParams;
+  cities: string[];
+  categories: Array<{ id: string; name: string }>;
+  makes: string[];
+  resultCount: number;
+  displayCount: number;
+  hasMore: boolean;
+  totalPages: number;
+  dateError: boolean;
+  hasDateFilter: boolean;
 }
 
 type ContactAction = { kind: string; href: string | null };
@@ -127,6 +167,9 @@ function makeOffering(
     categoryName?: unknown;
     make?: unknown;
     year?: unknown;
+    transmission?: unknown;
+    seats?: unknown;
+    rentalDates?: { start: string; end: string };
   },
 ): BusinessProfileOffering | null {
   const title = cleanText(row.name) || cleanText(row.title);
@@ -146,6 +189,7 @@ function makeOffering(
     website: options.website,
     contactActions: options.contactActions,
     enquiryMessage: options.enquiryMessage(title),
+    rentalDates: options.rentalDates,
   });
   const price = publicPrice(type, options.amount, options.itemCurrency, options.siteCurrency, options.locale);
   return {
@@ -165,6 +209,8 @@ function makeOffering(
       categoryName: cleanText(options.categoryName) || undefined,
       make: cleanText(options.make) || undefined,
       year: typeof options.year === "number" ? options.year : undefined,
+      transmission: cleanText(options.transmission) || undefined,
+      seats: typeof options.seats === "number" && Number.isFinite(options.seats) ? options.seats : undefined,
     } : {}),
     action,
   };
@@ -246,7 +292,6 @@ function makeCatalogGroup(
       }),
       previousHref: result.page > 1 ? pageHref(result.page - 1) : null,
       nextHref: result.page < result.totalPages ? pageHref(result.page + 1) : null,
-      active: false,
     },
   };
 }
@@ -257,7 +302,7 @@ async function getProducts(admin: ReturnType<typeof createSupabaseAdmin>, busine
   try {
     const { data, error } = await admin
       .from("products")
-      .select("id, business_id, name, slug, description, category, images, cover_image_url, photo_details, status, stock_quantity")
+      .select("id, business_id, name, slug, description, category, images, cover_image_url, photo_details, status")
       .eq("business_id", businessId)
       .in("status", ["active", "out_of_stock"])
       .order("created_at", { ascending: false });
@@ -458,16 +503,150 @@ async function getMenuItems(
   }
 }
 
-async function getRentals(organizerId: string, businessId: string, options: {
-  businessSlug?: string; website: WebsiteInfo; contactActions: ContactAction[]; locale: string; enquiryMessage: (name: string) => string;
-  businessLocation?: { address?: string | null; city?: string | null; state?: string | null; country?: string | null };
-}) {
+const RENTAL_SEARCH_READ_PAGE_SIZE = 500;
+const RENTAL_SEARCH_AVAILABILITY_CONCURRENCY = 4;
+
+async function readAllBookableRentalVehicles(
+  admin: ReturnType<typeof createSupabaseAdmin>,
+  organizerId: string,
+  businessId: string,
+  categories: PublicRentalCategory[],
+  businessLocation: { city?: string | null; state?: string | null; country?: string | null },
+  requestedVehicleId?: string,
+): Promise<PublicRentalVehicle[]> {
+  if (!categories.length) return [];
+  const categoryById = new Map(categories.map((category) => [category.id, category]));
+  const categoryIds = [...categoryById.keys()];
+  const fullProjection = "id, business_id, organizer_id, category_id, branch_id, make, model, year, color, photo_url, photo_urls, photo_details, city, region, country, status, is_active";
+  const fallbackProjection = "id, business_id, organizer_id, category_id, branch_id, make, model, year, color, city, region, country, status, is_active";
+
+  const readPages = async (projection: string) => {
+    const rows: Array<Record<string, unknown>> = [];
+    for (let offset = 0; ; offset += RENTAL_SEARCH_READ_PAGE_SIZE) {
+      let query = admin
+        .from("vehicles")
+        .select(projection)
+        .eq("organizer_id", organizerId)
+        .eq("business_id", businessId)
+        .eq("is_active", true)
+        .in("status", ["available", "rented"])
+        .in("category_id", categoryIds)
+        .order("make", { ascending: true })
+        .order("model", { ascending: true })
+        .order("year", { ascending: false })
+        .order("id", { ascending: true });
+      if (requestedVehicleId) query = query.eq("id", requestedVehicleId);
+      const result = await query.range(offset, offset + RENTAL_SEARCH_READ_PAGE_SIZE - 1);
+      if (result.error || !Array.isArray(result.data)) {
+        return { rows: [] as Array<Record<string, unknown>>, error: result.error ?? new Error("Invalid rental search result") };
+      }
+      rows.push(...result.data as unknown as Array<Record<string, unknown>>);
+      if (requestedVehicleId || result.data.length < RENTAL_SEARCH_READ_PAGE_SIZE) return { rows, error: null };
+    }
+  };
+
+  let vehicleResult = await readPages(fullProjection);
+  if (vehicleResult.error && isMissingSchema(vehicleResult.error)) {
+    vehicleResult = await readPages(fallbackProjection);
+  }
+  if (vehicleResult.error) return [];
+
+  const rows = vehicleResult.rows;
+  const branchIds = [...new Set(rows.flatMap((row) => typeof row.branch_id === "string" ? [row.branch_id] : []))];
+  const [branchResult, businessResult] = await Promise.allSettled([
+    branchIds.length
+      ? admin.from("business_branches").select("id, city, state, country").in("id", branchIds)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+    admin.from("businesses").select("city, state, country").eq("id", businessId).maybeSingle(),
+  ]);
+  const branchRows = readPublicRentalLocationResult(branchResult, "branch");
+  const branchById = new Map((Array.isArray(branchRows) ? branchRows : []).map((branch: Record<string, unknown>) => [String(branch.id), branch]));
+  const resolvedBusiness = readPublicRentalLocationResult(businessResult, "business") as Record<string, unknown> | null;
+  const businessSource = resolvedBusiness || businessLocation;
+
+  return rows.flatMap((vehicle) => {
+    const category = categoryById.get(String(vehicle.category_id));
+    if (!category || !isBookablePublicRentalVehicle(vehicle, businessId, organizerId)) return [];
+    const mapped = mapPublicRentalVehicle(vehicle, category, {
+      branch: typeof vehicle.branch_id === "string" ? branchById.get(vehicle.branch_id) : null,
+      business: businessSource,
+    });
+    return mapped ? [mapped as PublicRentalVehicle] : [];
+  });
+}
+
+export async function getBusinessProfileRentalVehicleById(
+  organizerId: string,
+  businessId: string,
+  vehicleId: string,
+  businessLocation: { city?: string | null; state?: string | null; country?: string | null } = {},
+): Promise<PublicRentalVehicle | null> {
+  if (!vehicleId || vehicleId.length > 128) return null;
   try {
-    const vehicles = await listPublicRentalVehicles(organizerId, businessId);
-    return vehicles.slice(0, BUSINESS_PROFILE_RENTAL_LIMIT).flatMap((vehicle: PublicRentalVehicle) => {
+    const admin = createSupabaseAdmin();
+    const categories = (await listPublicRentalCategories(organizerId, businessId))
+      .filter((category) => category.businessId === businessId);
+    const vehicles = await readAllBookableRentalVehicles(admin, organizerId, businessId, categories, businessLocation, vehicleId);
+    return vehicles[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function vehicleTransmission(vehicle: PublicRentalVehicle): string {
+  const value = typeof vehicle.specs?.transmission === "string" ? vehicle.specs.transmission.trim().toLowerCase() : "";
+  return value === "manual" ? "manual" : "automatic";
+}
+
+function vehicleSeats(vehicle: PublicRentalVehicle): number {
+  const seats = Number(vehicle.specs?.seats);
+  return Number.isFinite(seats) && seats > 0 ? seats : 5;
+}
+
+async function getAvailableIdsByCategory(
+  admin: ReturnType<typeof createSupabaseAdmin>,
+  organizerId: string,
+  businessId: string,
+  categoryIdCandidates: string[],
+  startsAt: string,
+  endsAt: string,
+): Promise<Set<string>> {
+  const categoryIds = [...new Set(categoryIdCandidates)];
+  const availableIds = new Set<string>();
+  for (let offset = 0; offset < categoryIds.length; offset += RENTAL_SEARCH_AVAILABILITY_CONCURRENCY) {
+    const batch = categoryIds.slice(offset, offset + RENTAL_SEARCH_AVAILABILITY_CONCURRENCY);
+    const results = await Promise.all(batch.map(async (categoryId) => {
+      try {
+        return await getAvailableVehicleIdsForCategory(admin, { organizerId, businessId, categoryId, startsAt, endsAt });
+      } catch {
+        return new Set<string>();
+      }
+    }));
+    for (const ids of results) for (const id of ids) availableIds.add(id);
+  }
+  return availableIds;
+}
+
+async function getRentals(
+  admin: ReturnType<typeof createSupabaseAdmin>,
+  organizerId: string,
+  businessId: string,
+  options: {
+    businessSlug?: string; website: WebsiteInfo; contactActions: ContactAction[]; locale: string; enquiryMessage: (name: string) => string;
+    businessLocation?: { city?: string | null; state?: string | null; country?: string | null };
+    businessTimezone?: string | null;
+    searchParams?: Record<string, string | string[] | undefined>;
+  },
+) {
+  try {
+    const categories = (await listPublicRentalCategories(organizerId, businessId))
+      .filter((category) => category.businessId === businessId);
+    const vehicles = await readAllBookableRentalVehicles(admin, organizerId, businessId, categories, options.businessLocation || {});
+    if (!vehicles.length) return null;
+
+    const allItems = vehicles.flatMap((vehicle) => {
       const title = formatRentalVehicleTitle(vehicle);
-      const row = { id: vehicle.id, name: title };
-      const offering = makeOffering("rentals", row, {
+      const offering = makeOffering("rentals", { id: vehicle.id, name: title }, {
         image: vehicle.photoUrl,
         description: null,
         amount: vehicle.dailyRate,
@@ -484,16 +663,142 @@ async function getRentals(organizerId: string, businessId: string, options: {
         categoryName: vehicle.categoryName,
         make: vehicle.make,
         year: vehicle.year,
+        transmission: vehicleTransmission(vehicle),
+        seats: vehicleSeats(vehicle),
+      });
+      return offering ? [{ ...offering, photoUrls: vehicle.photoUrls, photoDetails: vehicle.photoDetails, location: vehicle.location }] : [];
+    });
+
+    const cityByNormalized = new Map<string, string>();
+    for (const item of allItems) {
+      const city = item.location?.trim();
+      const normalized = normalizeRentalSearchText(city);
+      if (city && normalized && !cityByNormalized.has(normalized)) cityByNormalized.set(normalized, city);
+    }
+    const cities = [...cityByNormalized.values()].sort((left, right) => left.localeCompare(right));
+    const categoryById = new Map<string, string>();
+    for (const item of allItems) if (item.categoryId && item.categoryName) categoryById.set(item.categoryId, item.categoryName);
+    const categoryOptions = [...categoryById].map(([id, name]) => ({ id, name }));
+    const makes = [...new Set(allItems.map((item) => item.make).filter((value): value is string => Boolean(value)))].sort((a, b) => a.localeCompare(b));
+
+    const requested = parseRentalSearchParams(options.searchParams);
+    const filters: RentalSearchParams = {
+      ...requested,
+      city: cities.find((city) => normalizeRentalSearchText(city) === normalizeRentalSearchText(requested.city)) || "",
+      category: categoryById.has(requested.category) ? requested.category : "",
+      make: makes.find((make) => normalizeRentalSearchText(make) === normalizeRentalSearchText(requested.make)) || "",
+    };
+    const beforeDates = allItems.filter((item) => {
+      if (filters.city && normalizeRentalSearchText(item.location) !== normalizeRentalSearchText(filters.city)) return false;
+      if (filters.category && item.categoryId !== filters.category) return false;
+      if (filters.make && normalizeRentalSearchText(item.make) !== normalizeRentalSearchText(filters.make)) return false;
+      if (filters.transmission && (item.transmission || "automatic") !== filters.transmission) return false;
+      if (filters.seats && (item.seats || 5) < filters.seats) return false;
+      if (filters.q) {
+        const query = normalizeRentalSearchText(filters.q);
+        const searchable = normalizeRentalSearchText([item.title, item.make, item.categoryName, item.location].filter(Boolean).join(" "));
+        if (!searchable.includes(query)) return false;
+      }
+      return true;
+    });
+
+    const timeZone = options.businessTimezone && isValidBusinessTimezone(options.businessTimezone)
+      ? options.businessTimezone
+      : DEFAULT_SITE_TIMEZONE;
+    let dateValidation = validateRentalSearchDates({ start: requested.start, end: requested.end, timeZone });
+    if (dateValidation.hasDateFilter) {
+      const startMs = zonedTimeToUtc(dateValidation.start, "10:00", timeZone);
+      const endMs = zonedTimeToUtc(dateValidation.end, "10:00", timeZone);
+      if (startMs === null || endMs === null) {
+        dateValidation = { valid: false, hasDateFilter: false, error: "malformed", start: "", end: "" };
+      }
+    }
+    filters.start = dateValidation.start;
+    filters.end = dateValidation.end;
+
+    let filtered = beforeDates;
+    if (dateValidation.hasDateFilter) {
+      const startMs = zonedTimeToUtc(dateValidation.start, "10:00", timeZone);
+      const endMs = zonedTimeToUtc(dateValidation.end, "10:00", timeZone);
+      if (startMs !== null && endMs !== null) {
+        const availableIds = await getAvailableIdsByCategory(
+          admin,
+          organizerId,
+          businessId,
+          beforeDates.flatMap((item) => item.categoryId ? [item.categoryId] : []),
+          new Date(startMs).toISOString(),
+          new Date(endMs).toISOString(),
+        );
+        filtered = beforeDates.filter((item) => availableIds.has(item.id));
+      }
+    }
+
+    const resultCount = filtered.length;
+    const displayCount = Math.min(resultCount, BUSINESS_PROFILE_RENTAL_LIMIT);
+    const totalPages = Math.max(1, Math.ceil(displayCount / 24));
+    filters.page = Math.min(filters.page, totalPages) as 1 | 2;
+    const cappedItems = filtered.slice(0, BUSINESS_PROFILE_RENTAL_LIMIT);
+    const pageItems = cappedItems.slice((filters.page - 1) * 24, filters.page * 24);
+    const rentalDates = dateValidation.hasDateFilter
+      ? { start: dateValidation.start, end: dateValidation.end }
+      : undefined;
+    const rentalItems = pageItems.flatMap((item) => {
+      const vehicle = vehicles.find((candidate) => candidate.id === item.id);
+      if (!vehicle) return [];
+      const offering = makeOffering("rentals", { id: vehicle.id, name: item.title }, {
+        image: vehicle.photoUrl,
+        description: null,
+        amount: vehicle.dailyRate,
+        itemCurrency: normalizeBusinessProfileCurrency(vehicle.currency),
+        siteCurrency: null,
+        locale: options.locale,
+        businessSlug: options.businessSlug,
+        website: options.website,
+        contactActions: options.contactActions,
+        enquiryMessage: options.enquiryMessage,
+        availability: "booking",
+        eyebrow: vehicle.categoryName,
+        categoryId: vehicle.categoryId,
+        categoryName: vehicle.categoryName,
+        make: vehicle.make,
+        year: vehicle.year,
+        transmission: vehicleTransmission(vehicle),
+        seats: vehicleSeats(vehicle),
+        rentalDates,
       });
       return offering ? [{
         ...offering,
         photoUrls: vehicle.photoUrls,
         photoDetails: vehicle.photoDetails,
-        location: vehicle.location || resolveRentalVehicleLocation(null, null, options.businessLocation),
+        location: vehicle.location,
       }] : [];
     });
+
+    const actionHref = options.businessSlug ? buildBusinessProfileHref(options.locale, options.businessSlug) : "";
+    const pageHref = (page: number) => {
+      const query = serializeRentalSearchParams(filters, page);
+      return query ? `${actionHref}?${query}` : actionHref;
+    };
+    return {
+      items: rentalItems,
+      rentalSearch: {
+        actionHref,
+        previousHref: filters.page > 1 ? pageHref(filters.page - 1) : null,
+        nextHref: filters.page < totalPages ? pageHref(filters.page + 1) : null,
+        filters,
+        cities,
+        categories: categoryOptions,
+        makes,
+        resultCount,
+        displayCount,
+        hasMore: resultCount > BUSINESS_PROFILE_RENTAL_LIMIT,
+        totalPages,
+        dateError: !dateValidation.valid,
+        hasDateFilter: dateValidation.hasDateFilter,
+      } satisfies RentalSearchView,
+    };
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -507,6 +812,7 @@ export async function getBusinessProfileOfferings(options: {
   businessLocation?: { address?: string | null; city?: string | null; state?: string | null; country?: string | null };
   searchParams?: CatalogSearchSource;
   catalogPath?: string;
+  businessTimezone?: string | null;
 }): Promise<BusinessProfileOfferingGroup[]> {
   let admin: ReturnType<typeof createSupabaseAdmin>;
   try {
@@ -527,24 +833,23 @@ export async function getBusinessProfileOfferings(options: {
   };
   const searchParams = options.searchParams ?? {};
   const catalogPath = options.catalogPath ?? "";
-  const [products, services, menu, rentals] = await Promise.all([
+  const [products, services, menu, rentalsResult] = await Promise.all([
     getProducts(admin, options.businessId, shared, searchParams, catalogPath),
     options.organizerId ? getServices(admin, options.organizerId, shared, searchParams, catalogPath) : Promise.resolve(null),
     options.organizerId ? getMenuItems(admin, options.organizerId, shared, searchParams, catalogPath) : Promise.resolve(null),
-    options.organizerId ? getRentals(options.organizerId, options.businessId, { ...shared, businessLocation: options.businessLocation }) : Promise.resolve([]),
+    options.organizerId ? getRentals(admin, options.organizerId, options.businessId, {
+      ...shared,
+      businessLocation: options.businessLocation,
+      businessTimezone: options.businessTimezone,
+      searchParams,
+    }) : Promise.resolve(null),
   ]);
 
-  const groups = ([
+  const groups: BusinessProfileOfferingGroup[] = ([
     products,
     services,
     menu,
-    { type: "rentals" as const, items: rentals },
+    rentalsResult ? { type: "rentals" as const, items: rentalsResult.items, rentalSearch: rentalsResult.rentalSearch } : null,
   ]).filter((group): group is BusinessProfileOfferingGroup => Boolean(group));
-  const requestedSection = searchParams._catalog_section;
-  const activeType = typeof requestedSection === "string" && groups.some((group) => group.type === requestedSection)
-    ? requestedSection
-    : groups[0]?.type;
-  return groups.map((group) => group.filters
-    ? { ...group, filters: { ...group.filters, active: group.type === activeType } }
-    : group);
+  return groups.filter((group) => group.items.length > 0 || Boolean(group.filters) || (group.type === "rentals" && Boolean(group.rentalSearch)));
 }

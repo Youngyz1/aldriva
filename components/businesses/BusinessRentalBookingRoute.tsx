@@ -13,6 +13,7 @@ import { getCapabilitiesForBusiness } from "@/lib/business-taxonomy";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { buildBusinessProfileActions } from "@/lib/business-profile-rules.mjs";
 import { buildBusinessProfileHref } from "@/lib/business-profile-offerings-rules.mjs";
+import { getBusinessProfileRentalVehicleById } from "@/lib/business-profile-offerings";
 import {
   filterBusinessRentalCategories,
   resolveBusinessRentalBookingAvailability,
@@ -264,7 +265,17 @@ async function BusinessRentalBookingContent({
   ]);
   const categories = filterBusinessRentalCategories(publicCategories, business.id);
   const businessLocation = resolveRentalVehicleLocation(null, null, business);
-  const vehiclesWithLocation = publicVehicles.map((vehicle) => ({
+  const exactRequestedVehicle = vehicleId && organizerId && isRentalBusiness && !publicVehicles.some((vehicle) => vehicle.id === vehicleId)
+    ? await getBusinessProfileRentalVehicleById(organizerId, business.id, vehicleId, {
+      city: business.city,
+      state: business.state,
+      country: business.country,
+    })
+    : null;
+  const bookingVehicles = exactRequestedVehicle
+    ? [...publicVehicles, exactRequestedVehicle]
+    : publicVehicles;
+  const vehiclesWithLocation = bookingVehicles.map((vehicle) => ({
     ...vehicle,
     location: vehicle.location || businessLocation,
   }));

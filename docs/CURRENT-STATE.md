@@ -1,10 +1,18 @@
 # Aldriva - Current Implementation State & Living Status
 
+## 2026-12-09 — R4a business-profile rental search
+
+- The business profile rental section now reads validated GET filters for resolved city, dates, category, make, transmission, seats, text, and page on the server. Filtering runs before the 48-result ceiling; results page at 24, and the native form works without JavaScript.
+- Search dates use the business timezone or `DEFAULT_SITE_TIMEZONE` from `@/lib/date-timezone`, enforce the search-only 30-day and 365-day limits, and call the existing category overlap helper once per distinct category in batches of four. Booking-time checks remain authoritative.
+- Public search rows use a safe vehicle projection and resolve city → region/state → country through vehicle → branch → business. Book links carry only the exact vehicle ID and valid date prefill; the booking route can safely load that exact vehicle beyond the first 48.
+- Focused profile/rental tests pass (20/20), changed-file ESLint passes, targeted TypeScript passes for seven changed TS/TSX entry files, and `git diff --check` passes. Browser review remains unverified because the environment denied access to `localhost:3000`.
+
 ## 2026-12-09 — R4b/R4c business profile catalog search
 
-- **VERIFIED in working tree:** Services, products, and menu offerings on `/businesses/{slug}` now use independent prefixed GET filters, case/accent/whitespace-insensitive matching, a 48-result cap with 24-item pages, counts, EN/FR labels, and links/forms anchored to their section. Service location matching resolves service city → active main branch city → business city → region/country. Public profile location and directions use one city/region/country label without a street address.
-- **VERIFIED by focused tests and ESLint:** 25 related tests pass; changed-file ESLint and `git diff --check` pass. Full TypeScript check is still running.
-- **NEEDS VERIFICATION / checkout gaps:** `normalizeRentalSearchText` and rental pagination links are absent from this `origin/staging` checkout. Catalog search reuses the existing `normalizeSearchQuery`; no rental behavior was changed. There were no rental pagination links available for the requested anchor update.
+- Services, products, and menu offerings on `/businesses/{slug}` use independent prefixed GET filters, case/accent/whitespace-insensitive matching, a 48-result cap with 24-item pages, result counts, EN/FR labels, and forms/pagination anchored to their section. Service locations resolve service city → active main branch city → business city → region/country.
+- The profile's public location and directions use a city/region/country label without a street address. Forms preserve filters for other catalog sections and rentals. The service, product, and menu search rules share the rental normalization helper.
+- **VERIFIED:** the related profile/rental suite passes 32/32; changed-file ESLint and `git diff --check` pass. Full TypeScript reports only two existing errors in the untouched fundraiser page (`@bachs/js` unavailable and an implicit event type).
+- **NEEDS VISUAL VERIFICATION:** browser review remains unavailable because this environment denied access to `localhost:3000`.
 
 ## 2026-12-09 — Ticket tier server-check follow-up
 

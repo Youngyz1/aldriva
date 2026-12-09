@@ -10,7 +10,8 @@ export function parseCatalogSectionParams(params: unknown, section: CatalogSecti
 export function matchesCatalogSearch(query: unknown, fields: unknown): boolean;
 export function catalogValuesEqual(left: unknown, right: unknown): boolean;
 export function uniqueCatalogValues(values: unknown): string[];
-export function getCatalogHiddenParams(params: unknown, currentSection: CatalogSection): CatalogHiddenParam[];
+export function getCatalogHiddenParams(params: unknown, currentSection: CatalogSection | "rentals"): CatalogHiddenParam[];
+export function appendCatalogParamsToHref(href: string, params: CatalogHiddenParam[], anchor?: string): string;
 export function serializeCatalogSearchParams(
   params: unknown,
   section: CatalogSection,

@@ -16,6 +16,7 @@ import { createSupabaseServer } from "@/lib/supabase-server";
 import { buildBusinessProfileActions, getBusinessShareImage, validateBusinessTags } from "@/lib/business-profile-rules.mjs";
 import { formatBusinessTime, getBusinessDayKey, getBusinessOpeningStatus, isValidBusinessTimezone, parseBusinessGallery, parseBusinessOpeningHours, parseBusinessSocialLinks } from "@/lib/business-profile-details.mjs";
 import { resolveRentalVehicleLocation } from "@/lib/rental-public-vehicles.mjs";
+import { getCatalogHiddenParams } from "@/lib/catalog-search-rules.mjs";
 import { safeImageSrc } from "@/lib/image-url";
 import { compactJsonLd, jsonLdScriptValue } from "@/lib/structured-data";
 import { getSiteUrl } from "@/lib/site-url";
@@ -162,6 +163,7 @@ export async function BusinessProfilePage({ params, searchParams }: Params) {
     businessLocation: { city: business.city, state: business.state, country: business.country },
     searchParams: catalogSearchParams,
     catalogPath: `${locale === "en" ? "" : `/${locale}`}/businesses/${encodeURIComponent(business.slug)}`,
+    businessTimezone: business.timezone,
   });
   const websiteAction = actions.find((action) => action.kind === "website");
   const shareImage = getBusinessShareImage(business.hero_image, business.logo);
@@ -311,6 +313,7 @@ export async function BusinessProfilePage({ params, searchParams }: Params) {
           groups={offerings}
           businessName={business.name}
           logoUrl={logo}
+          rentalHiddenParams={getCatalogHiddenParams(catalogSearchParams, "rentals")}
           labels={{
             title: t("offerings.title"),
             products: t("offerings.products"),
@@ -337,6 +340,7 @@ export async function BusinessProfilePage({ params, searchParams }: Params) {
             categoryFilter: t("offerings.categoryFilter"),
             allCategories: t("offerings.allCategories"),
             searchLabel: t("offerings.searchLabel"),
+            rentalSearchLabel: t("offerings.rentalSearchLabel"),
             serviceSearchLabel: t("offerings.serviceSearchLabel"),
             cityFilter: t("offerings.cityFilter"),
             allCities: t("offerings.allCities"),
@@ -350,6 +354,25 @@ export async function BusinessProfilePage({ params, searchParams }: Params) {
             nextPage: t("offerings.nextPage"),
             makeFilter: t("offerings.makeFilter"),
             allMakes: t("offerings.allMakes"),
+            startDate: t("offerings.startDate"),
+            endDate: t("offerings.endDate"),
+            transmissionFilter: t("offerings.transmissionFilter"),
+            allTransmissions: t("offerings.allTransmissions"),
+            automatic: t("offerings.automatic"),
+            manual: t("offerings.manual"),
+            seatsFilter: t("offerings.seatsFilter"),
+            allSeats: t("offerings.allSeats"),
+            fourPassengers: t("offerings.fourPassengers"),
+            fivePassengers: t("offerings.fivePassengers"),
+            sevenPassengers: t("offerings.sevenPassengers"),
+            rentalApplyFilters: t("offerings.rentalApplyFilters"),
+            rentalResetFilters: t("offerings.rentalResetFilters"),
+            rentalChangeFilters: t("offerings.rentalChangeFilters"),
+            emptyResults: t("offerings.emptyResults"),
+            rentalResultCount: t.raw("offerings.rentalResultCount") as string,
+            first48Shown: t.raw("offerings.first48Shown") as string,
+            availabilityConfirmed: t("offerings.availabilityConfirmed"),
+            invalidDates: t("offerings.invalidDates"),
           }}
         />
 

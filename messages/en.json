@@ -2026,6 +2026,7 @@
       "allCategories": "All categories",
       "searchLabel": "Search name or description",
       "serviceSearchLabel": "Search title, summary, category, or city",
+      "rentalSearchLabel": "Search vehicles",
       "cityFilter": "City",
       "allCities": "All cities",
       "applyFilters": "Apply",
@@ -2037,7 +2038,26 @@
       "previousPage": "Previous",
       "nextPage": "Next",
       "makeFilter": "Make",
-      "allMakes": "All makes"
+      "allMakes": "All makes",
+      "startDate": "Pickup date",
+      "endDate": "Return date",
+      "transmissionFilter": "Transmission",
+      "allTransmissions": "All transmissions",
+      "automatic": "Automatic",
+      "manual": "Manual",
+      "seatsFilter": "Passenger capacity",
+      "allSeats": "Any capacity",
+      "fourPassengers": "4+ passengers",
+      "fivePassengers": "5+ passengers",
+      "sevenPassengers": "7+ passengers",
+      "rentalApplyFilters": "Search rentals",
+      "rentalResetFilters": "Reset filters",
+      "rentalChangeFilters": "Change filters",
+      "emptyResults": "No rentals match these filters. Try changing your search.",
+      "rentalResultCount": "{count} vehicles found",
+      "first48Shown": "Showing the first {count} matching vehicles.",
+      "availabilityConfirmed": "Availability is confirmed when you book.",
+      "invalidDates": "Choose a valid date range: pickup must be today or later and at most 365 days ahead, return must be after pickup, and the range cannot exceed 30 days."
     },
     "hours": {
       "title": "Opening hours",
@@ -2912,7 +2932,8 @@
     "shiftsSalesTruncated": "Showing the 100 most recent sales.",
     "shiftsReceipt": "Receipt",
     "shiftsNotCompleted": "Not completed",
-    "currencyLockedNote": "The currency can’t be changed after the first sale or shift."
+    "currencyLockedNote": "The currency can’t be changed after the first sale or shift.",
+    "registerInUse": "In use"
   },
   "Workforce": {
     "wfTitle": "Workforce",

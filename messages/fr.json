@@ -2026,6 +2026,7 @@
       "allCategories": "Toutes les catégories",
       "searchLabel": "Rechercher par nom ou description",
       "serviceSearchLabel": "Rechercher par titre, résumé, catégorie ou ville",
+      "rentalSearchLabel": "Rechercher un véhicule",
       "cityFilter": "Ville",
       "allCities": "Toutes les villes",
       "applyFilters": "Appliquer",
@@ -2037,7 +2038,26 @@
       "previousPage": "Précédent",
       "nextPage": "Suivant",
       "makeFilter": "Marque",
-      "allMakes": "Toutes les marques"
+      "allMakes": "Toutes les marques",
+      "startDate": "Date de retrait",
+      "endDate": "Date de retour",
+      "transmissionFilter": "Transmission",
+      "allTransmissions": "Toutes les transmissions",
+      "automatic": "Automatique",
+      "manual": "Manuelle",
+      "seatsFilter": "Nombre de passagers",
+      "allSeats": "Toute capacité",
+      "fourPassengers": "4 passagers ou plus",
+      "fivePassengers": "5 passagers ou plus",
+      "sevenPassengers": "7 passagers ou plus",
+      "rentalApplyFilters": "Rechercher des locations",
+      "rentalResetFilters": "Réinitialiser les filtres",
+      "rentalChangeFilters": "Modifier les filtres",
+      "emptyResults": "Aucune location ne correspond à ces filtres. Modifiez votre recherche.",
+      "rentalResultCount": "{count} véhicules trouvés",
+      "first48Shown": "Affichage des {count} premiers véhicules correspondants.",
+      "availabilityConfirmed": "La disponibilité est confirmée au moment de la réservation.",
+      "invalidDates": "Choisissez une période valide : le retrait doit avoir lieu aujourd’hui ou après, le retour après le retrait, et la location peut durer jusqu’à 30 jours et commencer au plus tard dans 365 jours."
     },
     "hours": {
       "title": "Heures d’ouverture",
@@ -2912,7 +2932,8 @@
     "shiftsSalesTruncated": "Affichage des 100 ventes les plus récentes.",
     "shiftsReceipt": "Reçu",
     "shiftsNotCompleted": "Non terminée",
-    "currencyLockedNote": "La devise ne peut plus être modifiée après la première vente ou le premier quart."
+    "currencyLockedNote": "La devise ne peut plus être modifiée après la première vente ou le premier quart.",
+    "registerInUse": "Occupée"
   },
   "Workforce": {
     "wfTitle": "Effectifs",

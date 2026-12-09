@@ -226,6 +226,15 @@ const ENGLISH_LABELS: RentalBookingFormLabels = {
   },
 };
 
+function validDatePrefill(value: string | null): string | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [year, month, day] = value.split("-").map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day
+    ? value
+    : null;
+}
+
 export function BookingFormBlock({
   rentalConfig,
   siteSlug,
@@ -270,9 +279,9 @@ export function BookingFormBlock({
   const selectedVehicleId = getInitialRentalVehicleId(requestedVehicleId, vehicles);
   const categoryFilterId = initialCategoryId ?? searchParams.get("category") ?? "";
   const chooserVehicles = filterRentalVehicleChooser(vehicles, categoryFilterId);
-  const initialStartDate = searchParams.get("startDate") || defaultStart.toISOString().slice(0, 10);
+  const initialStartDate = validDatePrefill(searchParams.get("start") || searchParams.get("startDate")) || defaultStart.toISOString().slice(0, 10);
   const initialStartTime = searchParams.get("startTime") || "10:00";
-  const initialEndDate = searchParams.get("endDate") || defaultEnd.toISOString().slice(0, 10);
+  const initialEndDate = validDatePrefill(searchParams.get("end") || searchParams.get("endDate")) || defaultEnd.toISOString().slice(0, 10);
   const initialEndTime = searchParams.get("endTime") || "10:00";
 
   const defaultBranchId = rentalConfig?.branches[0]?.id || "";
