@@ -2933,7 +2933,14 @@
     "shiftsReceipt": "Receipt",
     "shiftsNotCompleted": "Not completed",
     "currencyLockedNote": "The currency can’t be changed after the first sale or shift.",
-    "registerInUse": "In use"
+    "registerInUse": "In use",
+    "voidSale": "Void sale",
+    "voidReasonLabel": "Reason for voiding",
+    "voidReasonHelp": "Required, 3 to 500 characters.",
+    "voidConfirm": "Confirm void",
+    "voidCancel": "Keep sale",
+    "voidProcessing": "Voiding…",
+    "saleVoidedLabel": "Voided"
   },
   "Workforce": {
     "wfTitle": "Workforce",
@@ -3291,7 +3298,8 @@
     "pos_bad_tax_rate": "Enter a tax rate between 0 and 100, with up to 2 decimals.",
     "pos_bad_tax_label": "The tax label is too long (40 characters maximum).",
     "pos_bad_tax_country": "Enter a 2-letter country code.",
-    "pos_currency_locked": "The currency can’t be changed after the first sale or shift."
+    "pos_currency_locked": "The currency can’t be changed after the first sale or shift.",
+    "pos_void_not_allowed": "This sale can only be voided while its shift is open and the sale is completed."
   },
   "PosImportErrors": {
     "unknown": "The import could not be completed. Please check the file and try again.",

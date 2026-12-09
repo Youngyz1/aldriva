@@ -9,11 +9,13 @@ import { toPosErrorMessageKey } from "@/lib/pos/error-key";
 import { formatMinorForDisplay } from "@/lib/pos/open-shift-input";
 import { formatReceiptDate } from "@/lib/pos/receipt-view";
 import { PosReceiptDialog } from "@/components/pos/PosReceiptDialog";
+import { PosVoidSaleDialog } from "@/components/pos/PosVoidSaleDialog";
 
 type Props = {
   businessId: string;
   shiftId: string;
   refreshToken: number;
+  canVoid: boolean;
 };
 
 /**
@@ -21,7 +23,7 @@ type Props = {
  * sale while it is open) reloads the last 20 sales; each row can open the
  * receipt in a dialog.
  */
-export function PosRecentSales({ businessId, shiftId, refreshToken }: Props) {
+export function PosRecentSales({ businessId, shiftId, refreshToken, canVoid }: Props) {
   const t = useTranslations("Pos");
   const te = useTranslations("PosErrors");
 
@@ -30,6 +32,7 @@ export function PosRecentSales({ businessId, shiftId, refreshToken }: Props) {
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [sales, setSales] = useState<PosSaleSummary[]>([]);
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
+  const [voidSaleId, setVoidSaleId] = useState<string | null>(null);
 
   const requestSeq = useRef(0);
 
@@ -135,18 +138,32 @@ export function PosRecentSales({ businessId, shiftId, refreshToken }: Props) {
                       <p className="text-sm font-medium text-zinc-900">{sale.receiptNumber}</p>
                       {dateText ? <p className="text-xs text-zinc-500">{dateText}</p> : null}
                       <p className="text-sm text-zinc-900">{totalText}</p>
-                      {sale.status !== "completed" ? (
+                      {sale.status === "voided" ? (
+                        <p className="text-xs text-amber-700">{t("saleVoidedLabel")}</p>
+                      ) : sale.status !== "completed" ? (
                         <p className="text-xs text-amber-700">{t("receiptNotCompleted")}</p>
                       ) : null}
                     </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="h-12 sm:shrink-0"
-                      onClick={() => setSelectedSaleId(sale.id)}
-                    >
-                      {t("receiptButton")}
-                    </Button>
+                    <div className="flex flex-wrap gap-2 sm:shrink-0">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-12"
+                        onClick={() => setSelectedSaleId(sale.id)}
+                      >
+                        {t("receiptButton")}
+                      </Button>
+                      {canVoid && sale.status === "completed" ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="h-12"
+                          onClick={() => setVoidSaleId(sale.id)}
+                        >
+                          {t("voidSale")}
+                        </Button>
+                      ) : null}
+                    </div>
                   </li>
                 );
               })}
@@ -159,6 +176,19 @@ export function PosRecentSales({ businessId, shiftId, refreshToken }: Props) {
               saleId={selectedSaleId}
               open={true}
               onClose={() => setSelectedSaleId(null)}
+            />
+          ) : null}
+
+          {voidSaleId ? (
+            <PosVoidSaleDialog
+              businessId={businessId}
+              saleId={voidSaleId}
+              open={true}
+              onClose={() => setVoidSaleId(null)}
+              onVoided={() => {
+                setVoidSaleId(null);
+                void loadSales();
+              }}
             />
           ) : null}
         </>
