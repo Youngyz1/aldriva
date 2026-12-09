@@ -30,6 +30,7 @@ import {
   mapPublicRentalVehicle,
   resolvePublicRentalBookingSelection,
 } from "@/lib/rental-public-vehicles.mjs";
+import { engineChoice, parsePaymentChoice } from "@/lib/rental/payment-choice";
 import Stripe from "stripe";
 
 export interface PublicRentalCategory {
@@ -627,6 +628,7 @@ export interface SubmitPublicRentalBookingInput {
   driverDob?: string | null;
   termsAccepted: boolean;
   hp?: string; // honeypot
+  paymentChoice?: unknown;
 }
 
 export interface SubmitPublicRentalBookingResult {
@@ -710,7 +712,7 @@ export async function submitPublicRentalBooking(
     const { data: business, error: bizErr } = await admin
       .from("businesses")
       .select(
-        "id, organizer_id, name, rental_confirmation_mode, rental_min_notice_hours, rental_billing_boundary, rental_require_license_dob, rental_min_driver_age"
+        "id, organizer_id, name, rental_confirmation_mode, rental_min_notice_hours, rental_billing_boundary, rental_require_license_dob, rental_min_driver_age, rental_payment_policy, rental_allow_pay_at_pickup"
       )
       .eq("id", input.businessId)
       .eq("organizer_id", input.organizerId)
@@ -831,6 +833,14 @@ export async function submitPublicRentalBooking(
         : new Date(Date.now() + 24 * 3600 * 1000).toISOString(); // 24-hour approval window
 
     // 11. Execute booking creation through the single shared engine
+    const parsedPaymentChoice = parsePaymentChoice(input.paymentChoice);
+    const resolvedPaymentChoice = engineChoice(parsedPaymentChoice, {
+      paymentPolicy:
+        (business as { rental_payment_policy?: string | null }).rental_payment_policy ?? "offline",
+      allowPayAtPickup:
+        (business as { rental_allow_pay_at_pickup?: boolean | null }).rental_allow_pay_at_pickup === true,
+    });
+
     const createResult = await createRentalBookingInternal({
       organizerId: input.organizerId,
       businessId: input.businessId,
@@ -853,6 +863,7 @@ export async function submitPublicRentalBooking(
       snapshotCurrency: category.currency || "USD",
       depositRequiredAmount,
       notes: "Online storefront booking",
+      paymentChoice: resolvedPaymentChoice,
     });
 
     if ("error" in createResult) {
