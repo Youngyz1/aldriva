@@ -43,6 +43,7 @@ type Props = {
   canPriceOverride: boolean;
   canCustom: boolean;
   canClose: boolean;
+  canManage: boolean;
 };
 
 type ErrorState = {
@@ -70,7 +71,7 @@ function makeAttemptKey(): string | null {
   return null;
 }
 
-export function PosSellScreen({ businessId, registerId, shiftId, backHref, settings, initialCatalog, canDiscount, canPriceOverride, canCustom, canClose }: Props) {
+export function PosSellScreen({ businessId, registerId, shiftId, backHref, settings, initialCatalog, canDiscount, canPriceOverride, canCustom, canClose, canManage }: Props) {
   const t = useTranslations("Pos");
 
   const [cart, dispatch] = useReducer(cartReducer, undefined, createEmptyCart);
@@ -448,7 +449,12 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
       </div>
 
       {closedResult === null ? (
-        <PosRecentSales businessId={businessId} shiftId={shiftId} refreshToken={salesRefresh} />
+        <PosRecentSales
+          businessId={businessId}
+          shiftId={shiftId}
+          refreshToken={salesRefresh}
+          canVoid={canManage}
+        />
       ) : null}
 
       <PosCloseShiftPanel

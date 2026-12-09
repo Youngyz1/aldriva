@@ -5,6 +5,7 @@ import { assertCanAccessBusinessStaffArea } from "@/lib/entity-authz";
 import { getPosAccess } from "@/lib/staff/pos-access-server";
 import { logPosError, mapPosError, posFail, posOk, type PosActionResult } from "@/lib/pos/errors";
 import { buildSaleLines, buildSalePayment, clampLimit, isUuid, validateIdempotencyKey } from "@/lib/pos/input";
+import { normalizeVoidReason } from "@/lib/pos/void-input";
 import { mapSaleResult, mapSaleSummaryRow } from "@/lib/pos/normalize";
 import { mapReceiptData, type PosReceiptData } from "@/lib/pos/receipt";
 import { readBusinessNameForReceipt } from "@/lib/pos/receipt-business-server";
@@ -178,3 +179,45 @@ export async function getPosSaleReceipt(input: {
   return posOk(mapped);
 }
 
+
+
+export async function voidPosSale(input: {
+  businessId: string;
+  saleId: string;
+  reason: string;
+  idempotencyKey: string;
+}): Promise<PosActionResult<{ id: string; status: string; replayed: boolean }>> {
+  if (!isUuid(input.businessId) || !isUuid(input.saleId)) return posFail("invalid_input");
+  const auth = await assertCanAccessBusinessStaffArea(input.businessId);
+  if (!auth.ok) return posFail("not_allowed");
+
+  const reason = normalizeVoidReason(input.reason);
+  if (!reason) return posFail("invalid_input");
+  const idempotencyKey = validateIdempotencyKey(input.idempotencyKey);
+  if (!idempotencyKey) return posFail("invalid_input");
+
+  const supabase = await createSupabaseServer();
+  const { data, error } = await supabase.rpc("pos_void_sale", {
+    p_business_id: input.businessId,
+    p_sale_id: input.saleId,
+    p_reason: reason,
+    p_idempotency_key: idempotencyKey,
+  });
+
+  if (error) {
+    const mapped = mapPosError(error);
+    if (mapped.code === "pos_unknown") logPosError("voidPosSale", error);
+    return { success: false, error: mapped.code, code: mapped.code, messageKey: mapped.messageKey, stockShort: mapped.stockShort };
+  }
+
+  const rec = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : null;
+  const id = typeof rec?.id === "string" ? rec.id : null;
+  const status = typeof rec?.status === "string" ? rec.status : null;
+  const replayed = rec?.replayed === true;
+  if (!id || !status) {
+    console.error("[voidPosSale] code=invalid_shape hint=none");
+    return posFail("generic_error");
+  }
+
+  return posOk({ id, status, replayed });
+}

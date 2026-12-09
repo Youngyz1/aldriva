@@ -35,6 +35,7 @@ export const POS_ERROR_HINTS = [
   "pos_stock_short",
   "pos_tender_short",
   "pos_untracked_disabled",
+  "pos_void_not_allowed",
   "pos_zero_total",
 ] as const;
 
