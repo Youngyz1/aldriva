@@ -38,7 +38,6 @@ import { usePrefersReducedMotion } from "./usePrefersReducedMotion";
 import {
   PRINTER_H,
   SLOT_OFFSET_FROM_PRINTER_TOP,
-  STAGE_TOP_MARGIN,
   STAGE_W,
   printerTopUnits,
   slotYUnits,
@@ -126,7 +125,6 @@ export function AnimatedReceiptPrinter({
   const paperHeightUnitsMV = useMotionValue(0);
   const printerTop = printerTopUnits();
   const slotY = slotYUnits();
-  const hintTop = STAGE_TOP_MARGIN + 8;
   const hasContent = content !== null;
 
   useEffect(() => {
@@ -365,10 +363,7 @@ export function AnimatedReceiptPrinter({
           ? loadingHint ?? labels.hintPress
           : labels.hintPress;
   const printDisabled = !hasContent || phase !== "idle" || !!flying;
-  const printFontUnits = labels.printButton.length > 6 ? 8 : 11;
   const tearDisabled = phase !== "printed" || !!flying;
-  const tearFontUnits = labels.tearButton.length > 6 ? 8 : 11;
-  const hintVisible = phase !== "tearing";
 
   return (
     <MotionConfig reducedMotion="user">
@@ -424,17 +419,14 @@ export function AnimatedReceiptPrinter({
               </div>
             ) : null}
 
-            {/* hint */}
-            <motion.p
-              key={hint}
+            {/* hint (screen-reader only) */}
+            <p
               aria-live="polite"
-              initial={{ opacity: 0, y: 4, filter: "blur(4px)" }}
-              animate={{ opacity: hintVisible ? 1 : 0, y: 0, filter: "blur(0px)" }}
-              className="absolute inset-x-0 text-center text-[#6f6a60]"
-              style={{ top: u(hintTop), fontSize: fs(13) }}
+              className="absolute h-px w-px overflow-hidden whitespace-nowrap p-0 -m-px"
+              style={{ clip: "rect(0, 0, 0, 0)", border: 0 }}
             >
               {hint}
-            </motion.p>
+            </p>
 
             {/* ---- the printer, from above ---- */}
             <div
@@ -548,7 +540,7 @@ export function AnimatedReceiptPrinter({
                   style={{
                     width: u(60),
                     height: u(60),
-                    fontSize: fs(tearFontUnits),
+                    fontSize: fs(11),
                     background:
                       "radial-gradient(circle at 38% 30%, #8a8f96 0%, #5c6168 38%, #3e4248 75%, #2a2d32 100%)",
                     boxShadow: tearPressed
@@ -561,7 +553,7 @@ export function AnimatedReceiptPrinter({
                     textShadow: `0 ${u(1)} ${u(1)} rgb(0 0 0 / 0.6)`,
                   }}
                 >
-                  {labels.tearButton}
+                  TEAR
                 </span>
               </button>
 
@@ -591,7 +583,7 @@ export function AnimatedReceiptPrinter({
                   style={{
                     width: u(60),
                     height: u(60),
-                    fontSize: fs(printFontUnits),
+                    fontSize: fs(11),
                     background:
                       "radial-gradient(circle at 38% 30%, #ff8a7a 0%, #f2392c 38%, #c81d13 75%, #9c140d 100%)",
                     boxShadow: pressed
@@ -604,7 +596,7 @@ export function AnimatedReceiptPrinter({
                     textShadow: `0 ${u(1)} ${u(1)} rgb(100 0 0 / 0.6)`,
                   }}
                 >
-                  {labels.printButton}
+                  PRINT
                 </span>
               </button>
 
