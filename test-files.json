@@ -463,6 +463,7 @@
   "lib/pos/__tests__/pos-tax-label.test.ts",
   "lib/pos/__tests__/pos-line-adjust.test.ts",
   "lib/pos/__tests__/pos-close-shift-input.test.ts",
+  "lib/pos/__tests__/pos-shift-report.test.ts",
   "lib/pos/__tests__/pos-receipt.test.ts",
   "lib/pos/__tests__/pos-receipt-view.test.ts",
   "lib/pos/__tests__/pos-receipt-guards.test.ts",
