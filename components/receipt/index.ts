@@ -45,3 +45,6 @@ export { AnimatedReceiptPrinter } from "./AnimatedReceiptPrinter";
 export type { AnimatedReceiptPrinterProps } from "./AnimatedReceiptPrinter";
 export { useReceiptPrinterLabels } from "./receiptPrinterLabels";
 export type { ReceiptPrinterLabels } from "./receiptPrinterLabels";
+
+export { ReceiptPrinterDialog } from "./ReceiptPrinterDialog";
+export { downloadReceiptPdf } from "./downloadReceiptPdf";

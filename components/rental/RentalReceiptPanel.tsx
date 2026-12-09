@@ -1,9 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { RentalReceipt } from "@/components/receipt/variants/RentalReceipt";
+import { useEffect, useRef, useState } from "react";
+import { formatMoney } from "@/lib/money";
+import { rentalReceiptContent } from "@/lib/rental/receipt-content";
+import { ReceiptPrinterDialog } from "@/components/receipt/ReceiptPrinterDialog";
+import { downloadReceiptPdf } from "@/components/receipt/downloadReceiptPdf";
+import { useReceiptPrinterLabels } from "@/components/receipt/receiptPrinterLabels";
 
-const RECEIPT_PAPER_WIDTH = "80mm";
+type DownloadState = "idle" | "downloading" | "failed";
 
 export function RentalReceiptPanel({
   data,
@@ -14,76 +18,81 @@ export function RentalReceiptPanel({
   token: string;
   businessSlug?: string | null;
 }) {
+  void businessSlug;
+  const labels = useReceiptPrinterLabels();
   const [open, setOpen] = useState(false);
+  const [download, setDownload] = useState<DownloadState>("idle");
+  const mountedRef = useRef(true);
+  const downloadResultRef = useRef<"idle" | "pending" | "ok" | "failed">("idle");
+  const tornRef = useRef(false);
 
-  const handleOpen = () => {
-    setOpen(true);
+  useEffect(() => {
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const close = () => {
+    setOpen(false);
+    setDownload("idle");
+    downloadResultRef.current = "idle";
+    tornRef.current = false;
   };
 
-  // Print iframe management
-  useEffect(() => {
-    if (!open) return;
-
-    // Create hidden iframe pointing at the print route
-    const iframe = document.createElement("iframe");
-    iframe.style.display = "none";
-    iframe.style.width = "0";
-    iframe.style.height = "0";
-    iframe.src = `/rentals/print/${encodeURIComponent(token)}`;
-    document.body.appendChild(iframe);
-
-    const onLoad = () => {
-      try {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-      } catch (e) {
-        console.error("Print failed:", e);
+  const handleTear = () => {
+    setDownload("downloading");
+    downloadResultRef.current = "pending";
+    tornRef.current = false;
+    void downloadReceiptPdf("/api/rentals/receipt/" + encodeURIComponent(token)).then((ok) => {
+      if (!mountedRef.current) return;
+      downloadResultRef.current = ok ? "ok" : "failed";
+      setDownload(ok ? "idle" : "failed");
+      if (ok && tornRef.current) {
+        close();
       }
-      // Remove iframe after print
-      document.body.removeChild(iframe);
-    };
+    });
+  };
 
-    iframe.addEventListener("load", onLoad);
-
-    // Cleanup: remove iframe on unload / close
-    return () => {
-      document.body.removeChild(iframe);
-      iframe.removeEventListener("load", onLoad);
-    };
-  }, [open]);
+  const handleTorn = () => {
+    tornRef.current = true;
+    if (downloadResultRef.current === "ok") {
+      close();
+    }
+  };
 
   return (
     <section className="space-y-3">
       <button
         type="button"
-        onClick={handleOpen}
+        onClick={() => {
+          setDownload("idle");
+          downloadResultRef.current = "idle";
+          tornRef.current = false;
+          setOpen(true);
+        }}
         className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white px-5 text-sm font-black text-zinc-800 transition-colors hover:bg-zinc-50"
       >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          className="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <line x1="18" y1="6" x2="6" y2="18"></line>
-          <line x1="6" y1="6" x2="18" y2="18"></line>
-        </svg>
-        Print receipt
+        {labels.launcherButton}
       </button>
 
-      {open && (
-        <RentalReceipt
-          data={data}
-          animate={false}
-          soundDefaultEnabled={false}
-          downloadLabel="Print receipt"
-        />
-      )}
+      <ReceiptPrinterDialog
+        open={open}
+        onClose={close}
+        content={rentalReceiptContent(data, formatMoney)}
+        onTear={handleTear}
+        onTorn={handleTorn}
+        footer={
+          download === "downloading" ? (
+            <div className="mx-auto w-fit rounded-full bg-white/90 px-4 py-2 text-sm" role="status">
+              {labels.downloading}
+            </div>
+          ) : download === "failed" ? (
+            <div className="mx-auto w-fit rounded-full bg-white/90 px-4 py-2 text-sm" role="alert">
+              {labels.downloadFailed}
+            </div>
+          ) : null
+        }
+      />
     </section>
   );
 }

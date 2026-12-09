@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { getPosSaleReceipt } from "@/lib/actions/pos-sales";
 import { toPosErrorMessageKey } from "@/lib/pos/error-key";
@@ -27,6 +27,16 @@ export function PosSaleReceiptPrinter({ businessId, saleId, onDone }: Props) {
   const [status, setStatus] = useState<"loading" | "error" | "ready">("loading");
   const [data, setData] = useState<PosReceiptData | null>(null);
   const [nonce, setNonce] = useState(0);
+  const printCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (printCleanupRef.current) {
+        printCleanupRef.current();
+        printCleanupRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let ignore = false;
@@ -84,15 +94,37 @@ export function PosSaleReceiptPrinter({ businessId, saleId, onDone }: Props) {
         labels={printerLabels}
         onTear={() => {}}
         onTorn={() => {
+          if (printCleanupRef.current) {
+            printCleanupRef.current();
+            printCleanupRef.current = null;
+          }
+
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            window.removeEventListener("afterprint", finish);
+            window.clearTimeout(fallback);
+            printCleanupRef.current = null;
+            try {
+              onDone?.();
+            } catch {
+              // ignore callback errors
+            }
+          };
+          const fallback = window.setTimeout(finish, 3000);
+          window.addEventListener("afterprint", finish, { once: true });
+          printCleanupRef.current = () => {
+            if (settled) return;
+            settled = true;
+            window.removeEventListener("afterprint", finish);
+            window.clearTimeout(fallback);
+          };
+
           try {
             window.print();
           } catch {
             // ignore print errors
-          }
-          try {
-            onDone?.();
-          } catch {
-            // ignore callback errors
           }
         }}
       />
