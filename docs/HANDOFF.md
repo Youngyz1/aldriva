@@ -211,8 +211,9 @@ Staging's `supabase_migrations.schema_migrations` labels version `20261108100000
 | 317 | `migration_317_multi_photo_foundation` | Multi-photo foundation |
 | 318 | `migration_318_rental_pay_at_pickup` | Rental pay at pickup (owner reports applied on staging) |
 | 319 | `migration_319_item_photo_details_location_booking_lookup` | Item photo/details/location/booking lookup |
+| 320 | `migration_320_pos_busy_registers` | POS picker busy-register ids (read-only); drafted, apply by hand to staging, picker code depends on it |
 
-**Next free number:** 320 (highest on `origin/staging` is 319, plus one). Rule: run a fresh scan of `db/` and `supabase/migrations/` on `origin/staging`, and check other branches, before choosing.
+**Next free number:** 321 (highest reserved is 320, plus one). Rule: run a fresh scan of `db/` and `supabase/migrations/` on `origin/staging`, and check other branches, before choosing.
 
 **Mirror policy as of 2026-11-27 (DEC-0067):** every forward migration 231–269 and 260/261 now has a byte-identical `supabase/migrations/` mirror named `TIMESTAMP_migration_NNN_<same suffix>.sql`, sha256-compared pairwise. Rollback twins and `_verification` / `_verify` companion scripts stay in `db/` only, matching the 30 earlier `db/*_verification.sql` files that were never mirrored. Mirror timestamps follow migration-number order, not commit time. The 260 mirror was the one exception at merge time: it reached staging as `20261124040000` rather than the `20261118000000` name it was authored under, because that name sorted it between 235 and 242 and it had never been released — see DEC-0067.
 
@@ -298,3 +299,4 @@ Open item (capacity / v_current_covers): `confirm_reservation_with_capacity` (mi
 - **Verification:** production build, full project TypeScript, changed-file ESLint, and git diff --check passed; focused Evergreen/QR regressions passed 47/47; full suite passed 2,678/2,678 across 213 files; Playwright passed 5/5 at 390×844, using localhost:3000 and normal/4× CPU video evidence.
 - **Unverified / owner action:** no physical Android handset was available. Spotify embed playback remains unavailable under the current CSP and falls back to the external Spotify URL. Memories album implementation is stopped at proposal DEC-0052 pending owner decision; implementing it requires a migration. No migration was authored or run for this fix round; no invitations were sent, protected data was not changed, and nothing was staged or committed.
 - Full user-facing report and visual/test evidence are in C:\Users\Youngyz\Documents\Codex\2026-10-22\files-pasted-by-the-user-fix\outputs\evergreen-fix-round-2\report.md.
+

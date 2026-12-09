@@ -2,7 +2,7 @@ import "server-only";
 
 import { getPosSettings, type PosSettings } from "@/lib/actions/pos-settings";
 import { listPosRegisterFormOptions, listPosRegisters } from "@/lib/actions/pos-registers";
-import { listMyOpenPosShifts } from "@/lib/actions/pos-shifts";
+import { listBusyPosRegisterIds, listMyOpenPosShifts } from "@/lib/actions/pos-shifts";
 import { getPosPermissions } from "@/lib/staff/pos-access-server";
 import type { PosPermissions, PosRegister, PosRegisterFormOptions, PosShift } from "@/lib/pos/types";
 
@@ -10,6 +10,7 @@ export type PosPickerData = {
   settings: PosSettings | null;
   registers: PosRegister[];
   openShifts: PosShift[];
+  busyRegisterIds: string[];
   permissions: PosPermissions;
   formOptions: PosRegisterFormOptions | null;
   loadErrorKey: string | null;
@@ -33,10 +34,11 @@ export async function loadPosPickerData(businessId: string): Promise<PosPickerDa
   try {
     const permissions = await getPosPermissions(businessId);
 
-    const [settingsRes, registersRes, shiftsRes, formOptionsRes] = await Promise.all([
+    const [settingsRes, registersRes, shiftsRes, busyRes, formOptionsRes] = await Promise.all([
       getPosSettings(businessId),
       listPosRegisters(businessId),
       listMyOpenPosShifts({ businessId }),
+      listBusyPosRegisterIds({ businessId }),
       permissions.canManage ? listPosRegisterFormOptions(businessId) : Promise.resolve(null),
     ]);
 
@@ -51,6 +53,9 @@ export async function loadPosPickerData(businessId: string): Promise<PosPickerDa
     const openShifts = shiftsRes.success ? shiftsRes.data : [];
     if (!shiftsRes.success && !loadErrorKey) loadErrorKey = shiftsRes.messageKey;
 
+    // A missing busy-register badge must never block the picker.
+    const busyRegisterIds = busyRes.success ? busyRes.data : [];
+
     let formOptions: PosRegisterFormOptions | null = null;
     if (formOptionsRes) {
       if (formOptionsRes.success) {
@@ -64,6 +69,7 @@ export async function loadPosPickerData(businessId: string): Promise<PosPickerDa
       settings,
       registers,
       openShifts,
+      busyRegisterIds,
       permissions,
       formOptions,
       loadErrorKey,
@@ -74,6 +80,7 @@ export async function loadPosPickerData(businessId: string): Promise<PosPickerDa
       settings: null,
       registers: [],
       openShifts: [],
+      busyRegisterIds: [],
       permissions: EMPTY_PERMISSIONS,
       formOptions: null,
       loadErrorKey: "generic_error",

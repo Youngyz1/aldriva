@@ -474,6 +474,7 @@
   "lib/pos/__tests__/receipt-content.test.ts",
   "lib/__tests__/bachs-donation-currency.test.cjs",
   "lib/__tests__/rental-pay-at-pickup-migration.test.cjs",
+  "lib/__tests__/pos-busy-registers-migration.test.cjs",
   "lib/__tests__/rental-payment-choice.test.cjs",
   "lib/__tests__/item-media.test.cjs"
 ]
