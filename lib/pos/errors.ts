@@ -96,6 +96,9 @@ export function mapPosError(error: unknown): MappedPosError {
   const rec = asRecord(error);
   const rawHint = rec?.hint;
   const hint = typeof rawHint === "string" ? rawHint.trim() : "";
+  if (hint === "save_failed") {
+    return { code: "generic_error", messageKey: "generic_error" };
+  }
   if (hint && HINT_SET.has(hint)) {
     if (hint === "pos_stock_short") {
       const stockShort = parsePosStockShortDetail(rec?.details);

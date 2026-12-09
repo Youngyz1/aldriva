@@ -2890,7 +2890,8 @@
     "shiftsSalesEmpty": "No sales recorded for this shift.",
     "shiftsSalesTruncated": "Showing the 100 most recent sales.",
     "shiftsReceipt": "Receipt",
-    "shiftsNotCompleted": "Not completed"
+    "shiftsNotCompleted": "Not completed",
+    "currencyLockedNote": "The currency can’t be changed after the first sale or shift."
   },
   "Workforce": {
     "wfTitle": "Workforce",

@@ -47,6 +47,7 @@ export async function getPosSettings(businessId: string): Promise<PosActionResul
   if (error) {
     logPosError("getPosSettings", error);
     const mapped = mapPosError(error);
+    if (mapped.code === "pos_unknown") return posFail("generic_error");
     return posFail(mapped.code, mapped.messageKey);
   }
   return posOk((data as PosSettings | null) ?? null);
@@ -92,6 +93,7 @@ export async function savePosSettings(
   if (error) {
     logPosError("savePosSettings", error);
     const mapped = mapPosError(error);
+    if (mapped.code === "pos_unknown") return posFail("generic_error");
     return posFail(mapped.code, mapped.messageKey);
   }
 

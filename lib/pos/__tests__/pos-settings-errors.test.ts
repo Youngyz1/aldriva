@@ -53,3 +53,21 @@ test("settings form translates messageKey via PosErrors", () => {
 });
 
 
+
+
+test("currency locked prop renders readOnly currency input behavior by source", () => {
+  const form = read("components/pos/PosSettingsForm.tsx");
+  assert.ok(form.includes("currencyLocked?: boolean"));
+  assert.ok(form.includes("readOnly={currencyLocked}"));
+  assert.ok(form.includes("aria-readonly={currencyLocked}"));
+  assert.ok(form.includes('t("currencyLockedNote")'));
+  const biz = read("app/dashboard/businesses/[id]/pos/settings/page.tsx");
+  const org = read("app/dashboard/org/[id]/pos/settings/page.tsx");
+  for (const [name, src] of [["biz", biz], ["org", org]]) {
+    assert.ok(src.includes("isPosCurrencyLocked"), name+" missing lock check");
+    assert.ok(src.includes("pos_sales"), name+" missing pos_sales check");
+    assert.ok(src.includes("pos_shifts"), name+" missing pos_shifts check");
+    assert.ok(src.includes("currencyLocked={currencyLocked}"), name+" missing prop");
+    assert.ok(src.includes("head: true"), name+" missing head count");
+  }
+});

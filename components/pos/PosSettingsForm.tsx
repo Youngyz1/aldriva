@@ -15,9 +15,10 @@ type Props = {
   businessId: string;
   backHref: string;
   initialSettings: PosSettings | null;
+  currencyLocked?: boolean;
 };
 
-export function PosSettingsForm({ businessId, backHref, initialSettings }: Props) {
+export function PosSettingsForm({ businessId, backHref, initialSettings, currencyLocked = false }: Props) {
   const t = useTranslations("Pos");
   const te = useTranslations("PosErrors");
   const [isPending, startTransition] = useTransition();
@@ -76,8 +77,10 @@ export function PosSettingsForm({ businessId, backHref, initialSettings }: Props
             placeholder={t("currencyPlaceholder")}
             maxLength={3}
             autoComplete="off"
+            readOnly={currencyLocked}
+            aria-readonly={currencyLocked}
           />
-          <p className="text-xs text-zinc-500">{t("currencyHelp")}</p>
+          <p className="text-xs text-zinc-500">{currencyLocked ? t("currencyLockedNote") : t("currencyHelp")}</p>
         </div>
 
         <div className="flex items-center justify-between gap-4 border-b border-zinc-200 pb-4">
