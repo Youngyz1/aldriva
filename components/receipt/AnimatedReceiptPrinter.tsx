@@ -46,11 +46,12 @@ import {
 } from "@/lib/receipt/printer-geometry";
 
 export type AnimatedReceiptPrinterProps = {
-  content: ReceiptContent;
+  content: ReceiptContent | null;
   labels: ReceiptPrinterLabels;
   onTear: () => void;
   onTorn?: () => void;
   soundDefaultEnabled?: boolean;
+  loadingHint?: string;
   className?: string;
 };
 
@@ -69,6 +70,7 @@ export function AnimatedReceiptPrinter({
   onTear,
   onTorn,
   soundDefaultEnabled = false,
+  loadingHint,
   className,
 }: AnimatedReceiptPrinterProps) {
   const prefersReducedMotion = usePrefersReducedMotion();
@@ -125,13 +127,14 @@ export function AnimatedReceiptPrinter({
   const printerTop = printerTopUnits();
   const slotY = slotYUnits();
   const hintTop = STAGE_TOP_MARGIN + 8;
+  const hasContent = content !== null;
 
   useEffect(() => {
     paperHeightUnitsMV.set(paperHeightUnits);
   }, [paperHeightUnits, paperHeightUnitsMV]);
 
   const stageHeight = useTransform(() => {
-    const printedUnits = paperHeightUnitsMV.get() * frac.get();
+    const printedUnits = hasContent ? paperHeightUnitsMV.get() * frac.get() : 0;
     return `calc(var(--u) * ${printerTop + PRINTER_H + Math.max(0, printedUnits)})`;
   });
 
@@ -164,14 +167,22 @@ export function AnimatedReceiptPrinter({
 
   // Measure a hidden off-screen paper copy so the stage is sized before printing.
   useLayoutEffect(() => {
+    if (!content) {
+      setPaperHeightPx(0);
+      return;
+    }
     const el = measureRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
+    if (!el) {
+      setPaperHeightPx(0);
+      return;
+    }
     const measure = () => setPaperHeightPx(el.offsetHeight);
     measure();
+    if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => measure());
     ro.observe(el);
     return () => ro.disconnect();
-  }, [unit]);
+  }, [unit, content]);
 
   const fireTear = () => {
     if (!tearFiredRef.current) {
@@ -212,6 +223,7 @@ export function AnimatedReceiptPrinter({
 
   /** Print the receipt once. */
   const printOne = () => {
+    if (!content) return;
     tearFiredRef.current = false;
     tornFiredRef.current = false;
     drag.current = null;
@@ -278,7 +290,7 @@ export function AnimatedReceiptPrinter({
 
   // PRINT: starts the feed once from idle.
   const print = () => {
-    if (phase !== "idle" || flying) return;
+    if (!content || phase !== "idle" || flying) return;
     if (!prefersReducedMotion) {
       safe(() => sfx.unlock());
       safe(() => sfx.button());
@@ -349,8 +361,10 @@ export function AnimatedReceiptPrinter({
       ? labels.hintPrinting
       : phase === "printed" || phase === "tearing"
         ? labels.hintTear
-        : labels.hintPress;
-  const printDisabled = phase !== "idle" || !!flying;
+        : !hasContent
+          ? loadingHint ?? labels.hintPress
+          : labels.hintPress;
+  const printDisabled = !hasContent || phase !== "idle" || !!flying;
   const printFontUnits = labels.printButton.length > 6 ? 8 : 11;
   const tearDisabled = phase !== "printed" || !!flying;
   const tearFontUnits = labels.tearButton.length > 6 ? 8 : 11;
@@ -391,22 +405,24 @@ export function AnimatedReceiptPrinter({
             className="relative mx-auto"
             style={{ width: u(STAGE_W), height: stageHeight, marginBottom: 48, ["--u" as string]: `${unit}px` } as unknown as CSSProperties}
           >
-            {/* Hidden off-screen measurement copy (same width/styles as the real paper). */}
-            <div
-              aria-hidden="true"
-              style={{
-                position: "absolute",
-                visibility: "hidden",
-                pointerEvents: "none",
-                left: u(PAPER_X),
-                width: u(PAPER_W),
-                top: 0,
-              }}
-            >
-              <div ref={measureRef}>
-                <Paper content={content} labels={labels} />
+            {content ? (
+              /* Hidden off-screen measurement copy (same width/styles as the real paper). */
+              <div
+                aria-hidden="true"
+                style={{
+                  position: "absolute",
+                  visibility: "hidden",
+                  pointerEvents: "none",
+                  left: u(PAPER_X),
+                  width: u(PAPER_W),
+                  top: 0,
+                }}
+              >
+                <div ref={measureRef}>
+                  <Paper content={content} labels={labels} />
+                </div>
               </div>
-            </div>
+            ) : null}
 
             {/* hint */}
             <motion.p
@@ -635,7 +651,7 @@ export function AnimatedReceiptPrinter({
                 height: u(3000),
               }}
             >
-              {hasPaper && (
+              {hasPaper && content ? (
                 <motion.div
                   role="button"
                   tabIndex={0}
@@ -661,11 +677,11 @@ export function AnimatedReceiptPrinter({
                     labels={labels}
                   />
                 </motion.div>
-              )}
+              ) : null}
             </div>
 
             {/* the strip that got torn off */}
-            {flying && (
+            {flying && content ? (
               <motion.div
                 className="pointer-events-none absolute z-30"
                 style={{
@@ -705,7 +721,7 @@ export function AnimatedReceiptPrinter({
               >
                 <Paper content={content} labels={labels} />
               </motion.div>
-            )}
+            ) : null}
           </motion.div>
         )}
       </div>

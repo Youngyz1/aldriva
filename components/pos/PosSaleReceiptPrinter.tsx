@@ -66,13 +66,9 @@ export function PosSaleReceiptPrinter({ businessId, saleId, onDone }: Props) {
     };
   }, [businessId, saleId, nonce]);
 
-  if (status === "loading") {
-    return <p className="text-sm text-zinc-500">{t("saleReceiptLoading")}</p>;
-  }
+  const view = status === "ready" && data ? buildPosReceiptView(data, receiptLabels) : null;
 
-  const view = data ? buildPosReceiptView(data, receiptLabels) : null;
-
-  if (status === "error" || !view) {
+  if (status === "error") {
     return (
       <div className="space-y-3">
         <p className="text-sm text-zinc-700" role="alert">
@@ -85,13 +81,14 @@ export function PosSaleReceiptPrinter({ businessId, saleId, onDone }: Props) {
     );
   }
 
-  const content = posReceiptContent(view);
+  const content = view ? posReceiptContent(view) : null;
 
   return (
     <div className="space-y-3">
       <AnimatedReceiptPrinter
         content={content}
         labels={printerLabels}
+        loadingHint={t("saleReceiptLoading")}
         onTear={() => {}}
         onTorn={() => {
           if (printCleanupRef.current) {
@@ -128,7 +125,7 @@ export function PosSaleReceiptPrinter({ businessId, saleId, onDone }: Props) {
           }
         }}
       />
-      <PosReceiptPrintPortal view={view} />
+      {view ? <PosReceiptPrintPortal view={view} /> : null}
     </div>
   );
 }

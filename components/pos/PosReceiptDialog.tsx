@@ -45,13 +45,13 @@ export function PosReceiptDialog({ businessId, saleId, open, onClose, changeDue 
             <IconX size={18} aria-hidden="true" />
           </button>
 
-          <div className="[&_[aria-live=polite]]:!text-white">
+          <div className="[&_[aria-live=polite]]:!text-white [&_[aria-live=polite]]:rounded-full [&_[aria-live=polite]]:bg-black/60 [&_[aria-live=polite]]:px-3 [&_[aria-live=polite]]:py-1">
             <PosSaleReceiptPrinter businessId={businessId} saleId={saleId} onDone={onClose} />
           </div>
         </div>
 
         {changeDue ? (
-          <div className="mx-auto w-fit rounded-full bg-white/90 px-4 py-2 text-sm">
+          <div className="mx-auto mt-2 w-fit rounded-full bg-white/90 px-4 py-2 text-sm">
             <span className="font-semibold text-zinc-900">{t("saleChangeDue")}</span>{" "}
             <span className="font-semibold text-zinc-900">{changeDue}</span>
           </div>
