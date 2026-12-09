@@ -28,9 +28,9 @@ function extractHintRowsFromForwardSqlFiles(migrations: string[]): HintRow[] {
 }
 
 
-test("POS_ERROR_HINTS has exactly 34 unique entries", () => {
-  assert.equal(POS_ERROR_HINTS.length, 34);
-  assert.equal(new Set(POS_ERROR_HINTS).size, 34);
+test("POS_ERROR_HINTS has exactly 35 unique entries", () => {
+  assert.equal(POS_ERROR_HINTS.length, 35);
+  assert.equal(new Set(POS_ERROR_HINTS).size, 35);
 });
 
 test("every POS_ERROR_HINTS entry maps to code=messageKey=hint", () => {
@@ -65,13 +65,11 @@ test("SQL forward 300-306 hints are reported and required RPC hints are covered"
   }
 
   // Known trigger-only hints not mapped yet (reported, not silently mapped).
-  // pos_currency_locked: migration_301_pos_sales.sql:243 trigger pos_settings_currency_lock(); surfaces on pos_settings currency UPDATE (e.g. savePosSettings table update) when sales/shifts exist.
   // pos_shift_immutable: migration_300_pos_registers_shifts.sql:151,156 trigger pos_shift_guard(); surfaces on direct pos_shifts DELETE/UPDATE of closed shifts (not raised by 302 open/close happy path).
   // pos_shift_identity_immutable: migration_300_pos_registers_shifts.sql:162 trigger pos_shift_guard(); surfaces on direct pos_shifts identity-column UPDATE.
   // pos_sale_immutable: migration_301_pos_sales.sql:159,172,191,204,218,223,228 triggers pos_sales/_items/_payments guards; surfaces on direct DELETE/UPDATE of financial rows (future void/refund RPCs may interact; 303 inserts only).
   // pos_sale_status_transition: migration_301_pos_sales.sql:177 trigger pos_sales_guard(); surfaces on direct pos_sales status UPDATE or future refund/void RPCs.
   const knownUnmappedTriggerHints = [
-    "pos_currency_locked",
     "pos_sale_immutable",
     "pos_sale_status_transition",
     "pos_shift_identity_immutable",
@@ -147,7 +145,7 @@ test("parsePosStockShortDetail never throws on odd inputs", () => {
 });
 
 test("POS_EXTRA_ERROR_KEYS are present", () => {
-  assert.deepEqual([...POS_EXTRA_ERROR_KEYS], ["pos_unknown", "not_allowed", "generic_error", "invalid_input"]);
+  assert.deepEqual([...POS_EXTRA_ERROR_KEYS], ["pos_unknown", "not_allowed", "generic_error", "invalid_input", "pos_bad_tax_rate", "pos_bad_tax_label", "pos_bad_tax_country"]);
 });
 
 

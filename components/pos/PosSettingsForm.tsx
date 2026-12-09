@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { savePosSettings, type PosSettings } from "@/lib/actions/pos-settings";
+import { toPosErrorMessageKey } from "@/lib/pos/error-key";
 import { bpsToPercentString } from "@/lib/pos/settings";
 
 type Props = {
@@ -18,6 +19,7 @@ type Props = {
 
 export function PosSettingsForm({ businessId, backHref, initialSettings }: Props) {
   const t = useTranslations("Pos");
+  const te = useTranslations("PosErrors");
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -47,7 +49,7 @@ export function PosSettingsForm({ businessId, backHref, initialSettings }: Props
         offline_enabled: offlineEnabled,
       });
       if (!result.success) {
-        setError(result.error);
+        setError(te(toPosErrorMessageKey(result.messageKey) as never));
         return;
       }
       setSaved(true);

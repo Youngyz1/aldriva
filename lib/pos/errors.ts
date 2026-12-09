@@ -7,6 +7,7 @@ export const POS_ERROR_HINTS = [
   "pos_bad_input",
   "pos_bad_payment",
   "pos_count_required",
+  "pos_currency_locked",
   "pos_currency_mismatch",
   "pos_custom_forbidden",
   "pos_discount_forbidden",
@@ -44,6 +45,9 @@ export const POS_EXTRA_ERROR_KEYS = [
   "not_allowed",
   "generic_error",
   "invalid_input",
+  "pos_bad_tax_rate",
+  "pos_bad_tax_label",
+  "pos_bad_tax_country",
 ] as const;
 
 export type MappedPosError = {

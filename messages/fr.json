@@ -3244,7 +3244,11 @@
     "pos_register_business_immutable": "Une caisse ne peut pas être déplacée vers une autre entreprise.",
     "pos_register_location_archived": "Cet emplacement de stock est archivé. Choisissez-en un autre.",
     "pos_register_location_invalid": "Cet emplacement de stock n’est pas disponible pour cette entreprise.",
-    "permission_escalation_denied": "Vous ne pouvez configurer le rôle Caissier que si vous détenez déjà vous-même ses autorisations."
+    "permission_escalation_denied": "Vous ne pouvez configurer le rôle Caissier que si vous détenez déjà vous-même ses autorisations.",
+    "pos_bad_tax_rate": "Saisissez un taux de taxe entre 0 et 100, avec 2 décimales au maximum.",
+    "pos_bad_tax_label": "Le libellé de taxe est trop long (40 caractères maximum).",
+    "pos_bad_tax_country": "Saisissez un code pays de 2 lettres.",
+    "pos_currency_locked": "La devise ne peut plus être modifiée après la première vente ou le premier quart."
   },
   "PosImportErrors": {
     "unknown": "L’importation n’a pas pu être terminée. Vérifiez le fichier et réessayez.",
