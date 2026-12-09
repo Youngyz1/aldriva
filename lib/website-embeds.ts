@@ -24,6 +24,9 @@ import { loadMenuPromotions } from "@/lib/menu-promotion-data";
 import { resolveItemOptionGroups, type NormalizedOptionAssignmentRow, type ResolvedOptionGroup } from "@/lib/menu-pricing";
 import type { MenuPromotion } from "@/lib/menu-promotions";
 import { isMissingMenuOptionSchema, warnMissingMenuOptionSchemaOnce } from "@/lib/menu-option-schema";
+import { buildPublicItemPhotoDetails, buildPublicItemPhotoUrls } from "@/lib/item-photo-gallery.mjs";
+import { resolveRentalVehicleLocation } from "@/lib/rental-public-vehicles.mjs";
+import type { RentalPhotoDetails } from "@/lib/rental-photo-details.mjs";
 import type {
   EventsEmbedBlock,
   ProductsEmbedBlock,
@@ -55,6 +58,8 @@ export interface ResolvedProductItem {
   slug: string;
   description: string;
   images: string[];
+  photoUrls?: string[];
+  photoDetails?: Record<string, RentalPhotoDetails>;
   price_type: string;
   stock_quantity: number | null;
   status: string;
@@ -91,6 +96,9 @@ export interface ResolvedServiceItem {
   price: number | null;
   duration_minutes: number | null;
   image_url: string | null;
+  photoUrls: string[];
+  photoDetails: Record<string, RentalPhotoDetails>;
+  location: string | null;
   is_active: boolean;
   isDraft: boolean;
 }
@@ -110,6 +118,8 @@ export interface ResolvedMenuItem {
   promotions?: MenuPromotion[];
   is_sold_out?: boolean;
   image_url: string | null;
+  photoUrls?: string[];
+  photoDetails?: Record<string, RentalPhotoDetails>;
   dietary_tags: string[];
   allergens: string[];
   modifiers: { name: string; price_delta: number }[];
@@ -245,7 +255,7 @@ export async function resolveProductsEmbed(
   let query = supabase
     .from("products")
     .select(
-      "id, name, slug, description, images, price_type, stock_quantity, status, category, tags, stripe_price_id, created_at"
+      "id, name, slug, description, images, cover_image_url, photo_details, price_type, stock_quantity, status, category, tags, stripe_price_id, created_at"
     )
     .in("business_id", businessIds);
 
@@ -278,13 +288,18 @@ export async function resolveProductsEmbed(
       : [];
     const isNew = typeof item.created_at === "string" ? nowMs - new Date(item.created_at).getTime() <= fourteenDaysMs : false;
     const isPopular = tags.some((tag) => tag.toLowerCase() === "popular");
+    const sourceImages = Array.isArray(item.images) ? item.images : [];
+    const photoUrls = buildPublicItemPhotoUrls(sourceImages, item.cover_image_url);
+    const photoDetails = buildPublicItemPhotoDetails(item.photo_details, photoUrls);
 
     return {
       id: item.id,
       name: item.name,
       slug: item.slug,
       description: item.description,
-      images: Array.isArray(item.images) ? item.images : [],
+      images: photoUrls,
+      photoUrls,
+      photoDetails,
       price_type: item.price_type,
       stock_quantity:
         item.stock_quantity != null ? Number(item.stock_quantity) : null,
@@ -368,23 +383,43 @@ export async function resolveServicesEmbed(
   if (!tenantId || typeof tenantId !== "string") return [];
   const supabase = client ?? createSupabaseAdmin();
   const limit = clampLimit(block.limit);
-  let query = supabase.from("services").select("id, title, slug, description, price, duration_minutes, image_url, is_active").eq("organizer_id", tenantId);
+  let query = supabase.from("services").select("id, title, slug, description, price, duration_minutes, image_url, image_urls, photo_details, hero_image_url, location_label, address_line, city, region, country, latitude, longitude, is_active").eq("organizer_id", tenantId);
   if (!isTeamMember) query = query.eq("is_active", true);
   if (block.selectedServiceIds && block.selectedServiceIds.length > 0) query = query.in("id", block.selectedServiceIds);
   query = query.order("position", { ascending: true }).order("created_at", { ascending: true }).limit(limit);
   const { data, error } = await query;
   if (error || !Array.isArray(data)) return [];
-  return data.map((item) => ({
-    id: item.id,
-    title: item.title,
-    slug: item.slug,
-    description: item.description ?? null,
-    price: item.price === null || item.price === undefined ? null : Number(item.price),
-    duration_minutes: item.duration_minutes ?? null,
-    image_url: item.image_url ?? null,
-    is_active: Boolean(item.is_active),
-    isDraft: !item.is_active,
-  }));
+  const { data: business } = await supabase
+    .from("businesses")
+    .select("id, address, city, state, country")
+    .eq("organizer_id", tenantId)
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  const { data: mainBranch } = business?.id
+    ? await supabase.from("business_branches").select("address, city, state, country").eq("business_id", business.id).eq("is_main", true).eq("status", "active").maybeSingle()
+    : { data: null };
+  return data.map((item) => {
+    const photoUrls = buildPublicItemPhotoUrls(
+      [...(Array.isArray(item.image_urls) ? item.image_urls : []), item.hero_image_url],
+      item.image_url,
+    );
+    const photoDetails = buildPublicItemPhotoDetails(item.photo_details, photoUrls);
+    return {
+      id: item.id,
+      title: item.title,
+      slug: item.slug,
+      description: item.description ?? null,
+      price: item.price === null || item.price === undefined ? null : Number(item.price),
+      duration_minutes: item.duration_minutes ?? null,
+      image_url: photoUrls[0] ?? null,
+      photoUrls,
+      photoDetails,
+      location: resolveRentalVehicleLocation(item, mainBranch, business ?? null),
+      is_active: Boolean(item.is_active),
+      isDraft: !item.is_active,
+    };
+  });
 }
 
 export async function resolveMenuEmbed(
@@ -409,7 +444,7 @@ export async function resolveMenuEmbed(
     ? block.selectedItemIds.filter((id) => typeof id === "string" && id.length > 0)
     : [];
   const buildItemQuery = (includeOptionsSource: boolean) => {
-    let query = supabase.from("menu_items").select(`id, section_id, name, description, price, promo_price, is_sold_out, option_groups, image_url, dietary_tags, allergens, modifiers, is_active, is_featured, created_at${includeOptionsSource ? ", options_source" : ""}`).in("section_id", sectionIds);
+    let query = supabase.from("menu_items").select(`id, section_id, name, description, price, promo_price, is_sold_out, option_groups, image_url, image_urls, photo_details, dietary_tags, allergens, modifiers, is_active, is_featured, created_at${includeOptionsSource ? ", options_source" : ""}`).in("section_id", sectionIds);
     if (!isTeamMember) query = query.eq("is_active", true);
     if (pickedItemIds.length > 0) query = query.in("id", pickedItemIds);
     return query.order("position", { ascending: true }).limit(MENU_ITEMS_OVERALL_LIMIT + 1);
@@ -534,7 +569,9 @@ export async function resolveMenuEmbed(
       applied_promotion: resolvedPrice.appliedPromotion,
       promotions: itemPromotions,
       is_sold_out: Boolean(it.is_sold_out),
-      image_url: it.image_url ?? null,
+      image_url: buildPublicItemPhotoUrls(it.image_urls, it.image_url)[0] ?? null,
+      photoUrls: buildPublicItemPhotoUrls(it.image_urls, it.image_url),
+      photoDetails: buildPublicItemPhotoDetails(it.photo_details, buildPublicItemPhotoUrls(it.image_urls, it.image_url)),
       dietary_tags: Array.isArray(it.dietary_tags) ? it.dietary_tags : [],
       allergens: Array.isArray(it.allergens) ? it.allergens : [],
       modifiers: Array.isArray(it.modifiers) ? it.modifiers : [],

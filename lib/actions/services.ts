@@ -4,9 +4,10 @@ import { createSupabaseServer } from "@/lib/supabase-server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { requireTenantContext } from "@/lib/tenant-context";
 import { createSlug } from "@/lib/slug";
-import { safeImageSrc } from "@/lib/image-url";
 import { revalidatePath } from "next/cache";
 import { clampSummary, sanitizeIncludes } from "@/lib/validation/service-catalog";
+import { pruneRentalPhotoDetails, validateRentalVehicleLocation } from "@/lib/rental-photo-details.mjs";
+import { validateItemPhotoList, validateItemPhotoMetadata } from "@/lib/item-photo-validation";
 
 /** Mirrors the pattern in lib/actions/general-booking.ts: treat a missing table/column (migration 220 not yet applied) as "feature not migrated yet", never a crash. */
 function isMissingTableError(err: unknown): boolean {
@@ -52,13 +53,6 @@ function validatePrice(v: unknown): string | null {
   if (v === undefined || v === null || v === "") return null;
   const n = Number(v);
   if (!Number.isFinite(n) || n < PRICE_MIN || n > PRICE_MAX) return `Price must be ${PRICE_MIN}–${PRICE_MAX}`;
-  return null;
-}
-function validateImageUrl(url: unknown): string | null {
-  if (!url) return null;
-  if (typeof url !== "string") return "Image URL must be a string";
-  if (url.length > 2048) return "Image URL too long";
-  if (!safeImageSrc(url)) return "Invalid image URL";
   return null;
 }
 function validatePosition(v: unknown): string | null {
@@ -151,7 +145,41 @@ export async function getServiceById(serviceId: string, organizerId: string) {
   return { success: true, data: { service: data, tiers: tiers || [] } };
 }
 
-export async function createService(organizerId: string, input: { title: string; slug?: string; description?: string; duration_minutes?: number | null; price?: number | null; image_url?: string | null; position?: number; is_active?: boolean; category_id?: string | null; summary?: string | null; includes?: unknown; hero_image_url?: string | null; booking_mode?: "timed" | "date_only" | null }) {
+type ServicePhotoLocationInput = {
+  image_url?: string | null;
+  image_urls?: string[];
+  hero_image_url?: string | null;
+  photo_details?: unknown;
+  location_label?: string | null;
+  address_line?: string | null;
+  city?: string | null;
+  region?: string | null;
+  country?: string | null;
+  latitude?: number | string | null;
+  longitude?: number | string | null;
+};
+
+function validateServicePhotoLocation(input: ServicePhotoLocationInput) {
+  const photoList = input.image_urls ?? [input.image_url, input.hero_image_url]
+    .filter((url): url is string => typeof url === "string" && url.length > 0);
+  const photos = validateItemPhotoList(photoList);
+  if (!photos.valid) return { valid: false as const, error: photos.error };
+  const details = validateItemPhotoMetadata(input.photo_details ?? {}, photos.urls);
+  if (!details.valid) return { valid: false as const, error: details.error };
+  const location = validateRentalVehicleLocation({
+    locationLabel: input.location_label,
+    addressLine: input.address_line,
+    city: input.city,
+    region: input.region,
+    country: input.country,
+    latitude: input.latitude,
+    longitude: input.longitude,
+  });
+  if (!location.valid) return { valid: false as const, error: location.error };
+  return { valid: true as const, urls: photos.urls, details: details.details, location: location.location };
+}
+
+export async function createService(organizerId: string, input: { title: string; slug?: string; description?: string; duration_minutes?: number | null; price?: number | null; image_url?: string | null; image_urls?: string[]; photo_details?: unknown; location_label?: string | null; address_line?: string | null; city?: string | null; region?: string | null; country?: string | null; latitude?: number | string | null; longitude?: number | string | null; position?: number; is_active?: boolean; category_id?: string | null; summary?: string | null; includes?: unknown; hero_image_url?: string | null; booking_mode?: "timed" | "date_only" | null }) {
   try {
     await assertTenant(organizerId, ["owner", "admin", "manager", "editor"]);
   } catch {
@@ -165,12 +193,10 @@ export async function createService(organizerId: string, input: { title: string;
   if (durErr) return { success: false, error: durErr };
   const priceErr = validatePrice(input.price);
   if (priceErr) return { success: false, error: priceErr };
-  const imgErr = validateImageUrl(input.image_url);
-  if (imgErr) return { success: false, error: imgErr };
+  const photoLocation = validateServicePhotoLocation(input);
+  if (!photoLocation.valid) return { success: false, error: photoLocation.error };
   const posErr = validatePosition(input.position);
   if (posErr) return { success: false, error: posErr };
-  const heroErr = validateImageUrl(input.hero_image_url);
-  if (heroErr) return { success: false, error: heroErr };
   const modeErr = validateBookingMode(input.booking_mode);
   if (modeErr) return { success: false, error: modeErr };
 
@@ -184,7 +210,6 @@ export async function createService(organizerId: string, input: { title: string;
   }
   const summary = clampSummary(input.summary);
   const includes = sanitizeIncludes(input.includes);
-  const sanitizedHeroImage = input.hero_image_url ? safeImageSrc(input.hero_image_url) || null : null;
 
   let base = createSlug((input.slug && input.slug.trim()) || input.title);
   if (!SLUG_REGEX.test(base)) base = "service";
@@ -195,7 +220,7 @@ export async function createService(organizerId: string, input: { title: string;
     return { success: false, error: "Slug is already used by a service category. Choose a different slug." };
   }
 
-  const sanitizedImage = input.image_url ? safeImageSrc(input.image_url) || null : null;
+  const sanitizedImage = photoLocation.urls[0] ?? null;
 
   // default position: max+1 within organizer scope, capped at POSITION_MAX
   let position = input.position;
@@ -228,6 +253,9 @@ export async function createService(organizerId: string, input: { title: string;
       duration_minutes: input.duration_minutes ?? null,
       price: input.price === null || input.price === undefined ? null : Number(input.price),
       image_url: sanitizedImage,
+      image_urls: photoLocation.urls,
+      photo_details: photoLocation.details,
+      ...photoLocation.location,
       position: Number(position),
       is_active: input.is_active ?? true,
     };
@@ -237,7 +265,7 @@ export async function createService(organizerId: string, input: { title: string;
       category_id: categoryId,
       summary,
       includes,
-      hero_image_url: sanitizedHeroImage,
+      hero_image_url: photoLocation.urls[1] ?? null,
     }).select("*").single();
 
     if (error && isMissingTableError(error)) {
@@ -267,7 +295,7 @@ export async function createService(organizerId: string, input: { title: string;
   return { success: true, data };
 }
 
-export async function updateService(serviceId: string, organizerId: string, input: { title?: string; slug?: string; description?: string | null; duration_minutes?: number | null; price?: number | null; image_url?: string | null; position?: number; is_active?: boolean; category_id?: string | null; summary?: string | null; includes?: unknown; hero_image_url?: string | null; booking_mode?: "timed" | "date_only" | null }) {
+export async function updateService(serviceId: string, organizerId: string, input: { title?: string; slug?: string; description?: string | null; duration_minutes?: number | null; price?: number | null; image_url?: string | null; image_urls?: string[]; photo_details?: unknown; location_label?: string | null; address_line?: string | null; city?: string | null; region?: string | null; country?: string | null; latitude?: number | string | null; longitude?: number | string | null; position?: number; is_active?: boolean; category_id?: string | null; summary?: string | null; includes?: unknown; hero_image_url?: string | null; booking_mode?: "timed" | "date_only" | null }) {
   try {
     await assertTenant(organizerId, ["owner", "admin", "manager", "editor"]);
   } catch {
@@ -305,10 +333,38 @@ export async function updateService(serviceId: string, organizerId: string, inpu
     if (e) return { success: false, error: e };
     updates.price = input.price === null || input.price === undefined ? null : Number(input.price);
   }
-  if (input.image_url !== undefined) {
-    const e = validateImageUrl(input.image_url);
-    if (e) return { success: false, error: e };
-    updates.image_url = input.image_url ? safeImageSrc(input.image_url) || null : null;
+  if (input.image_urls !== undefined || input.image_url !== undefined || input.hero_image_url !== undefined || input.photo_details !== undefined) {
+    const photoInput: ServicePhotoLocationInput = {
+      ...input,
+      image_urls: input.image_urls ?? (input.image_url !== undefined || input.hero_image_url !== undefined
+        ? (input.image_url === null || input.image_url === ""
+          ? []
+          : [input.image_url !== undefined ? input.image_url : existing.image_url, input.hero_image_url !== undefined ? input.hero_image_url : existing.hero_image_url]
+            .filter((url): url is string => typeof url === "string" && url.length > 0))
+        : (Array.isArray(existing.image_urls) && existing.image_urls.length
+          ? existing.image_urls
+          : [existing.image_url, existing.hero_image_url].filter((url): url is string => typeof url === "string" && url.length > 0))),
+    };
+    const photoLocation = validateServicePhotoLocation(photoInput);
+    if (!photoLocation.valid) return { success: false, error: photoLocation.error };
+    updates.image_urls = photoLocation.urls;
+    updates.image_url = photoLocation.urls[0] ?? null;
+    updates.photo_details = input.photo_details !== undefined
+      ? photoLocation.details
+      : pruneRentalPhotoDetails(existing.photo_details, photoLocation.urls);
+  }
+  if (input.location_label !== undefined || input.address_line !== undefined || input.city !== undefined || input.region !== undefined || input.country !== undefined || input.latitude !== undefined || input.longitude !== undefined) {
+    const location = validateRentalVehicleLocation({
+      locationLabel: input.location_label !== undefined ? input.location_label : existing.location_label,
+      addressLine: input.address_line !== undefined ? input.address_line : existing.address_line,
+      city: input.city !== undefined ? input.city : existing.city,
+      region: input.region !== undefined ? input.region : existing.region,
+      country: input.country !== undefined ? input.country : existing.country,
+      latitude: input.latitude !== undefined ? input.latitude : existing.latitude,
+      longitude: input.longitude !== undefined ? input.longitude : existing.longitude,
+    });
+    if (!location.valid) return { success: false, error: location.error };
+    Object.assign(updates, location.location);
   }
   if (input.position !== undefined) {
     const e = validatePosition(input.position);
@@ -325,10 +381,10 @@ export async function updateService(serviceId: string, organizerId: string, inpu
   }
   if (input.summary !== undefined) newFieldUpdates.summary = clampSummary(input.summary);
   if (input.includes !== undefined) newFieldUpdates.includes = sanitizeIncludes(input.includes);
-  if (input.hero_image_url !== undefined) {
-    const e = validateImageUrl(input.hero_image_url);
-    if (e) return { success: false, error: e };
-    newFieldUpdates.hero_image_url = input.hero_image_url ? safeImageSrc(input.hero_image_url) || null : null;
+  if (input.image_urls !== undefined || input.image_url !== undefined || input.hero_image_url !== undefined || input.photo_details !== undefined) {
+    newFieldUpdates.hero_image_url = updates.image_urls && Array.isArray(updates.image_urls)
+      ? (updates.image_urls as string[])[1] ?? null
+      : null;
   }
   if (input.booking_mode !== undefined) {
     const e = validateBookingMode(input.booking_mode);

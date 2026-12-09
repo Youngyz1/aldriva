@@ -1,5 +1,13 @@
 # Aldriva - Current Implementation State & Living Status
 
+## 2026-12-09 — R3b/R3c services, menu items, products, and photo galleries
+
+- Service and menu editors now use `MultiPhotoUploader`; product editors use it for their existing eight-photo `products.images` list. All three save per-photo label/description/alt details, prune removed-photo details, and validate HTTPS host rules, duplicates, limits, and subset membership server-side. The rental photo-details module name remains unchanged for R3a compatibility.
+- Public profile, embed, service-catalog, menu-item, and product readers return safe, deduplicated galleries capped at eight and sanitized detail maps. Profile cards, service and menu details, storefront item details, and the product page use shared `PhotoGallery` with detail alt text and labels.
+- Services have optional location label, address, city, region, ISO-2 country, and paired coordinates. Public location strings use the rental formatter and resolve service → active main branch → business; public output contains only the formatted city/region/country, never street, label, or coordinates.
+- Migration 317/319 application is owner-reported. Migration 319 validates product detail keys against `images`, `preview_images`, and `cover_image_url`; the editor's eight-image list is `images`. No SQL or migration files changed in this workstream.
+- Focused photo/profile/service/menu/embed tests pass; changed-file ESLint and targeted TypeScript pass. Browser visual review could not start because the environment denied localhost socket access. Responsive constraints were checked in code; visual confirmation remains open.
+
 ## 2026-12-09 — R3a city-only locations and fleet card copy
 
 - Public rental locations now display only city, then region/state, then country, using vehicle → branch → business fallback. Business-profile fallback uses the same formatter; street addresses and labels stay off the public location line. Booking lookup continues to show full pickup and return branch addresses.

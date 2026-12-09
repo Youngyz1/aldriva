@@ -6,7 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { MediaUploadField } from "@/components/dashboard/website/builder/inspectors/common/MediaUploadField";
+import { MultiPhotoUploader, type MultiPhotoUploaderMessages } from "@/components/shared/MultiPhotoUploader";
+import { pruneRentalPhotoDetails, type RentalPhotoDetails } from "@/lib/rental-photo-details.mjs";
+import { getItemMediaErrorKey } from "@/lib/item-media-errors";
 import { OptionGroupsEditor } from "./OptionGroupsEditor";
 import { MenuItemOptionsPanel } from "./MenuItemOptionsPanel";
 import type { MenuItemOptionGroup } from "@/lib/menu-pricing";
@@ -44,13 +46,27 @@ export function MenuItemForm({
 }) {
   const router = useRouter();
   const tOptions = useTranslations("MenuOptions");
+  const mediaT = useTranslations("ItemMedia");
   const [sectionName, setSectionName] = useState(defaultSectionName || "Main menu");
   const [createdSectionId, setCreatedSectionId] = useState<string | null>(null);
   const [name, setName] = useState(item?.name || "");
   const [description, setDescription] = useState(item?.description || "");
   const [price, setPrice] = useState(item?.price != null ? String(item.price) : "");
   const [promoPrice, setPromoPrice] = useState(item?.promo_price != null ? String(item.promo_price) : "");
-  const [imageUrl, setImageUrl] = useState(item?.image_url || "");
+  const [photoUrls, setPhotoUrls] = useState<string[]>(() => {
+    const rows = Array.isArray(item?.image_urls) ? item.image_urls : [];
+    const urls: string[] = [];
+    for (const value of [item?.image_url, ...rows]) {
+      if (typeof value !== "string" || !value.trim()) continue;
+      const url = value.trim();
+      if (!urls.includes(url)) urls.push(url);
+      if (urls.length === 8) break;
+    }
+    return urls;
+  });
+  const [photoDetails, setPhotoDetails] = useState<Record<string, RentalPhotoDetails>>(() =>
+    pruneRentalPhotoDetails(item?.photo_details, [item?.image_url, ...(Array.isArray(item?.image_urls) ? item.image_urls : [])].filter((url: unknown): url is string => typeof url === "string")),
+  );
   const [dietary, setDietary] = useState<string[]>(item?.dietary_tags || []);
   const [allergens, setAllergens] = useState<string[]>(item?.allergens || []);
   const [optionGroups, setOptionGroups] = useState<MenuItemOptionGroup[]>(item?.option_groups || []);
@@ -62,6 +78,20 @@ export function MenuItemForm({
   const [pending, setPending] = useState(false);
   const [targetingPromotions, setTargetingPromotions] = useState<Array<{ id: string; name: string }>>([]);
   const usesNormalizedOptions = item?.options_source === "normalized";
+  const photoMessages: MultiPhotoUploaderMessages = {
+    label: mediaT("photos"), addPhotos: mediaT("addPhotos"), hint: mediaT("photoHint"), keyboardHint: mediaT("keyboardHint"),
+    count: (count, max) => mediaT("count", { count, max }), cover: mediaT("cover"),
+    photoAlt: (index) => mediaT("photoAltNumber", { index }), moveUp: (index) => mediaT("moveUp", { index }),
+    moveDown: (index) => mediaT("moveDown", { index }), remove: (index) => mediaT("removePhoto", { index }),
+    tooMany: mediaT("tooMany"), duplicate: mediaT("duplicate"), moved: (index) => mediaT("moved", { index }),
+    removed: mediaT("removed"), details: { label: mediaT("detailsLabel"), description: mediaT("detailsDescription"), alt: mediaT("detailsAlt") },
+    upload: {
+      queued: mediaT("uploadQueued"), processing: mediaT("uploadProcessing"), uploading: mediaT("uploading"),
+      complete: mediaT("uploadComplete"), retry: mediaT("retry"), remove: mediaT("removeUpload"),
+      unsupportedType: mediaT("unsupportedType"), heicUnsupported: mediaT("heicUnsupported"),
+      overflow: (count) => mediaT("uploadOverflow", { count }),
+    },
+  };
 
   useEffect(() => {
     if (!item?.id) return;
@@ -138,7 +168,9 @@ export function MenuItemForm({
       price: numericPrice,
       promo_price: promoPrice !== "" ? Number(promoPrice) : null,
       is_sold_out: isSoldOut,
-      image_url: imageUrl || null,
+      image_urls: photoUrls,
+      photo_details: photoDetails,
+      image_url: photoUrls[0] || null,
       dietary_tags: dietary,
       allergens,
       ...(!usesNormalizedOptions ? { option_groups: optionGroups } : {}),
@@ -149,7 +181,11 @@ export function MenuItemForm({
       ? await updateMenuItem(item.id, targetSectionId, organizerId, payload)
       : await createMenuItem(targetSectionId, organizerId, payload);
     setPending(false);
-    if (!res.success) { setError(res.error || "Failed"); return; }
+    if (!res.success) {
+      const errorKey = getItemMediaErrorKey(res.error);
+      setError(errorKey ? mediaT(errorKey) : res.error || "Failed");
+      return;
+    }
     router.refresh(); onSaved?.();
   }
 
@@ -198,10 +234,16 @@ export function MenuItemForm({
           {targetingPromotions.length > 0 && <p className="text-sm text-zinc-600" aria-live="polite">Active promotions also target this item: {targetingPromotions.map((promotion) => promotion.name).join(", ")}. The lowest price wins; promotions do not stack.</p>}
         </div>
       </div>
-      <div className="space-y-1">
-        <Label>Image</Label>
-        <MediaUploadField label="Menu Item Image" value={imageUrl} onChange={setImageUrl} tenantId={tenantId} folderSubpath="menu" />
-      </div>
+      <MultiPhotoUploader
+        value={photoUrls}
+        onChange={setPhotoUrls}
+        details={photoDetails}
+        onDetailsChange={setPhotoDetails}
+        bucket="cms-media"
+        folder={`${tenantId}/menu`}
+        messages={photoMessages}
+        disabled={pending}
+      />
       <div className="space-y-1">
         <Label>Dietary tags (max 12)</Label>
         <div className="flex flex-wrap gap-2">

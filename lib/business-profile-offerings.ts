@@ -1,5 +1,6 @@
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { safeImageSrc } from "@/lib/image-url";
+import { buildPublicItemPhotoDetails, buildPublicItemPhotoUrls } from "@/lib/item-photo-gallery.mjs";
 import { listPublicRentalVehicles, type PublicRentalVehicle } from "@/lib/actions/rental-public";
 import { formatRentalVehicleTitle, resolveRentalVehicleLocation } from "@/lib/rental-public-vehicles.mjs";
 import type { RentalPhotoDetails } from "@/lib/rental-photo-details.mjs";
@@ -56,11 +57,6 @@ function cleanText(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-function firstProductImage(value: unknown): string | null {
-  if (!Array.isArray(value)) return null;
-  return value.find((entry): entry is string => typeof entry === "string" && Boolean(entry.trim())) ?? null;
-}
-
 function publicPrice(
   type: BusinessProfileOfferingType,
   amount: unknown,
@@ -82,6 +78,9 @@ function makeOffering(
   row: Record<string, unknown>,
   options: {
     image: unknown;
+    photoUrls?: string[];
+    photoDetails?: Record<string, RentalPhotoDetails>;
+    location?: string | null;
     description: unknown;
     amount: unknown;
     itemCurrency?: unknown;
@@ -124,6 +123,9 @@ function makeOffering(
     title,
     description: cleanText(options.description),
     imageUrl: safeImageSrc(typeof options.image === "string" ? options.image : null),
+    ...(options.photoUrls ? { photoUrls: options.photoUrls } : {}),
+    ...(options.photoDetails ? { photoDetails: options.photoDetails } : {}),
+    ...(options.location ? { location: options.location } : {}),
     eyebrow: cleanText(options.eyebrow),
     priceKind: price.kind,
     ...(price.kind === "amount" ? { priceText: price.text, priceIsFrom: price.from } : {}),
@@ -176,16 +178,20 @@ async function getProducts(admin: ReturnType<typeof createSupabaseAdmin>, busine
   try {
     const { data, error } = await admin
       .from("products")
-      .select("id, business_id, name, slug, description, images, cover_image_url, status, stock_quantity")
+      .select("id, business_id, name, slug, description, images, cover_image_url, photo_details, status, stock_quantity")
       .eq("business_id", businessId)
       .in("status", ["active", "out_of_stock"])
       .order("created_at", { ascending: false })
       .limit(BUSINESS_PROFILE_OFFERING_LIMIT);
     if (error || !Array.isArray(data)) return [];
     return data.flatMap((row: Record<string, unknown>) => {
-      const image = cleanText(row.cover_image_url) || firstProductImage(row.images);
+      const sourceImages = Array.isArray(row.images) ? row.images : [];
+      const photoUrls = buildPublicItemPhotoUrls(sourceImages, row.cover_image_url);
+      const photoDetails = buildPublicItemPhotoDetails(row.photo_details, photoUrls);
       const offering = makeOffering("products", row, {
-        image,
+        image: photoUrls[0] || null,
+        photoUrls,
+        photoDetails,
         description: row.description,
         amount: null,
         siteCurrency: null,
@@ -204,11 +210,13 @@ async function getProducts(admin: ReturnType<typeof createSupabaseAdmin>, busine
 
 async function getServices(
   admin: ReturnType<typeof createSupabaseAdmin>, organizerId: string, options: {
+    businessId: string;
+    businessLocation?: { address?: string | null; city?: string | null; state?: string | null; country?: string | null };
     website: WebsiteInfo; contactActions: ContactAction[]; locale: string; enquiryMessage: (name: string) => string;
   },
 ) {
   try {
-    const select = "id, slug, title, category_id, summary, description, price, image_url, hero_image_url, position, is_active";
+    const select = "id, slug, title, category_id, summary, description, price, image_url, image_urls, photo_details, hero_image_url, location_label, address_line, city, region, country, latitude, longitude, position, is_active";
     const result = await admin
       .from("services")
       .select(select)
@@ -229,6 +237,13 @@ async function getServices(
       serviceError = fallback.error;
     }
     if (serviceError || !Array.isArray(serviceRows)) return [];
+    const { data: mainBranch } = await admin
+      .from("business_branches")
+      .select("address, city, state, country")
+      .eq("business_id", options.businessId)
+      .eq("is_main", true)
+      .eq("status", "active")
+      .maybeSingle();
     const categoryIds = [...new Set(serviceRows.flatMap((row: Record<string, unknown>) =>
       typeof row.category_id === "string" ? [row.category_id] : [],
     ))];
@@ -253,8 +268,16 @@ async function getServices(
     return serviceRows.flatMap((row: Record<string, unknown>) => {
       const categoryId = typeof row.category_id === "string" ? row.category_id : null;
       const amount = row.price;
+      const photoUrls = buildPublicItemPhotoUrls(
+        [...(Array.isArray(row.image_urls) ? row.image_urls : []), row.hero_image_url],
+        row.image_url,
+      );
+      const photoDetails = buildPublicItemPhotoDetails(row.photo_details, photoUrls);
       const offering = makeOffering("services", row, {
-        image: cleanText(row.hero_image_url) || row.image_url,
+        image: photoUrls[0] || null,
+        photoUrls,
+        photoDetails,
+        location: resolveRentalVehicleLocation(row, mainBranch, options.businessLocation ?? null),
         description: row.summary || row.description,
         amount,
         siteCurrency: options.website?.currency ?? null,
@@ -293,7 +316,7 @@ async function getMenuItems(
     const sectionIds = [...sectionNames.keys()];
     const itemsResult = await admin
       .from("menu_items")
-      .select("id, organizer_id, section_id, name, description, price, promo_price, is_sold_out, image_url, is_active, position")
+      .select("id, organizer_id, section_id, name, description, price, promo_price, is_sold_out, image_url, image_urls, photo_details, is_active, position")
       .eq("organizer_id", organizerId)
       .in("section_id", sectionIds)
       .eq("is_active", true)
@@ -306,8 +329,12 @@ async function getMenuItems(
       const amount = Number.isFinite(promo) && promo > 0 && (!Number.isFinite(regular) || promo < regular)
         ? promo
         : row.price;
+      const photoUrls = buildPublicItemPhotoUrls(row.image_urls, row.image_url);
+      const photoDetails = buildPublicItemPhotoDetails(row.photo_details, photoUrls);
       const offering = makeOffering("menu", row, {
-        image: row.image_url,
+        image: photoUrls[0] || null,
+        photoUrls,
+        photoDetails,
         description: row.description,
         amount,
         siteCurrency: options.website?.currency ?? null,
@@ -382,6 +409,8 @@ export async function getBusinessProfileOfferings(options: {
 
   const website = await getWebsite(admin, options.organizerId);
   const shared = {
+    businessId: options.businessId,
+    businessLocation: options.businessLocation,
     businessSlug: options.businessSlug,
     website,
     contactActions: options.contactActions,

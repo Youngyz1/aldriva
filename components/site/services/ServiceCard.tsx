@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { IconTag as Tag } from "@tabler/icons-react";
+import { IconMapPin } from "@tabler/icons-react";
 import { safeImageSrc } from "@/lib/image-url";
 import { formatMoney as formatCurrency, isPriceEmpty } from "@/lib/money";
 import type { Locale } from "@/i18n/routing";
@@ -12,6 +13,7 @@ export interface ServiceCardItem {
   price: number | null;
   duration_minutes: number | null;
   image_url: string | null;
+  location?: string | null;
 }
 
 /**
@@ -52,6 +54,7 @@ export function ServiceCard({
       <div className="p-[var(--ps-space-6)]">
         <h3 className="text-base font-bold text-[var(--ps-text)]">{service.title}</h3>
         {blurb && <p className="mt-[var(--ps-space-1)] text-xs text-[var(--ps-muted)] line-clamp-2">{blurb}</p>}
+        {service.location && <p className="mt-[var(--ps-space-2)] flex items-center gap-1.5 text-sm text-[var(--ps-muted)]"><IconMapPin aria-hidden="true" className="h-4 w-4 shrink-0" />{service.location}</p>}
         <div className="mt-[var(--ps-space-3)] flex items-center justify-between">
           {!isPriceEmpty(service.price) && (
             <span className="text-sm font-bold text-[var(--ps-text)]">

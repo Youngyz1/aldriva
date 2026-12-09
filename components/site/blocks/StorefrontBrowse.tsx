@@ -16,6 +16,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { IconX as X, IconReceipt, IconBell, IconCheck, IconRefresh } from "@tabler/icons-react";
 import {
   BROWSE_ALL_GROUP,
@@ -45,6 +46,8 @@ import {
 import { addStoreCartItem } from "@/lib/store-cart";
 import { submitOrderRequest, validatePromoCode, type ValidatePromoCodeResult } from "@/lib/actions/orders";
 import { formatMoney } from "@/lib/money";
+import { PhotoGallery, type PhotoGalleryPhoto } from "@/components/shared/PhotoGallery";
+import { buildPhotoGalleryPhotos } from "@/lib/item-photo-gallery.mjs";
 import {
   calculateMenuLineTotal,
   calculatePromotionCartPricing,
@@ -852,6 +855,7 @@ export function StorefrontBrowse({
             itemId={selected.id}
             title={selected.name}
             image={selected.image ?? null}
+            photos={buildPhotoGalleryPhotos(selected.photoUrls || (selected.image ? [selected.image] : []), selected.photoDetails, selected.name)}
             description={selected.description ?? null}
             priceLabel={selected.priceLabel}
             originalPriceLabel={selected.originalPriceLabel}
@@ -1561,6 +1565,7 @@ export function StorefrontBrowse({
           itemId={selected.id}
           title={selected.name}
           image={selected.image ?? null}
+          photos={buildPhotoGalleryPhotos(selected.photoUrls || (selected.image ? [selected.image] : []), selected.photoDetails, selected.name)}
           description={selected.description ?? null}
           priceLabel={selected.priceLabel}
           originalPriceLabel={selected.originalPriceLabel}
@@ -1728,6 +1733,7 @@ export function ItemDetailSheet({
   itemId,
   title,
   image,
+  photos,
   description,
   priceLabel,
   numericPrice,
@@ -1757,6 +1763,7 @@ export function ItemDetailSheet({
   itemId: string;
   title: string;
   image: string | null;
+  photos?: readonly PhotoGalleryPhoto[];
   description: string | null;
   priceLabel: string | null;
   originalPriceLabel?: string | null;
@@ -1790,8 +1797,17 @@ export function ItemDetailSheet({
   ) => void;
   onClose: () => void;
 }) {
+  const mediaT = useTranslations("ItemMedia");
   void _tableFlame;
   const isShowcase = appearance === "showcase";
+  const galleryPhotos = photos?.length ? photos : image ? [{ url: image, alt: title }] : [];
+  const galleryName = mediaT("galleryTitle", { title });
+  const galleryLabels = {
+    galleryLabel: galleryName,
+    photoLabel: mediaT("photoCounterLabel"),
+    previousPhoto: mediaT("previousGalleryPhoto"),
+    nextPhoto: mediaT("nextGalleryPhoto"),
+  };
   const availableOptionGroups = availableBrowseOptionGroups(optionGroups || []);
   const orderedOptionGroups = availableOptionGroups.map((group, index) => ({ group, index }))
     .sort((left, right) => Number(right.group.required || right.group.kind === "variant") - Number(left.group.required || left.group.kind === "variant") || left.index - right.index)
@@ -2064,18 +2080,15 @@ export function ItemDetailSheet({
           {isShowcase ? (
             /* Showcase Stacked Layout per section 10c */
             <div className="flex flex-col space-y-4">
-              {image ? (
-                <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[12px] bg-[var(--tf-soft)]">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={image}
-                    alt={title}
-                    width={1200}
-                    height={900}
-                    className="h-full w-full object-cover"
-                    loading="lazy"
-                  />
-                </div>
+              {galleryPhotos.length ? (
+                <PhotoGallery
+                  photos={galleryPhotos}
+                  accessibleName={galleryLabels.galleryLabel}
+                  labels={galleryLabels}
+                  aspectRatio="4 / 3"
+                  sizes="100vw"
+                  classNames={{ frame: "rounded-[12px] border-0 bg-[var(--tf-soft)]", image: "object-cover" }}
+                />
               ) : null}
 
               {/* Price: 18px/700 */}
@@ -2263,18 +2276,15 @@ export function ItemDetailSheet({
           ) : savannah ? (
             /* Savannah Stacked Layout: edge-to-edge image on top, clean text below */
             <div className="flex flex-col">
-              {image ? (
-                <div className="relative aspect-[16/9] w-full max-h-[45dvh] sm:max-h-[55dvh] overflow-hidden bg-[var(--tf-soft)] flex items-center justify-center">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={image}
-                    alt={title}
-                    width={1200}
-                    height={675}
-                    className="h-full w-full object-contain"
-                    loading="lazy"
-                  />
-                </div>
+              {galleryPhotos.length ? (
+                <PhotoGallery
+                  photos={galleryPhotos}
+                  accessibleName={galleryLabels.galleryLabel}
+                  labels={galleryLabels}
+                  aspectRatio="16 / 9"
+                  sizes="100vw"
+                  classNames={{ frame: "max-h-[55dvh] border-0 bg-[var(--tf-soft)]", image: "object-contain" }}
+                />
               ) : null}
               <div className="space-y-4 p-5 sm:p-6">
                 <div>
@@ -2396,15 +2406,19 @@ export function ItemDetailSheet({
           ) : (
             /* Non-Savannah two columns on desktop */
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-[var(--ps-space-6)]">
-              <div className={image ? "lg:col-span-1" : "hidden"}>
-                {image ? (
-                  <div className="aspect-[16/9] lg:aspect-[4/3] w-full overflow-hidden rounded-none bg-[var(--tf-soft)]">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={image} alt={title} width={1200} height={900} className="h-full w-full object-cover object-center" loading="lazy" />
-                  </div>
+              <div className={galleryPhotos.length ? "lg:col-span-1" : "hidden"}>
+                {galleryPhotos.length ? (
+                  <PhotoGallery
+                    photos={galleryPhotos}
+                    accessibleName={galleryLabels.galleryLabel}
+                    labels={galleryLabels}
+                    aspectRatio="4 / 3"
+                    sizes="(max-width: 1024px) 100vw, 50vw"
+                    classNames={{ frame: "rounded-none border-0 bg-[var(--tf-soft)]", image: "object-cover object-center" }}
+                  />
                 ) : null}
               </div>
-              <div className={image ? "lg:col-span-1" : "lg:col-span-2"}>
+              <div className={galleryPhotos.length ? "lg:col-span-1" : "lg:col-span-2"}>
                 <div className="flex flex-wrap items-baseline gap-[var(--ps-space-2)]">
                   {priceLabel || typeof numericPrice === "number" ? <p className="text-base font-bold text-[var(--ps-text)]">{formattedBasePrice}</p> : null}
                   {formattedOriginalBasePrice ? <span className="text-sm font-normal text-[var(--ps-muted)] line-through">{formattedOriginalBasePrice}</span> : null}

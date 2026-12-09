@@ -379,7 +379,10 @@ export async function resolveWebsiteAndPage(
     // pages): only fetched when the real Services page is visible to this
     // viewer — if they can't see /services, they can't see its children.
     const servicesCatalog = visibleV2Slugs.has("services")
-      ? await getPublicServicesCatalog(website.tenant_id, isTeamMember)
+      ? await getPublicServicesCatalog(website.tenant_id, isTeamMember, {
+          businessId: linkedBusiness?.id,
+          businessLocation: linkedBusiness,
+        })
       : null;
     const servicesRoute = resolveServicesVirtualRoute(pageSlugArr, servicesCatalog);
 
