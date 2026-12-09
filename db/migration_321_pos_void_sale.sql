@@ -25,7 +25,7 @@ BEGIN
     RAISE EXCEPTION 'MIGRATION_321_PRECONDITION: pos_void_sale already exists';
   END IF;
 END
-$;
+$pre$;
 
 CREATE FUNCTION public.pos_void_sale(
   p_business_id uuid,
@@ -167,7 +167,7 @@ BEGIN
 
   RETURN jsonb_build_object('id', v_sale.id, 'status', 'voided', 'replayed', false);
 END
-$;
+$fn$;
 
 ALTER FUNCTION public.pos_void_sale(uuid, uuid, text, text) OWNER TO postgres;
 
@@ -186,7 +186,7 @@ BEGIN
     RAISE EXCEPTION 'MIGRATION_321_POSTCONDITION: grants are not as expected on pos_void_sale';
   END IF;
 END
-$;
+$post$;
 
 COMMIT;
 NOTIFY pgrst, 'reload schema';
