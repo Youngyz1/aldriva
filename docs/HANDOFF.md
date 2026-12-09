@@ -1,5 +1,7 @@
 # Aldriva — Agent Handoff (START HERE)
 
+Last verified against origin/staging on 2026-12-09.
+
 > **Read this file first, then `AGENTS.md`.** Originally written 2026-10-20; Phase 2 checkpoint addendum added 2026-10-21.
 > Every fact below is labelled **VERIFIED** (read in code/git), **INFERRED**, or **NOT FOUND** (searched, absent). Anything uncertain is under **Owner to confirm**.
 
@@ -48,7 +50,7 @@
 | 8 | Business management ERP | **PARTIAL** | Branches only (132); no shifts/rosters/inventory/cross-branch reports | `docs/phases/phase-08-business-management.md` |
 | 9 | Public developer API | **NOT STARTED** | No `/v1`, no API keys (NOT FOUND); only the internal session-cookie API (172 routes, unversioned) | `docs/phases/phase-09-public-api.md` |
 | 10 | Outbound webhooks | **NOT STARTED** | No subscription tables or dispatch (NOT FOUND) | `docs/phases/phase-10-webhooks.md` |
-| 11 | POS integration | **NOT STARTED** | No POS code anywhere (NOT FOUND) | `docs/phases/phase-11-pos.md` |
+| 11 | POS integration | **PARTIAL (staging)** | POS foundation, registers/shifts, sales, catalog, cashier role, receipts, and recent sales are on staging (VERIFIED - `git log origin/staging`: PRs #58-#81 merged; migrations 300-306 present on `origin/staging` `db/` via `git ls-tree`). Not done: closed-shifts list (5c, in progress), refunds/voids workflow, cash movements, staff experience, design pass, direct thermal printing. | `docs/phases/phase-11-pos.md` |
 | 12 | Custom domains & SSL | **NOT STARTED** | `proxy.ts` has no host routing (VERIFIED — grep empty) | `docs/phases/phase-12-advanced-web.md` |
 | 13 | Aldriva AI | **PARTIAL** | AI OS built (agents/sentinel/QA/exec/memory/studio, migrations 139–168, admin-only); WhatsApp/IG auto-responder and tenant AI assistant NOT built | `docs/phases/phase-13-aldriva-ai.md` |
 | 14 | External AI ecosystem | **NOT STARTED** | Nothing found (NOT FOUND) | `docs/phases/phase-14-external-ai.md` |
@@ -170,7 +172,7 @@ Do these in order; details in `docs/ROADMAP.md` (Execution Order table).
 
 Staging's `supabase_migrations.schema_migrations` labels version `20261108100000` as `migration_223_unified_template_page_only`; the repo file is `20261108100000_migration_234_unified_template_page_only.sql`. Same version, same content; only the name differs. Do not edit staging's history row.
 
-**Register boundaries after 273** (verified 2026-11-27 with `git ls-tree` across every branch and `git log --all`; POS/supply reservations added 2026-11-28): 245 is unused; 260/261 arrived from the showcase workstream (`origin/feat/showcase-design`) - 260 applied per owner, 261 proposed only; 270/271 (`organizer_ai_proposals`, `organizer_ai_knowledge`) live on `backup/organizer-ai-before-handoff`; 272 (`organizer_ai_proposals_status`, **NOT applied** - its own commit message says so) lives on `feature/organizer-ai-assistant`; 273 (`marketing_comms_foundation`) lives on `feature/customer-comms-foundation`; 280 is taken by `security/function-grants`. **274-287+ are spoken for** (274-279 held by other agents, not ours; 280 taken by `security/function-grants`; 281 shared POS/supply prerequisite, applied on staging; 282-286 supply and 287+ POS confirmed by the owner 2026-11-28). Migration 297 is the homepage-hero migration; the owner reports manual application to `qyodwnefnploexgrbuhr`, not independently verified here. The 2026-12-05 cross-ref scan found 306 as the latest authored number before assigning 307 and 308 to the homepage work; both are drafts, not applied. Next free is 309, subject to a fresh scan before any later migration. Do not reuse 231-281.
+**Register boundaries after 273** (verified 2026-11-27 with `git ls-tree` across every branch and `git log --all`; POS/supply reservations added 2026-11-28): 245 is unused; 260/261 arrived from the showcase workstream (`origin/feat/showcase-design`) - 260 applied per owner, 261 proposed only; 270/271 (`organizer_ai_proposals`, `organizer_ai_knowledge`) live on `backup/organizer-ai-before-handoff`; 272 (`organizer_ai_proposals_status`, **NOT applied** - its own commit message says so) lives on `feature/organizer-ai-assistant`; 273 (`marketing_comms_foundation`) lives on `feature/customer-comms-foundation`; 280 is taken by `security/function-grants`. **274-287+ are spoken for** (274-279 held by other agents, not ours; 280 taken by `security/function-grants`; 281 shared POS/supply prerequisite, applied on staging; 282-286 supply and 287+ POS confirmed by the owner 2026-11-28). Migration 297 is the homepage-hero migration; the owner reports manual application to `qyodwnefnploexgrbuhr`, not independently verified here. Do not reuse 231-281.
 | 307 | Homepage hero workstream | **Reserved elsewhere; application status unverified.** Found in the 2026-12-05 read-only cross-ref/worktree migration scan. | other workstream |
 | 308 | Homepage hero workstream | **Reserved elsewhere; application status unverified.** Found in the 2026-12-05 read-only cross-ref/worktree migration scan. | other workstream |
 | 309 | Bachs fundraising donation recovery | **Owner reports manually applied and structurally verified in Supabase; not independently queried in this session.** Adds a service-role-only durable job table, atomic provider/ledger recording RPC, job claim RPC, and notification dedupe key. Includes fail-closed rollback and byte-identical forward Supabase mirror. Allocated after scanning every available ref/worktree through migration 308 for this owner-authorized Bachs fix. | `feat/bachs-payment-integration-v2` |
@@ -190,7 +192,27 @@ Staging's `supabase_migrations.schema_migrations` labels version `20261108100000
 
 Staging's `supabase_migrations.schema_migrations` labels version `20261108100000` as `migration_223_unified_template_page_only`; the repo file is `20261108100000_migration_234_unified_template_page_only.sql`. Same version, same content; only the name differs. Do not edit staging's history row.
 
-**Register boundaries after 273** (verified 2026-11-27 with `git ls-tree` across every branch and `git log --all`; POS/supply reservations added 2026-11-28): 245 is unused; 260/261 arrived from the showcase workstream (`origin/feat/showcase-design`) - 260 applied per owner, 261 proposed only; 270/271 (`organizer_ai_proposals`, `organizer_ai_knowledge`) live on `backup/organizer-ai-before-handoff`; 272 (`organizer_ai_proposals_status`, **NOT applied** - its own commit message says so) lives on `feature/organizer-ai-assistant`; 273 (`marketing_comms_foundation`) lives on `feature/customer-comms-foundation`; 280 is taken by `security/function-grants`. **274-287+ are spoken for** (274-279 held by other agents, not ours; 280 taken by `security/function-grants`; 281 shared POS/supply prerequisite, applied on staging; 282-286 supply and 287+ POS confirmed by the owner 2026-11-28). The 2026-12-05 read-only scan found 307 and 308 reserved by homepage hero workstreams; this owner-authorized Bachs task uses 309. Treat 310 only as a candidate after a fresh cross-ref/worktree scan and coordination with the POS owner. Do not reuse 231-309.
+**Register boundaries after 273** (verified 2026-11-27 with `git ls-tree` across every branch and `git log --all`; POS/supply reservations added 2026-11-28): 245 is unused; 260/261 arrived from the showcase workstream (`origin/feat/showcase-design`) - 260 applied per owner, 261 proposed only; 270/271 (`organizer_ai_proposals`, `organizer_ai_knowledge`) live on `backup/organizer-ai-before-handoff`; 272 (`organizer_ai_proposals_status`, **NOT applied** - its own commit message says so) lives on `feature/organizer-ai-assistant`; 273 (`marketing_comms_foundation`) lives on `feature/customer-comms-foundation`; 280 is taken by `security/function-grants`. **274-287+ are spoken for** (274-279 held by other agents, not ours; 280 taken by `security/function-grants`; 281 shared POS/supply prerequisite, applied on staging; 282-286 supply and 287+ POS confirmed by the owner 2026-11-28). Do not reuse allocated migration numbers.
+
+**Migrations on `origin/staging` above 306 (VERIFIED - `git ls-tree origin/staging db/`):**
+
+| Number | File (short name) | Note |
+|---|---|---|
+| 307 | `migration_307_homepage_hero_cards_30_slots` | Homepage hero cards - expand fixed slots to 1-30 |
+| 308 | `migration_308_homepage_hero_requests` | Homepage hero promotion requests |
+| 309 | `migration_309_bachs_donation_recovery` | Bachs donation recovery |
+| 310 | `migration_310_restore_profiles_signup_trigger` | Restore profiles signup trigger |
+| 311 | `migration_311_homepage_hero_requester_media` | Homepage hero requester-owned media |
+| 312 | `migration_312_business_profile_fields` | Business public profile fields |
+| 313 | `migration_313_business_profile_hours_gallery_social` | Business profile hours/location/gallery/social links |
+| 314 | `migration_314_bachs_claim_job_by_id` | Bachs claim donation processing job by id |
+| 315 | `migration_315_fundraiser_currency` | Fundraiser currency foundation |
+| 316 | `migration_316_fundraiser_currency_totals` | Fundraiser currency-safe totals |
+| 317 | `migration_317_multi_photo_foundation` | Multi-photo foundation |
+| 318 | `migration_318_rental_pay_at_pickup` | Rental pay at pickup (owner reports applied on staging) |
+| 319 | `migration_319_item_photo_details_location_booking_lookup` | Item photo/details/location/booking lookup |
+
+**Next free number:** 320 (highest on `origin/staging` is 319, plus one). Rule: run a fresh scan of `db/` and `supabase/migrations/` on `origin/staging`, and check other branches, before choosing.
 
 **Mirror policy as of 2026-11-27 (DEC-0067):** every forward migration 231–269 and 260/261 now has a byte-identical `supabase/migrations/` mirror named `TIMESTAMP_migration_NNN_<same suffix>.sql`, sha256-compared pairwise. Rollback twins and `_verification` / `_verify` companion scripts stay in `db/` only, matching the 30 earlier `db/*_verification.sql` files that were never mirrored. Mirror timestamps follow migration-number order, not commit time. The 260 mirror was the one exception at merge time: it reached staging as `20261124040000` rather than the `20261118000000` name it was authored under, because that name sorted it between 235 and 242 and it had never been released — see DEC-0067.
 
