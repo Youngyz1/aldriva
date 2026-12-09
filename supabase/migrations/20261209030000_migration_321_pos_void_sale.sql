@@ -67,16 +67,32 @@ BEGIN
 
   SELECT * INTO v_sale
     FROM public.pos_sales s
-   WHERE s.id = p_sale_id AND s.business_id = p_business_id
-   FOR UPDATE;
+   WHERE s.id = p_sale_id AND s.business_id = p_business_id;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Not allowed' USING ERRCODE = '42501', HINT = 'pos_forbidden';
   END IF;
 
   IF NOT (
-    public.staff_has_permission(p_business_id, 'pos.void', v_sale.branch_id)
-    OR public.pos_can_manage(p_business_id, v_sale.branch_id)
+    coalesce(public.staff_has_permission(p_business_id, 'pos.void', v_sale.branch_id), false)
+    OR coalesce(public.pos_can_manage(p_business_id, v_sale.branch_id), false)
   ) THEN
+    RAISE EXCEPTION 'Not allowed' USING ERRCODE = '42501', HINT = 'pos_forbidden';
+  END IF;
+
+  SELECT * INTO v_shift
+    FROM public.pos_shifts h
+   WHERE h.id = v_sale.shift_id AND h.business_id = p_business_id
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Sale cannot be voided'
+      USING ERRCODE = '23514', HINT = 'pos_void_not_allowed';
+  END IF;
+
+  SELECT * INTO v_sale
+    FROM public.pos_sales s
+   WHERE s.id = p_sale_id AND s.business_id = p_business_id
+   FOR UPDATE;
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'Not allowed' USING ERRCODE = '42501', HINT = 'pos_forbidden';
   END IF;
 
@@ -89,10 +105,7 @@ BEGIN
       USING ERRCODE = '23514', HINT = 'pos_void_not_allowed';
   END IF;
 
-  SELECT * INTO v_shift
-    FROM public.pos_shifts h
-   WHERE h.id = v_sale.shift_id AND h.business_id = p_business_id;
-  IF NOT FOUND OR v_shift.status <> 'open' THEN
+  IF v_shift.status <> 'open' THEN
     RAISE EXCEPTION 'Sale cannot be voided'
       USING ERRCODE = '23514', HINT = 'pos_void_not_allowed';
   END IF;
