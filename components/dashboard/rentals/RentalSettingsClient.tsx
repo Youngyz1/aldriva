@@ -212,6 +212,35 @@ export function RentalSettingsClient({
               </p>
             </div>
 
+            {settings.paymentPolicy !== "offline" && (
+              <div className="flex min-h-11 items-start gap-3 sm:col-span-2">
+                <input
+                  id="allowPayAtPickup"
+                  type="checkbox"
+                  disabled={!canManage}
+                  checked={settings.allowPayAtPickup}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      allowPayAtPickup: e.target.checked,
+                    })
+                  }
+                  className="mt-1 h-4 w-4 rounded border-zinc-300 text-brand-700 focus:ring-brand-700 dark:border-zinc-700"
+                />
+                <div>
+                  <label
+                    htmlFor="allowPayAtPickup"
+                    className="text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                  >
+                    Let customers choose to pay at pickup
+                  </label>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    Customers can pay online now or at pickup. Pickup bookings skip online payment.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {settings.paymentPolicy === "advance_online" && (
               <div>
                 <label className="block text-sm font-medium text-zinc-800 dark:text-zinc-200">

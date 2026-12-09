@@ -256,7 +256,9 @@
     "createWebsite": "Create Website",
     "rentalSettings": "Rental Settings",
     "addVehicle": "Add Vehicle",
-    "newBooking": "New Booking"
+    "newBooking": "New Booking",
+    "allowPayAtPickupLabel": "Let customers choose to pay at pickup",
+    "allowPayAtPickupHelp": "Customers can pay online now or at pickup. Pickup bookings skip online payment."
   },
   "Events": {
     "title": "Events",

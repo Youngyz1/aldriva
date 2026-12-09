@@ -256,7 +256,9 @@
     "createWebsite": "Créer un site",
     "rentalSettings": "Paramètres de location",
     "addVehicle": "Ajouter un véhicule",
-    "newBooking": "Nouvelle réservation"
+    "newBooking": "Nouvelle réservation",
+    "allowPayAtPickupLabel": "Permettre aux clients de payer au retrait",
+    "allowPayAtPickupHelp": "Les clients peuvent payer en ligne maintenant ou au retrait. Les réservations avec paiement au retrait n’ont pas de paiement en ligne."
   },
   "Events": {
     "title": "Événements",

@@ -216,13 +216,20 @@ export async function updateRentalSettings(
       updatePayload.rental_late_fee_per_day = Math.round(amt * 100) / 100;
     }
 
+    if (input.allowPayAtPickup !== undefined) {
+      if (typeof input.allowPayAtPickup === "boolean") {
+        updatePayload.rental_allow_pay_at_pickup = input.allowPayAtPickup;
+      }
+      // Any other value is ignored and the stored value is left unchanged.
+    }
+
     const { data, error } = await admin
       .from("businesses")
       .update(updatePayload)
       .eq("id", businessId)
       .eq("organizer_id", organizerId)
       .select(
-        "rental_allocation_mode, rental_confirmation_mode, rental_min_notice_hours, rental_billing_boundary, rental_require_license_dob, rental_min_driver_age, rental_deposit_policy, rental_cancellation_policy, rental_terms, rental_payment_policy, rental_advance_pct, rental_payment_link_hours, rental_late_fee_grace_minutes, rental_late_fee_per_day"
+        "rental_allocation_mode, rental_confirmation_mode, rental_min_notice_hours, rental_billing_boundary, rental_require_license_dob, rental_min_driver_age, rental_deposit_policy, rental_cancellation_policy, rental_terms, rental_payment_policy, rental_advance_pct, rental_payment_link_hours, rental_late_fee_grace_minutes, rental_late_fee_per_day, rental_allow_pay_at_pickup"
       )
       .single();
 
