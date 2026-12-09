@@ -793,3 +793,13 @@ Verification: changed-file ESLint clean; `tsc --noEmit` clean for changed files;
   - Aldriva does not convert campaign pricing or platform totals; Bachs may convert the donor's payment in its overlay. Platform-wide totals must be displayed separately by currency.
   - Minimum donation values are one shared configuration table and remain explicitly marked as owner/Bachs placeholders until confirmed.
 - **Consequences**: `lib/currency.mjs` is the dependency-free source for supported codes, exponents, exact minor-unit conversion, presets, and placeholder minimums. The donation checkout does not send payment-method restrictions. Migration 315 is owner-reported applied on staging; migration 316 is a draft adding currency-matched totals and uppercase donation currency. The implementation is tracked in `docs/phases/phase-fundraiser-currency.md`.
+
+## DEC-0076 — Business-profile rental search stays server filtered and booking exact
+
+- **Decision Date**: 2026-12-09
+- **Status**: Implemented in the R4a worktree
+- **Decision**:
+  - Rental search reads validated GET filters on the server, resolves locations vehicle → branch → business and city → region/state → country, and exposes only the resolved city string.
+  - Apply filters before the 48-result ceiling and page at 24. Search dates use the business timezone or `DEFAULT_SITE_TIMEZONE`, enforce search-only 30-day and 365-day limits, and reuse one existing category overlap check per distinct matching category. Booking-time quote and availability checks remain authoritative.
+  - A Book link carries the exact vehicle ID and optional valid date prefill. A category remains a search filter and never becomes the booking selection.
+  - No schema change is required for this search path; use bounded server reads and existing location/availability data.

@@ -1,5 +1,12 @@
 # Aldriva - Current Implementation State & Living Status
 
+## 2026-12-09 — R4a business-profile rental search
+
+- The business profile rental section now reads validated GET filters for resolved city, dates, category, make, transmission, seats, text, and page on the server. Filtering runs before the 48-result ceiling; results page at 24, and the native form works without JavaScript.
+- Search dates use the business timezone or `DEFAULT_SITE_TIMEZONE` from `@/lib/date-timezone`, enforce the search-only 30-day and 365-day limits, and call the existing category overlap helper once per distinct category in batches of four. Booking-time checks remain authoritative.
+- Public search rows use a safe vehicle projection and resolve city → region/state → country through vehicle → branch → business. Book links carry only the exact vehicle ID and valid date prefill; the booking route can safely load that exact vehicle beyond the first 48.
+- Focused profile/rental tests pass (20/20), changed-file ESLint passes, targeted TypeScript passes for seven changed TS/TSX entry files, and `git diff --check` passes. Browser review remains unverified because the environment denied access to `localhost:3000`.
+
 ## 2026-12-09 — Ticket tier server-check follow-up
 
 - **VERIFIED:** `/api/seats` now returns legacy `ticket_id`; `TicketCheckout` and server pricing use the same seat → section → sole-event-tier resolver. Legacy-bound seats also use that tier's price.

@@ -1,3 +1,10 @@
+## [2026-12-09] - R4a business-profile rental search
+
+- Added server-read GET filters for resolved city, rental dates, category, make, transmission, passenger capacity, text, and paging. Candidates are filtered before the 48-result cap and paged 24 at a time; the native form, result count, empty state, and EN/FR copy work without JavaScript.
+- Search-only dates use the business timezone or `DEFAULT_SITE_TIMEZONE` from `@/lib/date-timezone`, with a maximum 30-day range and 365-day start horizon. Existing category overlap checks run once per distinct category in bounded batches; booking-time quote and availability checks remain authoritative.
+- Profile search uses safe public vehicle projections and city-only resolved locations. Book links prefill only the exact vehicle and valid start/end dates, and the booking route can resolve that exact vehicle beyond the first 48.
+- Focused profile/rental tests pass (20/20), changed-file ESLint passes, targeted TypeScript passes for seven changed TS/TSX entry files, and `git diff --check` passes. Browser review remains unverified because the environment denied access to `localhost:3000`.
+
 ## [2026-12-08] - Multi-photo foundation (draft)
 
 - Drafted migration 317 for ordered photo lists on vehicle categories, menu items, and services. The existing cover columns remain unchanged; only validated HTTPS covers are backfilled. List readers must fall back to the cover when the list is empty, and dashboard writers must set the cover from the first list item.

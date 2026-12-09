@@ -243,7 +243,7 @@ export async function listPublicRentalVehicles(
   });
 }
 
-async function getAvailableVehicleIdsForCategory(
+export async function getAvailableVehicleIdsForCategory(
   admin: ReturnType<typeof createSupabaseAdmin>,
   params: { organizerId: string; businessId: string; categoryId: string; startsAt: string; endsAt: string },
 ): Promise<Set<string>> {
