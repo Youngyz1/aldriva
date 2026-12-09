@@ -120,6 +120,7 @@ function getPublicRentalSettings(row: Record<string, unknown>): RentalSettings {
     paymentLinkHours: 48,
     lateFeeGraceMinutes: 60,
     lateFeePerDay: 0,
+    allowPayAtPickup: row.rental_allow_pay_at_pickup === true,
   };
 }
 
@@ -250,7 +251,7 @@ async function BusinessRentalBookingContent({
   const [settingsResult, publicCategories, publicVehicles, publicBranches] = await Promise.all([
     organizerId
       ? admin.from("businesses")
-        .select("rental_confirmation_mode, rental_min_notice_hours, rental_billing_boundary, rental_require_license_dob, rental_min_driver_age, rental_deposit_policy, rental_cancellation_policy, rental_terms")
+        .select("rental_confirmation_mode, rental_min_notice_hours, rental_billing_boundary, rental_require_license_dob, rental_min_driver_age, rental_deposit_policy, rental_cancellation_policy, rental_terms, rental_allow_pay_at_pickup")
         .eq("id", business.id)
         .eq("organizer_id", organizerId)
         .maybeSingle()
