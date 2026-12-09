@@ -11,6 +11,7 @@ export interface RentalCategoryFormInitialValues {
   luggage: number;
   ac: boolean;
   photoUrls: string[];
+  photoDetails: Record<string, import("./rental-photo-details.mjs").RentalPhotoDetails>;
 }
 
 export function getRentalCategoryFormInitialValues(category?: {
@@ -29,4 +30,5 @@ export function getRentalCategoryFormInitialValues(category?: {
   } | null;
   photo_urls?: unknown;
   photo_url?: unknown;
+  photo_details?: unknown;
 } | null): RentalCategoryFormInitialValues;

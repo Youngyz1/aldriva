@@ -138,7 +138,7 @@ function makeFormLabels(
     "issuingCountry", "countryPlaceholder", "dateOfBirth", "stepSummary", "duration", "day", "days",
     "rollingDays", "calendarDays", "dailyRate", "rentalTotal", "deposit", "depositDescription",
     "calculatingQuote", "terms", "processing", "secureCheckout", "submitRequest", "perDay",
-    "chooseCar", "chooseVehicle", "categoryFilter", "allCategories", "makeFilter", "allMakes",
+    "chooseCar", "chooseVehicle", "location", "categoryFilter", "allCategories", "makeFilter", "allMakes",
     "noVehicles", "bookedDates", "moreVehicles", "fromDailyRate",
   ];
   const result: Record<string, string> = {
@@ -184,6 +184,7 @@ function makeFormLabels(
 function makePreviewLabels(t: (key: string, values?: Record<string, string | number>) => string): VehicleCategoryPreviewLabels {
   return {
     heading: t("heading"),
+    location: t("location"),
     dailyRate: t("dailyRate"),
     deposit: t("deposit"),
     specs: t("specs"),
@@ -203,6 +204,16 @@ function makePreviewLabels(t: (key: string, values?: Record<string, string | num
   };
 }
 
+function formatBusinessLocation(value: { address?: unknown; city?: unknown; state?: unknown; country?: unknown }): string | null {
+  const parts: string[] = [];
+  for (const raw of [value.address, value.city, value.state, value.country]) {
+    if (typeof raw !== "string" || !raw.trim()) continue;
+    const part = raw.trim();
+    if (!parts.some((existing) => existing.toLocaleLowerCase() === part.toLocaleLowerCase())) parts.push(part);
+  }
+  return parts.join(", ") || null;
+}
+
 async function BusinessRentalBookingContent({
   slug,
   categoryId,
@@ -220,7 +231,7 @@ async function BusinessRentalBookingContent({
   const admin = createSupabaseAdmin();
   const { data: business, error: businessError } = await admin
     .from("businesses")
-    .select("id, organizer_id, slug, name, status, is_flagged, industry, category, business_type, phone")
+    .select("id, organizer_id, slug, name, status, is_flagged, industry, category, business_type, phone, address, city, state, country")
     .eq("slug", slug)
     .eq("status", "active")
     .or("is_flagged.is.null,is_flagged.eq.false")
@@ -260,6 +271,11 @@ async function BusinessRentalBookingContent({
     isRentalBusiness ? listPublicRentalBranches(business.id) : Promise.resolve([]),
   ]);
   const categories = filterBusinessRentalCategories(publicCategories, business.id);
+  const businessLocation = formatBusinessLocation(business);
+  const vehiclesWithLocation = publicVehicles.map((vehicle) => ({
+    ...vehicle,
+    location: vehicle.location || businessLocation,
+  }));
   const settingsAvailable = !settingsResult.error && Boolean(settingsResult.data);
   const availability = resolveBusinessRentalBookingAvailability({
     businessIsPublic: business.status === "active" && business.is_flagged !== true,
@@ -321,7 +337,7 @@ async function BusinessRentalBookingContent({
             currency: categories[0]?.currency || "USD",
             settings,
             categories,
-            vehicles: publicVehicles,
+            vehicles: vehiclesWithLocation,
             branches: publicBranches,
           } satisfies StorefrontRentalConfig}
           initialCategoryId={categoryId ?? undefined}

@@ -11,6 +11,15 @@ import { revalidatePath } from "next/cache";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { checkTenantAccess, type EntityRole } from "@/lib/entity-auth";
+import { validateRentalCategoryPhotoUrls } from "@/lib/rental-category-photos.mjs";
+import {
+  pruneRentalPhotoDetails,
+  buildRentalItemPhotoFields,
+  validateRentalPhotoDetails,
+  validateRentalVehicleLocation,
+  type RentalPhotoDetails,
+  type RentalVehicleLocationInput,
+} from "@/lib/rental-photo-details.mjs";
 
 export type VehicleFuelType = "gasoline" | "diesel" | "electric" | "hybrid";
 export type VehicleStatus = "available" | "rented" | "maintenance" | "out_of_service";
@@ -28,6 +37,15 @@ export interface VehicleRow {
   vin: string | null;
   color: string | null;
   photo_url: string | null;
+  photo_urls: string[];
+  photo_details: Record<string, RentalPhotoDetails>;
+  location_label: string | null;
+  address_line: string | null;
+  city: string | null;
+  region: string | null;
+  country: string | null;
+  latitude: number | null;
+  longitude: number | null;
   current_mileage: number;
   fuel_type: VehicleFuelType;
   status: VehicleStatus;
@@ -60,6 +78,9 @@ export interface CreateVehicleInput {
   vin?: string | null;
   color?: string | null;
   photoUrl?: string | null;
+  photoUrls?: string[];
+  photoDetails?: Record<string, RentalPhotoDetails>;
+  location?: RentalVehicleLocationInput;
   currentMileage?: number;
   fuelType?: VehicleFuelType;
   status?: VehicleStatus;
@@ -78,6 +99,9 @@ export interface UpdateVehicleInput {
   vin?: string | null;
   color?: string | null;
   photoUrl?: string | null;
+  photoUrls?: string[];
+  photoDetails?: Record<string, RentalPhotoDetails>;
+  location?: RentalVehicleLocationInput;
   currentMileage?: number;
   fuelType?: VehicleFuelType;
   status?: VehicleStatus;
@@ -179,6 +203,17 @@ export async function listVehicles(
     vin: row.vin,
     color: row.color,
     photo_url: row.photo_url ?? null,
+    photo_urls: Array.isArray(row.photo_urls) ? row.photo_urls.filter((url: unknown): url is string => typeof url === "string") : [],
+    photo_details: row.photo_details && typeof row.photo_details === "object" && !Array.isArray(row.photo_details)
+      ? row.photo_details as Record<string, RentalPhotoDetails>
+      : {},
+    location_label: row.location_label ?? null,
+    address_line: row.address_line ?? null,
+    city: row.city ?? null,
+    region: row.region ?? null,
+    country: row.country ?? null,
+    latitude: row.latitude == null ? null : Number(row.latitude),
+    longitude: row.longitude == null ? null : Number(row.longitude),
     current_mileage: row.current_mileage || 0,
     fuel_type: row.fuel_type || "gasoline",
     status: row.status || "available",
@@ -284,6 +319,15 @@ export async function createVehicle(
     return { success: false, error: "Current mileage must be a non-negative integer" };
   }
 
+  const photoUrlsInput = input.photoUrls ?? (input.photoUrl?.trim() ? [input.photoUrl] : []);
+  const photoValidation = validateRentalCategoryPhotoUrls(photoUrlsInput, process.env.NEXT_PUBLIC_MEDIA_BASE_URL);
+  if (!photoValidation.valid) return { success: false, error: `photo_list_${photoValidation.error}` };
+  const detailsValidation = validateRentalPhotoDetails(input.photoDetails ?? {}, photoValidation.urls);
+  if (!detailsValidation.valid) return { success: false, error: `photo_details_${detailsValidation.error}` };
+  const photoFields = buildRentalItemPhotoFields(photoValidation.urls, detailsValidation.details);
+  const locationValidation = validateRentalVehicleLocation(input.location ?? {});
+  if (!locationValidation.valid) return { success: false, error: locationValidation.error };
+
   const allowedFuelTypes: VehicleFuelType[] = ["gasoline", "diesel", "electric", "hybrid"];
   const fuelType: VehicleFuelType = input.fuelType && allowedFuelTypes.includes(input.fuelType)
     ? input.fuelType
@@ -357,7 +401,8 @@ export async function createVehicle(
     license_plate: licensePlate,
     vin: input.vin ? input.vin.trim().toUpperCase().slice(0, 25) : null,
     color: input.color ? input.color.trim().slice(0, 40) : null,
-    photo_url: input.photoUrl && input.photoUrl.trim() ? input.photoUrl.trim() : null,
+    ...photoFields,
+    ...locationValidation.location,
     current_mileage: input.currentMileage ? Math.floor(input.currentMileage) : 0,
     fuel_type: fuelType,
     status,
@@ -403,7 +448,7 @@ export async function updateVehicle(
   // 1. Fetch current vehicle
   const { data: existing, error: fetchErr } = await admin
     .from("vehicles")
-    .select("id, business_id, license_plate")
+    .select("id, business_id, license_plate, photo_url, photo_urls, photo_details")
     .eq("id", input.vehicleId)
     .eq("organizer_id", input.organizerId)
     .maybeSingle();
@@ -488,11 +533,28 @@ export async function updateVehicle(
     updateFields.color = input.color ? input.color.trim().slice(0, 40) : null;
   }
 
-  // Omitted (key not sent) leaves the stored photo untouched — only an
-  // explicit null/"" clears it. Callers that don't manage photos (e.g.
-  // updateVehicleStatus-style flows) never need to send this field.
-  if (input.photoUrl !== undefined) {
-    updateFields.photo_url = input.photoUrl && input.photoUrl.trim() ? input.photoUrl.trim() : null;
+  if (input.photoUrls !== undefined || input.photoUrl !== undefined || input.photoDetails !== undefined) {
+    const photoUrlsInput = input.photoUrls ?? (input.photoUrl?.trim() ? [input.photoUrl] :
+      input.photoUrl !== undefined ? [] : (Array.isArray(existing.photo_urls) && existing.photo_urls.length
+        ? existing.photo_urls
+        : existing.photo_url ? [existing.photo_url] : []));
+    const photoValidation = validateRentalCategoryPhotoUrls(photoUrlsInput, process.env.NEXT_PUBLIC_MEDIA_BASE_URL);
+    if (!photoValidation.valid) return { success: false, error: `photo_list_${photoValidation.error}` };
+
+    const detailInput = input.photoDetails ?? pruneRentalPhotoDetails(existing.photo_details, photoValidation.urls);
+    const detailsValidation = validateRentalPhotoDetails(detailInput, photoValidation.urls);
+    if (!detailsValidation.valid) return { success: false, error: `photo_details_${detailsValidation.error}` };
+    const photoFields = buildRentalItemPhotoFields(photoValidation.urls, detailsValidation.details);
+
+    updateFields.photo_urls = photoFields.photo_urls;
+    updateFields.photo_url = photoFields.photo_url;
+    updateFields.photo_details = photoFields.photo_details;
+  }
+
+  if (input.location !== undefined) {
+    const locationValidation = validateRentalVehicleLocation(input.location);
+    if (!locationValidation.valid) return { success: false, error: locationValidation.error };
+    Object.assign(updateFields, locationValidation.location);
   }
 
   if (input.currentMileage !== undefined) {

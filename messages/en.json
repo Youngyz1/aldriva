@@ -2289,6 +2289,11 @@
     "invalidUrl": "One or more photo URLs are not allowed. Use an HTTPS image from Aldriva media or Supabase.",
     "moved": "Photo moved to position {index}.",
     "removed": "Photo removed from this category.",
+    "detailLabel": "Photo label",
+    "detailDescription": "Photo description",
+    "detailAlt": "Alternative text",
+    "detailsInvalid": "Photo details must belong to photos in this list.",
+    "detailTooLong": "Shorten the photo details and try again.",
     "queued": "Waiting to upload",
     "processing": "Preparing image",
     "uploading": "Uploading image",
@@ -2298,6 +2303,59 @@
     "unsupportedType": "Unsupported image type. Choose a JPEG, PNG, or WebP image.",
     "heicUnsupported": "HEIC photos are not supported. Choose a JPEG, PNG, or WebP image.",
     "overflow": "{count} photo(s) were not added because the 8-photo limit was reached."
+  },
+  "FleetVehiclePhotos": {
+    "label": "Vehicle photos",
+    "addPhotos": "Add photos",
+    "hint": "The first photo is the cover. Add up to 8 JPEG, PNG, or WebP photos.",
+    "keyboardHint": "Focus a photo and press Alt+Up or Alt+Down to change its order.",
+    "count": "{count} of {max} photos",
+    "cover": "Cover",
+    "photoAlt": "Photo {index}",
+    "moveUp": "Move photo {index} up",
+    "moveDown": "Move photo {index} down",
+    "removePhoto": "Remove photo {index}",
+    "tooMany": "A vehicle can have no more than 8 photos.",
+    "duplicate": "This photo is already in the list.",
+    "invalidUrl": "One or more photo URLs are not allowed. Use an HTTPS image from Aldriva media or Supabase.",
+    "moved": "Photo moved to position {index}.",
+    "removed": "Photo removed from this vehicle.",
+    "detailLabel": "Photo label",
+    "detailDescription": "Photo description",
+    "detailAlt": "Alternative text",
+    "detailsInvalid": "Photo details must belong to photos in this list.",
+    "detailTooLong": "Shorten the photo details and try again.",
+    "queued": "Waiting to upload",
+    "processing": "Preparing image",
+    "uploading": "Uploading image",
+    "complete": "Upload complete",
+    "retry": "Retry upload",
+    "removeUpload": "Clear upload error",
+    "unsupportedType": "Unsupported image type. Choose a JPEG, PNG, or WebP image.",
+    "heicUnsupported": "HEIC photos are not supported. Choose a JPEG, PNG, or WebP image.",
+    "overflow": "{count} photo(s) were not added because the 8-photo limit was reached."
+  },
+  "FleetVehicleForm": {
+    "title": "Where is this car?",
+    "inheritHint": "All fields are optional. Leave them blank to use the branch address, then the business address. Enter both coordinates or leave both blank.",
+    "locationLabel": "Location label",
+    "addressLine": "Address",
+    "city": "City",
+    "region": "State or region",
+    "country": "Country code (ISO-2)",
+    "latitude": "Latitude",
+    "longitude": "Longitude",
+    "errors": {
+      "locationInvalid": "Check the vehicle location fields and try again.",
+      "locationLabelTooLong": "The location label must be 120 characters or fewer.",
+      "addressLineTooLong": "The address must be 300 characters or fewer.",
+      "cityTooLong": "The city must be 120 characters or fewer.",
+      "regionTooLong": "The region must be 120 characters or fewer.",
+      "countryInvalid": "Enter a two-letter ISO-2 country code.",
+      "latitudeInvalid": "Enter a latitude between -90 and 90.",
+      "longitudeInvalid": "Enter a longitude between -180 and 180.",
+      "coordinatesIncomplete": "Enter both latitude and longitude, or leave both blank."
+    }
   },
   "rentalHandover": {
     "earlyPickupReasonLabel": "Reason for early pickup",
@@ -3171,6 +3229,7 @@
       "selectVehicle": "Choose a car",
       "chooseCar": "Choose this car",
       "chooseVehicle": "Choose a vehicle",
+      "location": "Location",
       "categoryFilter": "Category",
       "allCategories": "All categories",
       "makeFilter": "Make",
@@ -3245,6 +3304,7 @@
     },
     "vehiclePreview": {
       "heading": "Selected car",
+      "location": "Location",
       "dailyRate": "Daily rate",
       "deposit": "Refundable deposit",
       "specs": "Vehicle details",
@@ -3264,6 +3324,7 @@
     },
     "fleet": {
       "book": "Book",
+      "location": "Location",
       "noPhoto": "No photo available",
       "from": "From",
       "day": "day",
@@ -3284,6 +3345,9 @@
       "fivePassengers": "5+ passengers",
       "sevenPassengers": "7+ passengers",
       "passengerCapacity": "Passenger capacity"
+    },
+    "lookup": {
+      "yourCar": "Your car"
     }
   }
 }

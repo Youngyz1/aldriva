@@ -7,7 +7,7 @@
  * Documentation: docs/design/rental/architecture.md §4 (Slice 3)
  *
  * Security & Isolation Invariants:
- *  - Public visitors never query physical vehicles, plates, VINs, or odometers.
+ *  - Public readers query vehicles only through safe selects that never return plates, VINs, or mileage.
  *  - Availability is calculated purely server-side and returns counts or yes/no.
  *  - Prices are calculated server-side; client-supplied price calculations are ignored.
  *  - Security deposits are strictly separated from rental revenue.
@@ -24,6 +24,8 @@ import { getSiteUrl } from "@/lib/site-url";
 import { createNotification } from "@/lib/notifications";
 import { toMinorUnits } from "@/lib/money";
 import { buildRentalCategoryPhotoUrls } from "@/lib/rental-category-photos.mjs";
+import { pruneRentalPhotoDetails, type RentalPhotoDetails } from "@/lib/rental-photo-details.mjs";
+import { readPublicRentalLocationResult } from "@/lib/rental-public-vehicles.mjs";
 import {
   isBookablePublicRentalVehicle,
   isExactRentalVehicleAvailable,
@@ -45,6 +47,7 @@ export interface PublicRentalCategory {
   specs: VehicleCategorySpecs;
   photoUrl: string | null;
   photoUrls: string[];
+  photoDetails: Record<string, RentalPhotoDetails>;
 }
 
 export interface PublicRentalVehicle {
@@ -55,6 +58,9 @@ export interface PublicRentalVehicle {
   year: number;
   color: string | null;
   photoUrl: string | null;
+  photoUrls: string[];
+  photoDetails: Record<string, RentalPhotoDetails>;
+  location: string | null;
   categoryName: string;
   dailyRate: number;
   depositAmount: number;
@@ -122,7 +128,7 @@ export async function listPublicRentalCategories(
 
   let query = admin
     .from("vehicle_categories")
-    .select("id, business_id, name, slug, description, daily_rate, weekly_rate, deposit_amount, currency, specs, photo_url, photo_urls, sort_order")
+    .select("id, business_id, name, slug, description, daily_rate, weekly_rate, deposit_amount, currency, specs, photo_url, photo_urls, photo_details, sort_order")
     .eq("organizer_id", organizerId)
     .eq("is_active", true)
     .order("sort_order", { ascending: true })
@@ -165,6 +171,7 @@ export async function listPublicRentalCategories(
     specs: (row.specs as VehicleCategorySpecs) || {},
     photoUrl: typeof row.photo_url === "string" ? row.photo_url : null,
     photoUrls: buildRentalCategoryPhotoUrls(row),
+    photoDetails: pruneRentalPhotoDetails(row.photo_details, buildRentalCategoryPhotoUrls(row)),
   }));
 }
 
@@ -180,7 +187,7 @@ export async function listPublicRentalVehicles(
   const categoryIds = categories.map((category) => category.id);
   const base = () => admin
     .from("vehicles")
-    .select("id, business_id, organizer_id, category_id, make, model, year, color, photo_url, status, is_active")
+    .select("id, business_id, organizer_id, category_id, branch_id, make, model, year, color, photo_url, photo_urls, photo_details, location_label, address_line, city, region, country, latitude, longitude, status, is_active")
     .eq("organizer_id", organizerId)
     .eq("business_id", businessId)
     .eq("is_active", true)
@@ -196,7 +203,7 @@ export async function listPublicRentalVehicles(
   if (primaryResult.error && isMissingVehiclePhotoUrlColumn(primaryResult.error)) {
     const fallback = await admin
       .from("vehicles")
-      .select("id, business_id, organizer_id, category_id, make, model, year, color, status, is_active")
+      .select("id, business_id, organizer_id, category_id, branch_id, make, model, year, color, status, is_active")
       .eq("organizer_id", organizerId)
       .eq("business_id", businessId)
       .eq("is_active", true)
@@ -211,10 +218,26 @@ export async function listPublicRentalVehicles(
   }
   if (vehicleError || !Array.isArray(vehicleRows)) return [];
 
+  const branchIds = [...new Set(vehicleRows
+    .map((vehicle) => typeof vehicle.branch_id === "string" ? vehicle.branch_id : null)
+    .filter((id): id is string => Boolean(id)))];
+  const [branchResult, businessResult] = await Promise.allSettled([
+    branchIds.length
+      ? admin.from("business_branches").select("id, label, address, city, state, country").in("id", branchIds)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+    admin.from("businesses").select("address, city, state, country").eq("id", businessId).maybeSingle(),
+  ]);
+  const branchRows = readPublicRentalLocationResult(branchResult, "branch");
+  const branchById = new Map((Array.isArray(branchRows) ? branchRows : []).map((branch: Record<string, unknown>) => [String(branch.id), branch]));
+  const businessLocation = readPublicRentalLocationResult(businessResult, "business") as Record<string, unknown> | null;
+
   return vehicleRows.flatMap((vehicle: Record<string, unknown>) => {
     const category = categoryById.get(String(vehicle.category_id));
     if (!category || !isBookablePublicRentalVehicle(vehicle, businessId, organizerId)) return [];
-    const mapped = mapPublicRentalVehicle(vehicle, category);
+    const mapped = mapPublicRentalVehicle(vehicle, category, {
+      branch: typeof vehicle.branch_id === "string" ? branchById.get(vehicle.branch_id) : null,
+      business: businessLocation,
+    });
     return mapped ? [mapped as PublicRentalVehicle] : [];
   });
 }
@@ -306,7 +329,7 @@ export async function listPublicRentalBranches(
 
   const { data, error } = await admin
     .from("business_branches")
-    .select("id, label, city, address_line1, phone")
+    .select("id, label, city, address, phone")
     .eq("business_id", businessId)
     .eq("status", "active")
     .order("label", { ascending: true });
@@ -319,7 +342,7 @@ export async function listPublicRentalBranches(
     id: b.id,
     label: b.label,
     city: b.city,
-    addressLine1: b.address_line1,
+    addressLine1: b.address,
     phone: b.phone,
   }));
 }

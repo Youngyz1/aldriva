@@ -1,5 +1,12 @@
 # Aldriva - Current Implementation State & Living Status
 
+## 2026-12-09 — Rental photo details, vehicle location, and lookup label
+
+- Rental category and vehicle photos now use per-photo label, description, and alt text with schema limits; server actions validate photo lists/details and keep details keys within the saved URLs. Vehicle saves synchronize `photo_urls` and legacy `photo_url`.
+- Vehicle location fields are optional and validated; public vehicle data resolves item location, then branch, then business address. Public rental readers expose capped, deduplicated photo URLs, detail maps, and display locations without plate, VIN, or mileage.
+- Rental cards/previews show location, galleries use per-photo alt/captions, and lookup pages show a safely formatted vehicle label only when present. EN/FR strings are included.
+- Focused rental/profile tests pass (40/40), changed-file ESLint passes, and targeted TypeScript passes for 19 changed TS/TSX files. The public booking preview was checked at 320, 375, 768, 1024, and 1280px; EN/FR fit at 320px with no horizontal overflow. Dashboard editor visual review remains unverified without a signed-in preview. No SQL or migration files changed.
+
 ## 2026-12-08 — Stage R2 selected-item locking
 
 - General service bookings now keep a validated `?service=` choice fixed through submission; supplied invalid/inactive/out-of-organizer IDs are rejected, and invalid page lookups show the active-service chooser.

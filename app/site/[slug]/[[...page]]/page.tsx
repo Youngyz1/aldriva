@@ -209,13 +209,16 @@ export async function resolveWebsiteAndPage(
   // business's country (CI → XOF), else USD so legacy sites never change.
   const { data: countryRow } = await supabaseAdmin
     .from("businesses")
-    .select("id, country, industry, category, business_type, offerings, table_ordering_mode, created_at")
+    .select("id, address, city, state, country, industry, category, business_type, offerings, table_ordering_mode, created_at")
     .eq("organizer_id", website.tenant_id)
     .order("created_at", { ascending: true })
     .limit(1)
     .maybeSingle();
   const linkedBusiness = countryRow as {
     id?: string | null;
+    address?: string | null;
+    city?: string | null;
+    state?: string | null;
     country?: string | null;
     industry?: string | null;
     category?: string | null;
@@ -482,6 +485,16 @@ export async function resolveWebsiteAndPage(
     hasPublishedMenuPage: publishedPages.some((page) => page.slug === "menu"),
     linkedBusiness,
   };
+}
+
+function formatLinkedBusinessLocation(value: { address?: unknown; city?: unknown; state?: unknown; country?: unknown } | null): string | null {
+  const parts: string[] = [];
+  for (const raw of [value?.address, value?.city, value?.state, value?.country]) {
+    if (typeof raw !== "string" || !raw.trim()) continue;
+    const part = raw.trim();
+    if (!parts.some((existing) => existing.toLocaleLowerCase() === part.toLocaleLowerCase())) parts.push(part);
+  }
+  return parts.join(", ") || null;
 }
 
 // ---------------------------------------------------------------------------
@@ -796,6 +809,11 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
       listPublicRentalBranches(bizId),
       getRentalSettings(orgId, bizId),
     ]);
+    const businessLocation = formatLinkedBusinessLocation(linkedBusiness);
+    const rentalVehiclesWithLocation = rentalVehicles.map((vehicle) => ({
+      ...vehicle,
+      location: vehicle.location || businessLocation,
+    }));
 
     rentalConfig = {
       enabled: true,
@@ -809,7 +827,7 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
       currency: currency || "USD",
       settings: rentalSettings,
       categories: rentalCategories,
-      vehicles: rentalVehicles,
+      vehicles: rentalVehiclesWithLocation,
       branches: rentalBranches,
     };
   }

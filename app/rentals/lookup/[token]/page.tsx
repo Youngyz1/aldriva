@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import {
   IconCar,
   IconCalendar,
@@ -134,6 +135,7 @@ export default async function RentalLookupPage({ params, searchParams }: PagePro
   }
 
   const booking = res.data;
+  const tLookup = await getTranslations("RentalBooking.lookup");
   const statusInfo = getStatusBadge(booking.status);
   const StatusIcon = statusInfo.icon;
   const currency = (booking.snapshot_currency || "USD").toUpperCase();
@@ -260,6 +262,12 @@ export default async function RentalLookupPage({ params, searchParams }: PagePro
 
           {/* Details Body */}
           <div className="p-6 sm:p-8 space-y-6">
+            {booking.vehicle_label && (
+              <p className="flex min-w-0 items-start gap-2 text-sm text-zinc-700">
+                <IconCar className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500" aria-hidden="true" />
+                <span><span className="font-semibold">{tLookup("yourCar")}:</span> {booking.vehicle_label}</span>
+              </p>
+            )}
             {/* Business & Branch Info */}
             {(booking.business_name || booking.pickup_branch_label) && (
               <div className="space-y-2">

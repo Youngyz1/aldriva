@@ -2289,6 +2289,11 @@
     "invalidUrl": "Une ou plusieurs URL de photo ne sont pas autorisées. Utilisez une image HTTPS d’Aldriva Media ou de Supabase.",
     "moved": "Photo déplacée à la position {index}.",
     "removed": "Photo retirée de cette catégorie.",
+    "detailLabel": "Légende de la photo",
+    "detailDescription": "Description de la photo",
+    "detailAlt": "Texte alternatif",
+    "detailsInvalid": "Les détails doivent correspondre aux photos de cette liste.",
+    "detailTooLong": "Raccourcissez les détails de la photo, puis réessayez.",
     "queued": "En attente du téléversement",
     "processing": "Préparation de l’image",
     "uploading": "Téléversement de l’image",
@@ -2298,6 +2303,59 @@
     "unsupportedType": "Type d’image non pris en charge. Choisissez une image JPEG, PNG ou WebP.",
     "heicUnsupported": "Les photos HEIC ne sont pas prises en charge. Choisissez une image JPEG, PNG ou WebP.",
     "overflow": "{count} photo(s) n’ont pas été ajoutées, car la limite de 8 photos est atteinte."
+  },
+  "FleetVehiclePhotos": {
+    "label": "Photos du véhicule",
+    "addPhotos": "Ajouter des photos",
+    "hint": "La première photo est la couverture. Ajoutez jusqu’à 8 photos JPEG, PNG ou WebP.",
+    "keyboardHint": "Placez le focus sur une photo, puis utilisez Alt+Haut ou Alt+Bas pour changer son ordre.",
+    "count": "{count} sur {max} photos",
+    "cover": "Couverture",
+    "photoAlt": "Photo {index}",
+    "moveUp": "Monter la photo {index}",
+    "moveDown": "Descendre la photo {index}",
+    "removePhoto": "Retirer la photo {index}",
+    "tooMany": "Un véhicule ne peut pas contenir plus de 8 photos.",
+    "duplicate": "Cette photo est déjà dans la liste.",
+    "invalidUrl": "Une ou plusieurs URL de photo ne sont pas autorisées. Utilisez une image HTTPS d’Aldriva Media ou de Supabase.",
+    "moved": "Photo déplacée à la position {index}.",
+    "removed": "Photo retirée de ce véhicule.",
+    "detailLabel": "Légende de la photo",
+    "detailDescription": "Description de la photo",
+    "detailAlt": "Texte alternatif",
+    "detailsInvalid": "Les détails doivent correspondre aux photos de cette liste.",
+    "detailTooLong": "Raccourcissez les détails de la photo, puis réessayez.",
+    "queued": "En attente du téléversement",
+    "processing": "Préparation de l’image",
+    "uploading": "Téléversement de l’image",
+    "complete": "Téléversement terminé",
+    "retry": "Réessayer le téléversement",
+    "removeUpload": "Effacer l’erreur de téléversement",
+    "unsupportedType": "Type d’image non pris en charge. Choisissez une image JPEG, PNG ou WebP.",
+    "heicUnsupported": "Les photos HEIC ne sont pas prises en charge. Choisissez une image JPEG, PNG ou WebP.",
+    "overflow": "{count} photo(s) n’ont pas été ajoutées, car la limite de 8 photos est atteinte."
+  },
+  "FleetVehicleForm": {
+    "title": "Où se trouve cette voiture ?",
+    "inheritHint": "Tous les champs sont facultatifs. Laissez-les vides pour utiliser l’adresse de la succursale, puis celle de l’entreprise. Saisissez les deux coordonnées ou laissez-les vides.",
+    "locationLabel": "Nom du lieu",
+    "addressLine": "Adresse",
+    "city": "Ville",
+    "region": "État ou région",
+    "country": "Code pays (ISO-2)",
+    "latitude": "Latitude",
+    "longitude": "Longitude",
+    "errors": {
+      "locationInvalid": "Vérifiez les champs d’emplacement du véhicule, puis réessayez.",
+      "locationLabelTooLong": "Le nom du lieu doit contenir au plus 120 caractères.",
+      "addressLineTooLong": "L’adresse doit contenir au plus 300 caractères.",
+      "cityTooLong": "La ville doit contenir au plus 120 caractères.",
+      "regionTooLong": "La région doit contenir au plus 120 caractères.",
+      "countryInvalid": "Saisissez un code pays ISO-2 de deux lettres.",
+      "latitudeInvalid": "Saisissez une latitude comprise entre -90 et 90.",
+      "longitudeInvalid": "Saisissez une longitude comprise entre -180 et 180.",
+      "coordinatesIncomplete": "Saisissez la latitude et la longitude, ou laissez les deux champs vides."
+    }
   },
   "rentalHandover": {
     "earlyPickupReasonLabel": "Raison du retrait anticipé",
@@ -3171,6 +3229,7 @@
       "selectVehicle": "Choisir une voiture",
       "chooseCar": "Choisir cette voiture",
       "chooseVehicle": "Choisir un véhicule",
+      "location": "Lieu",
       "categoryFilter": "Catégorie",
       "allCategories": "Toutes les catégories",
       "makeFilter": "Marque",
@@ -3245,6 +3304,7 @@
     },
     "vehiclePreview": {
       "heading": "Voiture sélectionnée",
+      "location": "Lieu",
       "dailyRate": "Tarif journalier",
       "deposit": "Dépôt remboursable",
       "specs": "Caractéristiques du véhicule",
@@ -3264,6 +3324,7 @@
     },
     "fleet": {
       "book": "Réserver",
+      "location": "Lieu",
       "noPhoto": "Aucune photo disponible",
       "from": "À partir de",
       "day": "jour",
@@ -3284,6 +3345,9 @@
       "fivePassengers": "5 passagers et plus",
       "sevenPassengers": "7 passagers et plus",
       "passengerCapacity": "Capacité de passagers"
+    },
+    "lookup": {
+      "yourCar": "Votre voiture"
     }
   }
 }

@@ -1,6 +1,8 @@
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { safeImageSrc } from "@/lib/image-url";
 import { listPublicRentalVehicles, type PublicRentalVehicle } from "@/lib/actions/rental-public";
+import { formatRentalVehicleTitle } from "@/lib/rental-public-vehicles.mjs";
+import type { RentalPhotoDetails } from "@/lib/rental-photo-details.mjs";
 import { formatMoney } from "@/lib/money";
 import {
   BUSINESS_PROFILE_OFFERING_LIMIT,
@@ -20,6 +22,8 @@ export interface BusinessProfileOffering {
   description: string | null;
   imageUrl: string | null;
   photoUrls?: string[];
+  photoDetails?: Record<string, RentalPhotoDetails>;
+  location?: string | null;
   eyebrow?: string | null;
   categoryId?: string;
   categoryName?: string;
@@ -50,6 +54,15 @@ function isMissingSchema(error: unknown): boolean {
 
 function cleanText(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function formatBusinessProfileLocation(value: { address?: unknown; city?: unknown; state?: unknown; country?: unknown } | null | undefined): string | null {
+  const parts: string[] = [];
+  for (const raw of [value?.address, value?.city, value?.state, value?.country]) {
+    const part = cleanText(raw);
+    if (part && !parts.some((existing) => existing.toLocaleLowerCase() === part.toLocaleLowerCase())) parts.push(part);
+  }
+  return parts.join(", ") || null;
 }
 
 function firstProductImage(value: unknown): string | null {
@@ -323,11 +336,12 @@ async function getMenuItems(
 
 async function getRentals(organizerId: string, businessId: string, options: {
   businessSlug?: string; website: WebsiteInfo; contactActions: ContactAction[]; locale: string; enquiryMessage: (name: string) => string;
+  businessLocation?: { address?: string | null; city?: string | null; state?: string | null; country?: string | null };
 }) {
   try {
     const vehicles = await listPublicRentalVehicles(organizerId, businessId);
     return vehicles.slice(0, BUSINESS_PROFILE_RENTAL_LIMIT).flatMap((vehicle: PublicRentalVehicle) => {
-      const title = `${vehicle.year} ${vehicle.make} ${vehicle.model}`.trim();
+      const title = formatRentalVehicleTitle(vehicle);
       const row = { id: vehicle.id, name: title };
       const offering = makeOffering("rentals", row, {
         image: vehicle.photoUrl,
@@ -347,7 +361,12 @@ async function getRentals(organizerId: string, businessId: string, options: {
         make: vehicle.make,
         year: vehicle.year,
       });
-      return offering ? [{ ...offering, photoUrls: vehicle.photoUrl ? [vehicle.photoUrl] : [] }] : [];
+      return offering ? [{
+        ...offering,
+        photoUrls: vehicle.photoUrls,
+        photoDetails: vehicle.photoDetails,
+        location: vehicle.location || formatBusinessProfileLocation(options.businessLocation),
+      }] : [];
     });
   } catch {
     return [];
@@ -361,6 +380,7 @@ export async function getBusinessProfileOfferings(options: {
   locale: string;
   contactActions: ContactAction[];
   enquiryMessage: (name: string) => string;
+  businessLocation?: { address?: string | null; city?: string | null; state?: string | null; country?: string | null };
 }): Promise<BusinessProfileOfferingGroup[]> {
   let admin: ReturnType<typeof createSupabaseAdmin>;
   try {
@@ -381,7 +401,7 @@ export async function getBusinessProfileOfferings(options: {
     getProducts(admin, options.businessId, shared),
     options.organizerId ? getServices(admin, options.organizerId, shared) : Promise.resolve([]),
     options.organizerId ? getMenuItems(admin, options.organizerId, shared) : Promise.resolve([]),
-    options.organizerId ? getRentals(options.organizerId, options.businessId, shared) : Promise.resolve([]),
+    options.organizerId ? getRentals(options.organizerId, options.businessId, { ...shared, businessLocation: options.businessLocation }) : Promise.resolve([]),
   ]);
 
   return ([

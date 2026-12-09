@@ -2,6 +2,13 @@
 
 ---
 
+## Rental photos, location, and lookup label (Part 3, 2026-12-09)
+
+- Vehicle and category photos now persist optional per-photo label, description, and alt text within the migration 319 limits. Shared multi-photo editing prunes removed-photo details; vehicle saves synchronize the gallery, detail map, and legacy cover. Actions revalidate HTTPS, allowed hosts, uniqueness, count, details, and vehicle location.
+- Public readers return ordered, deduplicated photo URLs (up to eight), details maps, and item → branch → business location fallback. Vehicle public selections omit plate, VIN, and mileage. Cards and booking previews display location; galleries use detail alt text and captions.
+- Lookup passes through an optional vehicle label and skips a duplicated make prefix. EN/FR copy and 44px controls/focus styling are included.
+- Focused tests pass (40/40), changed-file ESLint passes, and targeted TypeScript passes for 19 changed TS/TSX files. The public booking preview was checked at 320, 375, 768, 1024, and 1280px; EN/FR fit at 320px with no horizontal overflow. Dashboard editor visual review remains unverified without a signed-in preview. No SQL or migration files changed.
+
 ## Rental category photo uploader (Part 1, 2026-12-08)
 
 - `CategoryFormDialog` now edits up to eight category photos through the shared media uploader; the first photo remains the legacy cover. An empty list preloads the old `photo_url` so editing does not lose it.
