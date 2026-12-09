@@ -1,5 +1,11 @@
 # Aldriva - Current Implementation State & Living Status
 
+## 2026-12-09 — R4b/R4c business profile catalog search
+
+- **VERIFIED in working tree:** Services, products, and menu offerings on `/businesses/{slug}` now use independent prefixed GET filters, case/accent/whitespace-insensitive matching, a 48-result cap with 24-item pages, counts, EN/FR labels, and links/forms anchored to their section. Service location matching resolves service city → active main branch city → business city → region/country. Public profile location and directions use one city/region/country label without a street address.
+- **VERIFIED by focused tests and ESLint:** 25 related tests pass; changed-file ESLint and `git diff --check` pass. Full TypeScript check is still running.
+- **NEEDS VERIFICATION / checkout gaps:** `normalizeRentalSearchText` and rental pagination links are absent from this `origin/staging` checkout. Catalog search reuses the existing `normalizeSearchQuery`; no rental behavior was changed. There were no rental pagination links available for the requested anchor update.
+
 ## 2026-12-09 — Ticket tier server-check follow-up
 
 - **VERIFIED:** `/api/seats` now returns legacy `ticket_id`; `TicketCheckout` and server pricing use the same seat → section → sole-event-tier resolver. Legacy-bound seats also use that tier's price.

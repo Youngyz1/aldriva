@@ -1,3 +1,9 @@
+## [2026-12-09] - Business profile service, product, and menu search
+
+- Added independent city, text, and category search with anchored pagination for business profile services, products, and menu items. Search preserves other section filters and rental query parameters.
+- Public profile location and directions now expose only the resolved city, region, or country label; street addresses are omitted.
+- Added English/French filter messages and regression tests for normalization, location fallback, ordering, limits, privacy, and server/client boundaries.
+
 ## [2026-12-08] - Multi-photo foundation (draft)
 
 - Drafted migration 317 for ordered photo lists on vehicle categories, menu items, and services. The existing cover columns remain unchanged; only validated HTTPS covers are backfilled. List readers must fall back to the cover when the list is empty, and dashboard writers must set the cover from the first list item.

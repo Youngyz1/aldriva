@@ -6,7 +6,7 @@ import { useRef, useState, type KeyboardEvent } from "react";
 import { IconMapPin } from "@tabler/icons-react";
 import { PhotoGallery } from "@/components/shared/PhotoGallery";
 import { buildPhotoGalleryPhotos } from "@/lib/item-photo-gallery.mjs";
-import type { BusinessProfileOffering, BusinessProfileOfferingGroup } from "@/lib/business-profile-offerings";
+import type { BusinessProfileOffering, BusinessProfileOfferingFilters, BusinessProfileOfferingGroup } from "@/lib/business-profile-offerings";
 
 type Labels = {
   title: string;
@@ -33,6 +33,18 @@ type Labels = {
   location: string;
   categoryFilter: string;
   allCategories: string;
+  searchLabel: string;
+  serviceSearchLabel: string;
+  cityFilter: string;
+  allCities: string;
+  applyFilters: string;
+  resetFilters: string;
+  changeFilters: string;
+  noResults: string;
+  resultCount: string;
+  pageOf: string;
+  previousPage: string;
+  nextPage: string;
   makeFilter: string;
   allMakes: string;
 };
@@ -51,6 +63,12 @@ const TYPE_LABEL: Record<BusinessProfileOfferingGroup["type"], "products" | "ser
   rentals: "rentals",
 };
 
+const FILTER_NAMES = {
+  products: { q: "prd_q", category: "prd_category" },
+  services: { q: "svc_q", city: "svc_city" },
+  menu: { q: "menu_q", category: "menu_category" },
+} as const;
+
 function availabilityLabel(item: BusinessProfileOffering, labels: Labels) {
   if (item.availability === "soldOut") return labels.soldOut;
   if (item.availability === "booking") return labels.booking;
@@ -67,6 +85,14 @@ function actionLabel(item: BusinessProfileOffering, labels: Labels) {
     case "whatsapp": return labels.enquireWhatsApp;
     case "call": return labels.callToEnquire;
   }
+}
+
+function resultCountLabel(filters: BusinessProfileOfferingFilters, labels: Labels) {
+  return labels.resultCount.replace("{count}", String(filters.totalCount));
+}
+
+function pageLabel(filters: BusinessProfileOfferingFilters, labels: Labels) {
+  return labels.pageOf.replace("{page}", String(filters.page)).replace("{pages}", String(filters.totalPages));
 }
 
 function ActionLink({ item, labels }: { item: BusinessProfileOffering; labels: Labels }) {
@@ -140,7 +166,7 @@ function OfferingCard({ item, businessName, logoUrl, labels }: {
 }
 
 export function BusinessProfileOfferingsSection({ groups, businessName, logoUrl, labels }: Props) {
-  const [activeType, setActiveType] = useState(groups[0]?.type ?? "products");
+  const [activeType, setActiveType] = useState(groups.find((group) => group.filters?.active)?.type ?? groups[0]?.type ?? "products");
   const [selectedRentalCategory, setSelectedRentalCategory] = useState("all");
   const [selectedRentalMake, setSelectedRentalMake] = useState("all");
   const tabRefs = useRef(new Map<BusinessProfileOfferingGroup["type"], HTMLButtonElement>());
@@ -200,8 +226,11 @@ export function BusinessProfileOfferingsSection({ groups, businessName, logoUrl,
         </div>
       )}
 
+      <noscript><style>{".business-offerings-panel[hidden]{display:block!important}"}</style></noscript>
+
       {groups.map((group) => {
         const selected = groups.length === 1 || activeType === group.type;
+        const filterNames = group.type === "rentals" ? null : FILTER_NAMES[group.type];
         const rentalCategories = [...new Map(group.items.flatMap((item) => item.categoryId && item.categoryName ? [[item.categoryId, item.categoryName] as const] : []))];
         const rentalMakes = [...new Set(group.items.map((item) => item.make).filter((value): value is string => Boolean(value)))];
         const visibleItems = group.type === "rentals"
@@ -214,13 +243,73 @@ export function BusinessProfileOfferingsSection({ groups, businessName, logoUrl,
           <div
             key={group.type}
             id={`business-offerings-panel-${group.type}`}
+            data-business-offerings-panel
             role={groups.length > 1 ? "tabpanel" : undefined}
             aria-labelledby={groups.length > 1 ? `business-offerings-tab-${group.type}` : undefined}
             tabIndex={groups.length > 1 ? 0 : undefined}
             hidden={!selected}
-            className="mt-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700"
+            className="business-offerings-panel mt-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {groups.length === 1 && <h3 className="sr-only">{labels[TYPE_LABEL[group.type]]}</h3>}
+            <div id={group.type} className="scroll-mt-6">
+            {group.filters && (
+              <>
+                <form method="get" action={group.filters.action} className="mb-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {group.filters.hiddenParams.map((param, index) => <input key={`${param.name}-${index}`} type="hidden" name={param.name} value={param.value} />)}
+                  <input type="hidden" name="_catalog_section" value={group.type} />
+                  <label htmlFor={`${group.type}-query`} className="flex min-w-0 flex-col gap-1 text-[15px] font-semibold text-foreground">
+                    {group.type === "services" ? labels.serviceSearchLabel : labels.searchLabel}
+                    <input
+                      id={`${group.type}-query`}
+                      type="search"
+                      name={filterNames?.q}
+                      defaultValue={group.filters.q}
+                      maxLength={80}
+                      className="min-h-11 w-full rounded-xl border border-input bg-background px-3 text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                  </label>
+                  {group.type === "services" && (
+                    <label htmlFor="services-city" className="flex min-w-0 flex-col gap-1 text-[15px] font-semibold text-foreground">
+                      {labels.cityFilter}
+                      <select
+                        id="services-city"
+                        name="svc_city"
+                        defaultValue={group.filters.city}
+                        className="min-h-11 w-full rounded-xl border border-input bg-background px-3 text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <option value="">{labels.allCities}</option>
+                        {group.filters.cities.map((city) => <option key={city} value={city}>{city}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  {(group.type === "products" || group.type === "menu") && (
+                    <label htmlFor={`${group.type}-category`} className="flex min-w-0 flex-col gap-1 text-[15px] font-semibold text-foreground">
+                      {labels.categoryFilter}
+                      <select
+                        id={`${group.type}-category`}
+                        name={group.type === "products" ? FILTER_NAMES.products.category : FILTER_NAMES.menu.category}
+                        defaultValue={group.filters.category}
+                        className="min-h-11 w-full rounded-xl border border-input bg-background px-3 text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <option value="">{labels.allCategories}</option>
+                        {group.filters.categories.map((category) => <option key={category} value={category}>{category}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <div className="flex flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-3">
+                    <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                      {labels.applyFilters}
+                    </button>
+                    <a href={group.filters.resetHref} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-4 text-sm font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                      {labels.resetFilters}
+                    </a>
+                  </div>
+                </form>
+                <p aria-live="polite" aria-atomic="true" className="mb-4 text-sm text-zinc-600">
+                  {resultCountLabel(group.filters, labels)}
+                </p>
+              </>
+            )}
             {group.type === "rentals" && (rentalCategories.length > 1 || rentalMakes.length > 1) && (
               <div className="mb-5 flex flex-col gap-3 sm:flex-row">
                 {rentalCategories.length > 1 && (
@@ -243,8 +332,30 @@ export function BusinessProfileOfferingsSection({ groups, businessName, logoUrl,
                 )}
               </div>
             )}
-            <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
-              {visibleItems.map((item) => <OfferingCard key={item.id} item={item} businessName={businessName} logoUrl={logoUrl} labels={labels} />)}
+            {group.filters?.totalCount === 0 ? (
+              <div className="space-y-3 py-4">
+                <p className="text-sm text-zinc-700">{labels.noResults}</p>
+                <div className="flex flex-wrap gap-2">
+                  <a href={`#${group.type}-query`} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-4 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">{labels.changeFilters}</a>
+                  <a href={group.filters.resetHref} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-4 text-sm font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">{labels.resetFilters}</a>
+                </div>
+              </div>
+            ) : (
+              <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
+                {visibleItems.map((item) => <OfferingCard key={item.id} item={item} businessName={businessName} logoUrl={logoUrl} labels={labels} />)}
+              </div>
+            )}
+            {group.filters && group.filters.totalPages > 1 && (
+              <nav aria-label={labels[TYPE_LABEL[group.type]]} className="mt-5 flex flex-wrap items-center justify-between gap-3">
+                {group.filters.previousHref ? (
+                  <a href={group.filters.previousHref} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2">{labels.previousPage}</a>
+                ) : <span />}
+                <span aria-live="polite" className="text-sm text-zinc-600">{pageLabel(group.filters, labels)}</span>
+                {group.filters.nextHref ? (
+                  <a href={group.filters.nextHref} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2">{labels.nextPage}</a>
+                ) : <span />}
+              </nav>
+            )}
             </div>
           </div>
         );

@@ -20,10 +20,13 @@ function BusinessProfileSkeleton() {
   );
 }
 
-export default function BusinessDetailPage({ params }: { params: Promise<{ slug: string }> }) {
+export default function BusinessDetailPage({ params, searchParams }: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   return (
     <Suspense fallback={<BusinessProfileSkeleton />}>
-      <BusinessProfilePage params={params} />
+      <BusinessProfilePage params={params} searchParams={searchParams} />
     </Suspense>
   );
 }

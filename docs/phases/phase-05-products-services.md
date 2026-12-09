@@ -1,5 +1,11 @@
 # Phase 5: Products, Services & Menus
 
+## 2026-12-09 — R4b/R4c business profile catalog search
+
+- Added independent service, product, and menu filters to the business profile. Filtering uses active offerings and category/city display fields before the 48-item cap and 24-item pagination. Service cities use service → active main branch → business fallback before region/country formatting.
+- Added native GET forms with preserved sibling and rental query params, section anchors, EN/FR labels, result counts, empty states, and previous/next links. Public profile location/directions show a city-only display string.
+- Focused loader/UI tests and changed-file ESLint pass. `normalizeRentalSearchText` and rental pagination links were not present in the staging checkout; catalog matching reuses the existing storefront normalizer and rental pagination anchoring remains unavailable.
+
 ---
 
 ## 2026-12-09 — R3b/R3c shared photo details and service locations
