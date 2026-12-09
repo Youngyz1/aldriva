@@ -3,17 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
-import { getPosSaleReceipt, listPosSalesForShift } from "@/lib/actions/pos-sales";
+import { listPosSalesForShift } from "@/lib/actions/pos-sales";
 import type { PosSaleSummary } from "@/lib/pos/types";
 import { toPosErrorMessageKey } from "@/lib/pos/error-key";
 import { formatMinorForDisplay } from "@/lib/pos/open-shift-input";
-import {
-  buildPosReceiptView,
-  formatReceiptDate,
-  type PosReceiptLabels,
-  type PosReceiptView,
-} from "@/lib/pos/receipt-view";
-import { PosReceiptPanel } from "@/components/pos/PosReceiptPanel";
+import { formatReceiptDate } from "@/lib/pos/receipt-view";
+import { PosReceiptDialog } from "@/components/pos/PosReceiptDialog";
 
 type Props = {
   businessId: string;
@@ -24,7 +19,7 @@ type Props = {
 /**
  * Collapsed "Recent sales" list for the current shift. Opening it (or a new
  * sale while it is open) reloads the last 20 sales; each row can open the
- * receipt inline below the list.
+ * receipt in a dialog.
  */
 export function PosRecentSales({ businessId, shiftId, refreshToken }: Props) {
   const t = useTranslations("Pos");
@@ -34,12 +29,9 @@ export function PosRecentSales({ businessId, shiftId, refreshToken }: Props) {
   const [loading, setLoading] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [sales, setSales] = useState<PosSaleSummary[]>([]);
-  const [receiptLoadingId, setReceiptLoadingId] = useState<string | null>(null);
-  const [receiptView, setReceiptView] = useState<PosReceiptView | null>(null);
-  const [receiptErrorKey, setReceiptErrorKey] = useState<string | null>(null);
+  const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
 
   const requestSeq = useRef(0);
-  const receiptBusyRef = useRef(false);
 
   useEffect(() => {
     if (!open) return;
@@ -66,26 +58,6 @@ export function PosRecentSales({ businessId, shiftId, refreshToken }: Props) {
     })();
   }, [open, refreshToken, businessId, shiftId]);
 
-  function labels(): PosReceiptLabels {
-    return {
-      fallbackName: t("receiptTitle"),
-      typeLabel: t("receiptTitle"),
-      notCompleted: t("receiptNotCompleted"),
-      date: t("receiptRowDate"),
-      payment: t("receiptRowPayment"),
-      subtotal: t("cartSubtotal"),
-      discount: t("adjDiscountLabel"),
-      tax: t("cartTaxPlain"),
-      tip: t("receiptRowTip"),
-      received: t("payTenderedLabel"),
-      changeDue: t("saleChangeDue"),
-      total: t("cartTotal"),
-      methodCash: t("receiptMethodCash"),
-      methodCard: t("receiptMethodCard"),
-      methodOther: t("receiptMethodOther"),
-    };
-  }
-
   async function loadSales() {
     const seq = ++requestSeq.current;
     setLoading(true);
@@ -105,27 +77,6 @@ export function PosRecentSales({ businessId, shiftId, refreshToken }: Props) {
       setSales([]);
     } finally {
       if (seq === requestSeq.current) setLoading(false);
-    }
-  }
-
-  async function openReceipt(saleId: string) {
-    if (receiptBusyRef.current) return;
-    receiptBusyRef.current = true;
-    setReceiptLoadingId(saleId);
-    setReceiptErrorKey(null);
-    setReceiptView(null);
-    try {
-      const res = await getPosSaleReceipt({ businessId, saleId });
-      if (!res.success) {
-        setReceiptErrorKey(toPosErrorMessageKey(res.messageKey));
-        return;
-      }
-      setReceiptView(buildPosReceiptView(res.data, labels()));
-    } catch {
-      setReceiptErrorKey(toPosErrorMessageKey("generic_error"));
-    } finally {
-      receiptBusyRef.current = false;
-      setReceiptLoadingId(null);
     }
   }
 
@@ -159,10 +110,7 @@ export function PosRecentSales({ businessId, shiftId, refreshToken }: Props) {
       {open ? (
         <>
           {errorKey ? (
-            <p className="text-sm text-red-600" role="alert">{te(errorKey as any)}</p>
-          ) : null}
-          {receiptErrorKey ? (
-            <p className="text-sm text-red-600" role="alert">{te(receiptErrorKey as any)}</p>
+            <p className="text-sm text-red-600" role="alert">{te(errorKey as never)}</p>
           ) : null}
 
           {loading ? <p className="text-sm text-zinc-500">{t("recentSalesLoading")}</p> : null}
@@ -178,7 +126,6 @@ export function PosRecentSales({ businessId, shiftId, refreshToken }: Props) {
                   formatMinorForDisplay(sale.totalMinor, sale.currency) ??
                   `${sale.totalMinor} ${sale.currency}`;
                 const dateText = formatReceiptDate(sale.soldAt) ?? "";
-                const busy = receiptLoadingId !== null;
                 return (
                   <li
                     key={sale.id}
@@ -196,10 +143,9 @@ export function PosRecentSales({ businessId, shiftId, refreshToken }: Props) {
                       type="button"
                       variant="outline"
                       className="h-12 sm:shrink-0"
-                      onClick={() => void openReceipt(sale.id)}
-                      disabled={busy}
+                      onClick={() => setSelectedSaleId(sale.id)}
                     >
-                      {receiptLoadingId === sale.id ? t("recentSalesLoading") : t("receiptButton")}
+                      {t("receiptButton")}
                     </Button>
                   </li>
                 );
@@ -207,12 +153,12 @@ export function PosRecentSales({ businessId, shiftId, refreshToken }: Props) {
             </ul>
           ) : null}
 
-          {receiptView ? (
-            <PosReceiptPanel
-              view={receiptView}
-              printLabel={t("receiptPrint")}
-              closeLabel={t("receiptClose")}
-              onClose={() => setReceiptView(null)}
+          {selectedSaleId ? (
+            <PosReceiptDialog
+              businessId={businessId}
+              saleId={selectedSaleId}
+              open={true}
+              onClose={() => setSelectedSaleId(null)}
             />
           ) : null}
         </>
