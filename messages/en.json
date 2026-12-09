@@ -3300,7 +3300,8 @@
     "pos_bad_tax_country": "Enter a 2-letter country code.",
     "pos_currency_locked": "The currency can’t be changed after the first sale or shift.",
     "pos_void_not_allowed": "This sale can only be voided while its shift is open and the sale is completed.",
-    "pos_refund_not_allowed": "This refund can’t be completed. Check the sale, the open shift, and the selected lines."
+    "pos_refund_not_allowed": "This refund can’t be completed. Check the sale, the open shift, and the selected lines.",
+    "pos_refund_insufficient_cash": "There is not enough cash in this drawer for the refund."
   },
   "PosImportErrors": {
     "unknown": "The import could not be completed. Please check the file and try again.",

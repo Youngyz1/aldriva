@@ -28,9 +28,9 @@ function extractHintRowsFromForwardSqlFiles(migrations: string[]): HintRow[] {
 }
 
 
-test("POS_ERROR_HINTS has exactly 37 unique entries", () => {
-  assert.equal(POS_ERROR_HINTS.length, 37);
-  assert.equal(new Set(POS_ERROR_HINTS).size, 37);
+test("POS_ERROR_HINTS has exactly 38 unique entries", () => {
+  assert.equal(POS_ERROR_HINTS.length, 38);
+  assert.equal(new Set(POS_ERROR_HINTS).size, 38);
 });
 
 test("every POS_ERROR_HINTS entry maps to code=messageKey=hint", () => {
@@ -61,6 +61,7 @@ test("SQL forward 300-306,321,322 hints are reported and required RPC hints are 
     "pos_register_location_invalid",
     "pos_void_not_allowed",
     "pos_refund_not_allowed",
+    "pos_refund_insufficient_cash",
   ]) {
     assert.equal(known.has(required), true, `missing required mapped hint: ${required}`);
   }

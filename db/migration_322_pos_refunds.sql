@@ -133,7 +133,8 @@ CREATE POLICY pos_refund_lines_select ON public.pos_refund_lines
   FOR SELECT TO authenticated
   USING (EXISTS (
     SELECT 1 FROM public.pos_refunds r
-     WHERE r.id = refund_id AND r.business_id = business_id
+     WHERE r.id = pos_refund_lines.refund_id
+       AND r.business_id = pos_refund_lines.business_id
        AND public.pos_can_manage(r.business_id, r.branch_id)
   ));
 
@@ -412,6 +413,33 @@ BEGIN
     RAISE EXCEPTION 'Refund cannot be completed' USING ERRCODE = '23514', HINT = 'pos_refund_not_allowed';
   END IF;
 
+  IF p_method = 'cash' THEN
+    -- Drawer cash computed exactly as pos_close_shift does (float + cash sales - cash refunds).
+    SELECT v_shift.opening_float_minor
+         + coalesce(sum(p.amount_minor), 0)::bigint
+         - (
+           SELECT coalesce(sum(rf2.amount_minor), 0)::bigint
+             FROM public.pos_refunds rf2
+            WHERE rf2.shift_id = v_shift.id
+              AND rf2.business_id = p_business_id
+              AND rf2.method = 'cash'
+         )
+      INTO v_captured
+      FROM public.pos_sale_payments p
+      JOIN public.pos_sales sa ON sa.id = p.sale_id AND sa.business_id = p.business_id
+     WHERE sa.shift_id = v_shift.id AND sa.business_id = p_business_id
+       AND sa.status IN ('completed', 'partially_refunded', 'refunded')
+       AND p.method = 'cash' AND p.status = 'captured';
+
+    SELECT coalesce(sum(i.line_total_minor), 0)::bigint INTO v_amount
+      FROM public.pos_sale_items i
+     WHERE i.sale_id = p_sale_id AND i.business_id = p_business_id AND i.id = ANY(p_line_ids);
+    IF v_amount > v_captured THEN
+      RAISE EXCEPTION 'Not enough cash in drawer for this refund'
+        USING ERRCODE = '23514', HINT = 'pos_refund_insufficient_cash';
+    END IF;
+  END IF;
+
   SELECT count(*) INTO v_line_total
     FROM public.pos_sale_items i
    WHERE i.sale_id = p_sale_id AND i.business_id = p_business_id AND i.id = ANY(p_line_ids);
@@ -523,9 +551,11 @@ BEGIN
      );
   v_new_status := CASE WHEN v_remaining = 0 THEN 'refunded' ELSE 'partially_refunded' END;
 
-  UPDATE public.pos_sales
-     SET status = v_new_status
-   WHERE id = p_sale_id AND business_id = p_business_id;
+  IF v_new_status IS DISTINCT FROM v_sale.status THEN
+    UPDATE public.pos_sales
+       SET status = v_new_status
+     WHERE id = p_sale_id AND business_id = p_business_id;
+  END IF;
 
   PERFORM public.pos_audit_write(
     p_business_id,

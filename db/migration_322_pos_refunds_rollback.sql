@@ -166,6 +166,8 @@ BEGIN
 END
 $fn$;
 
+
+
 ALTER FUNCTION public.pos_close_shift(uuid, uuid, text, text, text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.pos_close_shift(uuid, uuid, text, text, text)
   FROM PUBLIC, anon, authenticated, service_role;
