@@ -6,6 +6,9 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return getBusinessProfileMetadata(slug);
 }
 
-export default function BusinessDetailPage({ params }: { params: Promise<{ slug: string }> }) {
-  return <BusinessProfilePage params={params} />;
+export default function BusinessDetailPage({ params, searchParams }: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  return <BusinessProfilePage params={params} searchParams={searchParams} />;
 }

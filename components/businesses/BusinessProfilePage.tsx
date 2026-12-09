@@ -19,7 +19,10 @@ import { safeImageSrc } from "@/lib/image-url";
 import { compactJsonLd, jsonLdScriptValue } from "@/lib/structured-data";
 import { getSiteUrl } from "@/lib/site-url";
 
-type Params = { params: Promise<{ slug: string }> };
+type Params = {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
 
 async function getBusinessBySlug(slug: string) {
   await connection();
@@ -134,8 +137,8 @@ export async function getBusinessProfileMetadata(slug: string): Promise<Metadata
   };
 }
 
-export async function BusinessProfilePage({ params }: Params) {
-  const { slug } = await params;
+export async function BusinessProfilePage({ params, searchParams }: Params) {
+  const [{ slug }, rentalSearchParams] = await Promise.all([params, searchParams]);
   const result = await getBusinessBySlug(slug);
   if (!result || ((result.isRestricted || result.isFlagged) && !result.isAuthorized)) notFound();
 
@@ -155,7 +158,9 @@ export async function BusinessProfilePage({ params }: Params) {
     locale,
     contactActions: actions,
     enquiryMessage: (name) => t("offerings.enquireMessage", { name }),
-    businessLocation: { address: business.address, city: business.city, state: business.state, country: business.country },
+    businessLocation: { city: business.city, state: business.state, country: business.country },
+    businessTimezone: business.timezone,
+    searchParams: rentalSearchParams,
   });
   const websiteAction = actions.find((action) => action.kind === "website");
   const shareImage = getBusinessShareImage(business.hero_image, business.logo);
@@ -338,6 +343,31 @@ export async function BusinessProfilePage({ params }: Params) {
             allCategories: t("offerings.allCategories"),
             makeFilter: t("offerings.makeFilter"),
             allMakes: t("offerings.allMakes"),
+            cityFilter: t("offerings.cityFilter"),
+            allCities: t("offerings.allCities"),
+            startDate: t("offerings.startDate"),
+            endDate: t("offerings.endDate"),
+            transmissionFilter: t("offerings.transmissionFilter"),
+            allTransmissions: t("offerings.allTransmissions"),
+            automatic: t("offerings.automatic"),
+            manual: t("offerings.manual"),
+            seatsFilter: t("offerings.seatsFilter"),
+            allSeats: t("offerings.allSeats"),
+            fourPassengers: t("offerings.fourPassengers"),
+            fivePassengers: t("offerings.fivePassengers"),
+            sevenPassengers: t("offerings.sevenPassengers"),
+            searchLabel: t("offerings.searchLabel"),
+            applyFilters: t("offerings.applyFilters"),
+            resetFilters: t("offerings.resetFilters"),
+            changeFilters: t("offerings.changeFilters"),
+            emptyResults: t("offerings.emptyResults"),
+            resultCount: t.raw("offerings.resultCount") as string,
+            first48Shown: t.raw("offerings.first48Shown") as string,
+            availabilityConfirmed: t("offerings.availabilityConfirmed"),
+            invalidDates: t("offerings.invalidDates"),
+            previousPage: t("offerings.previousPage"),
+            nextPage: t("offerings.nextPage"),
+            pageOf: t.raw("offerings.pageOf") as string,
           }}
         />
 

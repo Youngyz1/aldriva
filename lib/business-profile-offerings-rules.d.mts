@@ -13,7 +13,12 @@ export function resolveBusinessProfileOfferingPrice(
   | { kind: "amount"; amount: number; currency: string; from: boolean };
 
 export function buildBusinessProfileHref(locale: string | null | undefined, businessSlug: string): string;
-export function buildBusinessRentalBookingHref(locale: string | null | undefined, businessSlug: string, vehicleId: string): string;
+export function buildBusinessRentalBookingHref(
+  locale: string | null | undefined,
+  businessSlug: string,
+  vehicleId: string,
+  dates?: { start?: string; end?: string },
+): string;
 
 export function buildBusinessProfileOfferingAction(options: {
   type: "products" | "services" | "menu" | "rentals";
@@ -23,6 +28,7 @@ export function buildBusinessProfileOfferingAction(options: {
   website?: { slug: string; publishedPages: string[] } | null;
   contactActions?: readonly { kind?: string; href?: string | null }[];
   enquiryMessage?: string;
+  rentalDates?: { start: string; end: string };
 }):
   | { kind: "product" | "service" | "menu" | "rental" | "whatsapp" | "call"; href: string }
   | null;
