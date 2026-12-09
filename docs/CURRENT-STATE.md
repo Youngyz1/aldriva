@@ -1,5 +1,11 @@
 # Aldriva - Current Implementation State & Living Status
 
+## 2026-12-09 — Ticket tier server-check follow-up
+
+- **VERIFIED:** `/api/seats` now returns legacy `ticket_id`; `TicketCheckout` and server pricing use the same seat → section → sole-event-tier resolver. Legacy-bound seats also use that tier's price.
+- **VERIFIED:** the new seat-tier error codes have readable EN/FR messages, and checkout UI maps codes before displaying API errors. Mixed-tier crypto requests without seats do not enter the seat-tier mismatch check; the existing NOWPayments route still prices from its single `ticketId`/`quantity` fields and does not support mixed-tier cart pricing or fulfillment.
+- **VERIFIED:** focused ticket-tier suite passes 26/26; changed-file ESLint reports 0 errors and 9 warnings; targeted core-library TypeScript check passes. The expanded changed-file TypeScript check cannot resolve missing React declarations and `@tabler/icons-react` from the available shared dependency directory; no packages were installed.
+
 ## 2026-12-08 — Fundraiser currency (Phase 2 implementation)
 
 - Added server-authoritative Bachs currency checkout and strict webhook validation for USD, NGN, GHS, XOF, XAF, and KES. The fundraiser currency sets price, goal, and display; every Bachs checkout omits `payment_method_types`, and the webhook verifies either the exact charge amount in campaign currency or the exact settlement amount in campaign currency. Legacy Stripe and NOWPayments donation routes reject non-USD campaigns.

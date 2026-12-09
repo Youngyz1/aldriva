@@ -12,6 +12,12 @@
 
 # Aldriva - Platform Changelog & Evolution History
 
+## [2026-12-09] - Ticket tier server-check follow-up
+
+- Shared client/server seat resolution now honors legacy `ticket_id`, and seat-price resolution uses the same legacy binding. Added customer-readable EN/FR messages for all new tier error codes.
+- Verified mixed-tier crypto requests without seats do not hit the seat-tier mismatch guard and free checkout accepts a legacy-bound seat. The NOWPayments ticket route still does not support mixed-tier cart pricing or tier-level fulfillment.
+- Focused checks pass: 26/26 tests, 0 ESLint errors, and core-library TypeScript. Expanded changed-file TypeScript remains blocked by unavailable React declarations and `@tabler/icons-react`; no dependency install or database change.
+
 ## [2026-12-08] - Fundraiser Bachs payment flexibility and polling
 
 - Removed fundraiser-currency payment-method restrictions while preserving campaign-currency pricing and `billing_currency`; webhook verification now accepts exact campaign-currency charges or exact campaign-currency settlements.

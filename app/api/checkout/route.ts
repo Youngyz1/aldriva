@@ -4,7 +4,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getSiteUrl } from "@/lib/site-url";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { resolveTicketCheckoutPricing } from "@/lib/ticket-pricing";
+import {
+  hasUnsupportedMultiSeatCheckout,
+  resolveTicketCheckoutPricing,
+} from "@/lib/ticket-pricing";
 
 // Service role: bypasses RLS — admin operations only
 if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -34,6 +37,7 @@ export async function POST(req: NextRequest) {
       eventId,
       ticketId,
       seatId,
+      seats,
       seatLabel,
       quantity,
       buyerEmail,
@@ -42,6 +46,16 @@ export async function POST(req: NextRequest) {
     } = await req.json();
 
     const baseUrl = getSiteUrl();
+
+    if (hasUnsupportedMultiSeatCheckout(seats, seatId, quantity)) {
+      return NextResponse.json(
+        {
+          error: "This checkout supports one assigned seat at a time. Please choose one seat or use another checkout option.",
+          code: "MULTI_SEAT_CHECKOUT_UNSUPPORTED",
+        },
+        { status: 409 }
+      );
+    }
 
     // Server-authoritative pricing + validation: event on sale, ticket
     // belongs to event, seat valid for event/ticket, inventory available.
@@ -54,7 +68,10 @@ export async function POST(req: NextRequest) {
     });
 
     if (!pricing.ok) {
-      return NextResponse.json({ error: pricing.error }, { status: pricing.status });
+      return NextResponse.json(
+        { error: pricing.error, ...(pricing.code ? { code: pricing.code } : {}) },
+        { status: pricing.status }
+      );
     }
 
     const { event, ticketName, unitPrice, quantity: safeQuantity, totalCents } = pricing;

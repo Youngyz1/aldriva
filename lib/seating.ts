@@ -309,10 +309,34 @@ export function formatSeatLabel(seat: {
   return `${seat.section}, Row ${seat.row_label}, Seat ${seat.seat_number}`;
 }
 
+export function resolveSeatTicketTierId(
+  seat: {
+    event_id: string;
+    ticket_type_id?: string | null;
+    ticket_id?: string | null;
+    section?: string;
+  },
+  eventId: string,
+  sections: readonly SectionDefinition[] = [],
+  ticketTypes: readonly TicketTypeSummary[] = []
+): string | null {
+  if (!eventId || seat.event_id !== eventId) return null;
+
+  const seatTierId = seat.ticket_type_id || seat.ticket_id || null;
+  if (seatTierId) return seatTierId;
+
+  const sectionTierId = sections.find((section) => section.name === seat.section)
+    ?.ticket_type_id;
+  if (sectionTierId) return sectionTierId;
+
+  return ticketTypes.length === 1 ? ticketTypes[0].id : null;
+}
+
 export function resolveEffectiveSeatPrice(
   seat: {
     price_override?: number | null;
     ticket_type_id?: string | null;
+    ticket_id?: string | null;
     section?: string;
   },
   sections: SectionDefinition[] = [],
@@ -323,8 +347,9 @@ export function resolveEffectiveSeatPrice(
     return seat.price_override;
   }
 
-  if (seat.ticket_type_id) {
-    const tt = ticketTypes.find((t) => t.id === seat.ticket_type_id);
+  const seatTicketTierId = seat.ticket_type_id || seat.ticket_id;
+  if (seatTicketTierId) {
+    const tt = ticketTypes.find((t) => t.id === seatTicketTierId);
     if (tt && tt.price != null) return tt.price;
   }
 

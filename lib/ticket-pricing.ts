@@ -16,11 +16,28 @@
 
 import {
   resolveEffectiveSeatPrice,
+  resolveSeatTicketTierId,
   type SectionDefinition,
   type TicketTypeSummary,
 } from "@/lib/seating";
+import type { TicketCheckoutErrorCode } from "@/lib/ticket-checkout-errors";
 
 export const TICKET_MAX_QUANTITY = 100;
+
+export function hasUnsupportedMultiSeatCheckout(
+  seats: unknown,
+  seatId: unknown,
+  quantity: unknown
+): boolean {
+  const seatCount = Array.isArray(seats) ? seats.length : 0;
+  const requestedQuantity = Number(quantity);
+  const safeQuantity = Number.isFinite(requestedQuantity)
+    ? Math.max(1, Math.floor(requestedQuantity))
+    : 1;
+
+  return seatCount > 1 || (seatCount > 0 && safeQuantity > seatCount) ||
+    (typeof seatId === "string" && seatId.length > 0 && safeQuantity > 1);
+}
 
 type SupabaseAdminLike = {
   from: (table: string) => any;
@@ -39,6 +56,7 @@ export type TicketPricingFailure = {
   ok: false;
   status: number;
   error: string;
+  code?: TicketCheckoutErrorCode;
 };
 
 export async function resolveTicketCheckoutPricing(
@@ -50,10 +68,15 @@ export async function resolveTicketCheckoutPricing(
     quantity?: unknown;
   }
 ): Promise<TicketPricingSuccess | TicketPricingFailure> {
-  const fail = (status: number, error: string): TicketPricingFailure => ({
+  const fail = (
+    status: number,
+    error: string,
+    code?: TicketCheckoutErrorCode
+  ): TicketPricingFailure => ({
     ok: false,
     status,
     error,
+    ...(code ? { code } : {}),
   });
 
   const eventId = typeof opts.eventId === "string" ? opts.eventId : "";
@@ -146,15 +169,7 @@ export async function resolveTicketCheckoutPricing(
       .maybeSingle();
 
     if (seatError || !seat || seat.event_id !== eventId) {
-      return fail(400, "Selected seat is not valid for this event.");
-    }
-
-    const binding =
-      (seat as { ticket_type_id?: string | null }).ticket_type_id ??
-      (seat as { ticket_id?: string | null }).ticket_id ??
-      null;
-    if (binding && binding !== ticketId) {
-      return fail(400, "Selected seat is not valid for this ticket type.");
+      return fail(400, "The selected seat does not belong to this event.", "SEAT_NOT_IN_EVENT");
     }
 
     const holdExpired =
@@ -182,11 +197,33 @@ export async function resolveTicketCheckoutPricing(
       (ticketTypes ?? []) as { id: string; name?: string | null; price?: number | null }[]
     ).map((t) => ({ id: t.id, event_id: eventId, name: t.name ?? "", price: t.price ?? 0 }));
 
+    const resolvedTicketId = resolveSeatTicketTierId(
+      {
+        event_id: seat.event_id,
+        ticket_type_id: (seat as { ticket_type_id?: string | null }).ticket_type_id,
+        ticket_id: (seat as { ticket_id?: string | null }).ticket_id,
+        section: (seat as { section?: string }).section,
+      },
+      eventId,
+      sections,
+      summaries
+    );
+    if (!resolvedTicketId) {
+      return fail(400, "Could not determine a ticket type for the selected seat.", "SEAT_TIER_UNRESOLVED");
+    }
+    if (!summaries.some((tier) => tier.id === resolvedTicketId)) {
+      return fail(400, "The selected seat ticket type does not belong to this event.", "SEAT_TIER_NOT_IN_EVENT");
+    }
+    if (ticketId !== resolvedTicketId) {
+      return fail(400, "The selected seat does not match that ticket type.", "SEAT_TIER_MISMATCH");
+    }
+
     unitPrice = resolveEffectiveSeatPrice(
       {
         price_override: seat.price_override == null ? null : Number(seat.price_override),
         ticket_type_id:
           (seat as { ticket_type_id?: string | null }).ticket_type_id ?? null,
+        ticket_id: (seat as { ticket_id?: string | null }).ticket_id ?? null,
         section: (seat as { section?: string }).section,
       },
       sections,

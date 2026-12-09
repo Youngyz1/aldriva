@@ -115,7 +115,7 @@ export async function GET(req: NextRequest) {
   const { data: seats } = await supabaseAdmin
     .from("seats")
     .select(
-      "id, section, row_label, seat_number, table_number, table_name, table_capacity, is_vip, is_accessible, status, reserved_until, price_override, ticket_type_id, assigned_invitation_id, x, y, width, height, rotation, object_type"
+      "id, section, row_label, seat_number, table_number, table_name, table_capacity, is_vip, is_accessible, status, reserved_until, price_override, ticket_id, ticket_type_id, assigned_invitation_id, x, y, width, height, rotation, object_type"
     )
     .eq("layout_id", layout.id)
     .order("section")
@@ -171,6 +171,7 @@ export async function GET(req: NextRequest) {
       status_raw: normalized.status_raw,
       reserved_until: normalized.reserved_until,
       price_override: normalized.price_override,
+      ticket_id: normalized.ticket_id,
       ticket_type_id: normalized.ticket_type_id,
       x: normalized.x,
       y: normalized.y,

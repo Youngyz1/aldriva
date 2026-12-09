@@ -767,7 +767,16 @@
     "manifestGroupMemories": "Souvenirs",
     "manifestShowMemories": "Afficher les souvenirs des invités sur cette invitation",
     "manifestShowMemoriesHelper": "Seules les photos que vous avez approuvées apparaissent.",
-    "manifestShowMemoriesNoApprovalWarning": "L'approbation est désactivée pour cet événement. Si la galerie est affichée, les photos non examinées apparaîtront."
+    "manifestShowMemoriesNoApprovalWarning": "L'approbation est désactivée pour cet événement. Si la galerie est affichée, les photos non examinées apparaîtront.",
+    "ticketCheckoutErrors": {
+      "generic": "Impossible de finaliser l'achat des billets. Actualisez la page et réessayez.",
+      "seatNotInEvent": "Cette place n'est plus disponible pour cet événement. Veuillez en choisir une autre.",
+      "ticketTiersUnavailable": "Les options de billets sont momentanément indisponibles. Veuillez réessayer.",
+      "seatTierUnresolved": "Nous ne pouvons pas confirmer le type de billet pour cette place. Actualisez la page ou contactez l'organisateur.",
+      "seatTierNotInEvent": "Cette place est associée à un type de billet indisponible pour cet événement. Contactez l'organisateur.",
+      "seatTierMismatch": "Le type de billet associé à cette place a changé. Vérifiez votre sélection et réessayez.",
+      "multiSeatCheckoutUnsupported": "Ce mode de paiement ne prend en charge qu'une place attribuée à la fois. Choisissez une place ou utilisez un autre mode de paiement."
+    }
   },
   "Fundraisers": {
     "title": "Collectes de fonds",
