@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 import { IconCheck as Check, IconMapPin } from "@tabler/icons-react";
 import { PhotoGallery } from "@/components/shared/PhotoGallery";
 import { buildPhotoGalleryPhotos } from "@/lib/item-photo-gallery.mjs";
@@ -10,7 +11,7 @@ import { ServiceCard } from "./ServiceCard";
 import type { Locale } from "@/i18n/routing";
 
 /** Virtual /services/<service> (or /services/<category>/<service>) page. */
-export function ServiceDetailPage({
+export async function ServiceDetailPage({
   service,
   related,
   relatedCategoriesById,
@@ -31,11 +32,16 @@ export function ServiceDetailPage({
   currencyLocale: Locale;
 }) {
   const locale: Locale = currencyLocale === "fr" ? "fr" : "en";
+  const mediaT = await getTranslations({ locale, namespace: "ItemMedia" });
   const includes = service.includes.filter((item) => item.trim());
   const photoUrls = service.photoUrls?.length ? service.photoUrls : [service.hero_image_url, service.image_url].filter((url): url is string => Boolean(url));
-  const galleryLabels = locale === "fr"
-    ? { galleryLabel: `Photos du service ${service.title}`, photoLabel: "Photo {current} sur {total}", previousPhoto: "Photo précédente", nextPhoto: "Photo suivante" }
-    : { galleryLabel: `${service.title} photos`, photoLabel: "Photo {current} of {total}", previousPhoto: "Previous photo", nextPhoto: "Next photo" };
+  const galleryName = mediaT("galleryTitle", { title: service.title });
+  const galleryLabels = {
+    galleryLabel: galleryName,
+    photoLabel: mediaT("photoCounterLabel"),
+    previousPhoto: mediaT("previousGalleryPhoto"),
+    nextPhoto: mediaT("nextGalleryPhoto"),
+  };
 
   return (
     <div className="w-full">
@@ -43,7 +49,7 @@ export function ServiceDetailPage({
         <div className="grid grid-cols-1 gap-[var(--ps-space-10)] md:grid-cols-2 md:items-center">
           <div>
             <h1 className="font-[var(--v2-heading-font)] text-3xl font-bold text-[var(--ps-text)] sm:text-4xl">{service.title}</h1>
-            {service.location && <p className="mt-[var(--ps-space-3)] flex items-center gap-2 text-sm text-[var(--ps-muted)]"><IconMapPin aria-hidden="true" className="h-4 w-4 shrink-0" /><span>{locale === "fr" ? "Lieu : " : "Location: "}{service.location}</span></p>}
+            {service.location && <p className="mt-[var(--ps-space-3)] flex items-center gap-2 text-sm text-[var(--ps-muted)]"><IconMapPin aria-hidden="true" className="h-4 w-4 shrink-0" /><span>{mediaT("serviceLocationLabel")} {service.location}</span></p>}
             {service.summary && <p className="mt-[var(--ps-space-3)] text-lg text-[var(--ps-muted)]">{service.summary}</p>}
             {service.description && <p className="mt-[var(--ps-space-4)] text-base leading-7 text-[var(--ps-muted)]">{service.description}</p>}
 

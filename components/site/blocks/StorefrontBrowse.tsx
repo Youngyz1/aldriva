@@ -16,6 +16,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { IconX as X, IconReceipt, IconBell, IconCheck, IconRefresh } from "@tabler/icons-react";
 import {
   BROWSE_ALL_GROUP,
@@ -1796,12 +1797,17 @@ export function ItemDetailSheet({
   ) => void;
   onClose: () => void;
 }) {
+  const mediaT = useTranslations("ItemMedia");
   void _tableFlame;
   const isShowcase = appearance === "showcase";
   const galleryPhotos = photos?.length ? photos : image ? [{ url: image, alt: title }] : [];
-  const galleryLabels = locale === "fr"
-    ? { galleryLabel: `Photos de ${title}`, photoLabel: "Photo {current} sur {total}", previousPhoto: "Photo précédente", nextPhoto: "Photo suivante" }
-    : { galleryLabel: `${title} photos`, photoLabel: "Photo {current} of {total}", previousPhoto: "Previous photo", nextPhoto: "Next photo" };
+  const galleryName = mediaT("galleryTitle", { title });
+  const galleryLabels = {
+    galleryLabel: galleryName,
+    photoLabel: mediaT("photoCounterLabel"),
+    previousPhoto: mediaT("previousGalleryPhoto"),
+    nextPhoto: mediaT("nextGalleryPhoto"),
+  };
   const availableOptionGroups = availableBrowseOptionGroups(optionGroups || []);
   const orderedOptionGroups = availableOptionGroups.map((group, index) => ({ group, index }))
     .sort((left, right) => Number(right.group.required || right.group.kind === "variant") - Number(left.group.required || left.group.kind === "variant") || left.index - right.index)

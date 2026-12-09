@@ -1,6 +1,7 @@
 "use client";
 
 import { PhotoGallery, type PhotoGalleryPhoto } from "@/components/shared/PhotoGallery";
+import { useTranslations } from "next-intl";
 
 /**
  * StoreProductGallery — product image gallery for site-local Store detail
@@ -12,13 +13,12 @@ export function StoreProductGallery({
   photos,
   name,
   unavailableLabel,
-  locale,
 }: {
   photos: readonly PhotoGalleryPhoto[];
   name: string;
   unavailableLabel: string;
-  locale: "en" | "fr";
 }) {
+  const mediaT = useTranslations("ItemMedia");
   if (photos.length === 0) {
     return (
       <div className="overflow-hidden rounded-xl border border-[var(--ps-border)] bg-[var(--ps-neutral)]">
@@ -32,10 +32,13 @@ export function StoreProductGallery({
   return (
     <PhotoGallery
       photos={photos}
-      accessibleName={locale === "fr" ? `Photos de ${name}` : `${name} photos`}
-      labels={locale === "fr"
-        ? { galleryLabel: `Photos de ${name}`, photoLabel: "Photo {current} sur {total}", previousPhoto: "Photo précédente", nextPhoto: "Photo suivante" }
-        : { galleryLabel: `${name} photos`, photoLabel: "Photo {current} of {total}", previousPhoto: "Previous photo", nextPhoto: "Next photo" }}
+      accessibleName={mediaT("galleryTitle", { title: name })}
+      labels={{
+        galleryLabel: mediaT("galleryTitle", { title: name }),
+        photoLabel: mediaT("photoCounterLabel"),
+        previousPhoto: mediaT("previousGalleryPhoto"),
+        nextPhoto: mediaT("nextGalleryPhoto"),
+      }}
       aspectRatio="1 / 1"
       sizes="(max-width: 768px) 100vw, 50vw"
       classNames={{ frame: "rounded-xl border border-[var(--ps-border)] bg-[var(--ps-neutral)]", image: "object-cover" }}

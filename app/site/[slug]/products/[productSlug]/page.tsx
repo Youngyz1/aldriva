@@ -180,7 +180,6 @@ export default async function StoreProductPage({ params }: Props) {
           photos={photos}
           name={product.name}
           unavailableLabel={publicT("storeImageUnavailable")}
-          locale={locale === "fr" ? "fr" : "en"}
         />
         <section className="flex flex-col justify-center">
           <Link href={resolved.pages.some((page) => page.slug === "shop") ? getSitePageHref(slug, "shop") : getSitePageHref(slug, "home")} className="mb-6 text-sm font-semibold text-[var(--ps-accent-hover)] hover:underline">

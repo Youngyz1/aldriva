@@ -329,7 +329,7 @@ export async function BusinessProfilePage({ params }: Params) {
             enquireWhatsApp: t("offerings.enquireWhatsApp"),
             callToEnquire: t("offerings.callToEnquire"),
             imageFallback: t("offerings.imageFallback"),
-            galleryLabel: (name: string) => t("offerings.galleryLabel", { name }),
+            galleryLabel: t.raw("offerings.galleryLabel") as string,
             photoLabel: t("offerings.photoLabel"),
             previousPhoto: t("offerings.previousPhoto"),
             nextPhoto: t("offerings.nextPhoto"),

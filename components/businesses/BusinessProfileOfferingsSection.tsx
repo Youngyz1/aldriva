@@ -26,7 +26,7 @@ type Labels = {
   enquireWhatsApp: string;
   callToEnquire: string;
   imageFallback: string;
-  galleryLabel: (name: string) => string;
+  galleryLabel: string;
   photoLabel: string;
   previousPhoto: string;
   nextPhoto: string;
@@ -90,14 +90,15 @@ function OfferingCard({ item, businessName, logoUrl, labels }: {
   labels: Labels;
 }) {
   const photoUrls = item.photoUrls?.length ? item.photoUrls : item.imageUrl ? [item.imageUrl] : [];
+  const galleryName = labels.galleryLabel.replace("{name}", item.title);
   return (
     <article className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white">
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-orange-50">
         {photoUrls.length ? (
           <PhotoGallery
             photos={buildPhotoGalleryPhotos(photoUrls, item.photoDetails, item.title)}
-            accessibleName={labels.galleryLabel(item.title)}
-            labels={{ galleryLabel: labels.galleryLabel(item.title), photoLabel: labels.photoLabel, previousPhoto: labels.previousPhoto, nextPhoto: labels.nextPhoto }}
+            accessibleName={galleryName}
+            labels={{ galleryLabel: galleryName, photoLabel: labels.photoLabel, previousPhoto: labels.previousPhoto, nextPhoto: labels.nextPhoto }}
             aspectRatio="4 / 3"
             sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 340px"
             classNames={{ root: "h-full w-full", frame: "h-full w-full border-0 rounded-none", image: "object-cover", controls: "px-2", thumbnailViewport: "px-2 pb-2" }}
