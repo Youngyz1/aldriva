@@ -1,6 +1,8 @@
 import Link from "next/link";
-import { IconCheck as Check } from "@tabler/icons-react";
-import { safeImageSrc } from "@/lib/image-url";
+import { getTranslations } from "next-intl/server";
+import { IconCheck as Check, IconMapPin } from "@tabler/icons-react";
+import { PhotoGallery } from "@/components/shared/PhotoGallery";
+import { buildPhotoGalleryPhotos } from "@/lib/item-photo-gallery.mjs";
 import { formatMoney as formatCurrency, isPriceEmpty } from "@/lib/money";
 import { getSiteSegmentsHref } from "@/lib/site-paths";
 import { buildServicePath } from "@/lib/services-route-resolver";
@@ -9,7 +11,7 @@ import { ServiceCard } from "./ServiceCard";
 import type { Locale } from "@/i18n/routing";
 
 /** Virtual /services/<service> (or /services/<category>/<service>) page. */
-export function ServiceDetailPage({
+export async function ServiceDetailPage({
   service,
   related,
   relatedCategoriesById,
@@ -29,9 +31,17 @@ export function ServiceDetailPage({
   currency: string;
   currencyLocale: Locale;
 }) {
-  const heroSrc = safeImageSrc(service.hero_image_url || service.image_url || "");
   const locale: Locale = currencyLocale === "fr" ? "fr" : "en";
+  const mediaT = await getTranslations({ locale, namespace: "ItemMedia" });
   const includes = service.includes.filter((item) => item.trim());
+  const photoUrls = service.photoUrls?.length ? service.photoUrls : [service.hero_image_url, service.image_url].filter((url): url is string => Boolean(url));
+  const galleryName = mediaT("galleryTitle", { title: service.title });
+  const galleryLabels = {
+    galleryLabel: galleryName,
+    photoLabel: mediaT("photoCounterLabel"),
+    previousPhoto: mediaT("previousGalleryPhoto"),
+    nextPhoto: mediaT("nextGalleryPhoto"),
+  };
 
   return (
     <div className="w-full">
@@ -39,6 +49,7 @@ export function ServiceDetailPage({
         <div className="grid grid-cols-1 gap-[var(--ps-space-10)] md:grid-cols-2 md:items-center">
           <div>
             <h1 className="font-[var(--v2-heading-font)] text-3xl font-bold text-[var(--ps-text)] sm:text-4xl">{service.title}</h1>
+            {service.location && <p className="mt-[var(--ps-space-3)] flex items-center gap-2 text-sm text-[var(--ps-muted)]"><IconMapPin aria-hidden="true" className="h-4 w-4 shrink-0" /><span>{mediaT("serviceLocationLabel")} {service.location}</span></p>}
             {service.summary && <p className="mt-[var(--ps-space-3)] text-lg text-[var(--ps-muted)]">{service.summary}</p>}
             {service.description && <p className="mt-[var(--ps-space-4)] text-base leading-7 text-[var(--ps-muted)]">{service.description}</p>}
 
@@ -76,12 +87,14 @@ export function ServiceDetailPage({
             )}
           </div>
 
-          <div className="aspect-4/3 w-full overflow-hidden rounded-xl bg-[var(--ps-neutral)]">
-            {heroSrc ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={heroSrc} alt={service.title} className="h-full w-full object-cover" loading="lazy" />
-            ) : null}
-          </div>
+          <PhotoGallery
+            photos={buildPhotoGalleryPhotos(photoUrls, service.photoDetails, service.title)}
+            accessibleName={galleryLabels.galleryLabel}
+            labels={galleryLabels}
+            aspectRatio="4 / 3"
+            sizes="(max-width: 768px) 100vw, 50vw"
+            classNames={{ frame: "rounded-xl border-0 bg-[var(--ps-neutral)]", image: "object-cover" }}
+          />
         </div>
       </section>
 

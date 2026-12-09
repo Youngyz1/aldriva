@@ -3,6 +3,7 @@
 import React, { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import {
   IconLoader2 as Loader2,
   IconArrowLeft as ArrowLeft,
@@ -11,7 +12,13 @@ import {
 import type { VehicleRow, VehicleStatus, VehicleFuelType } from "@/lib/actions/vehicles";
 import type { VehicleCategoryRow } from "@/lib/actions/rental-categories";
 import { createVehicle, updateVehicle, deleteVehicle } from "@/lib/actions/vehicles";
-import { ImageUploader } from "@/components/shared/ImageUploader";
+import { MultiPhotoUploader, type MultiPhotoUploaderMessages } from "@/components/shared/MultiPhotoUploader";
+import {
+  getInitialRentalVehiclePhotoUrls,
+  pruneRentalPhotoDetails,
+  validateRentalVehicleLocation,
+  type RentalPhotoDetails,
+} from "@/lib/rental-photo-details.mjs";
 
 export interface BranchOption {
   id: string;
@@ -34,6 +41,8 @@ export function VehicleForm({
   categories,
   branches,
 }: VehicleFormProps) {
+  const photoT = useTranslations("FleetVehiclePhotos");
+  const locationT = useTranslations("FleetVehicleForm");
   const router = useRouter();
   const isEditing = Boolean(vehicle?.id);
 
@@ -58,12 +67,75 @@ export function VehicleForm({
   );
   const [vin, setVin] = useState(vehicle?.vin || "");
   const [color, setColor] = useState(vehicle?.color || "");
-  const [photoUrl, setPhotoUrl] = useState<string | null>(vehicle?.photo_url || null);
+  const initialPhotoUrls = getInitialRentalVehiclePhotoUrls(vehicle);
+  const [photoUrls, setPhotoUrls] = useState<string[]>(initialPhotoUrls);
+  const [photoDetails, setPhotoDetails] = useState<Record<string, RentalPhotoDetails>>(
+    pruneRentalPhotoDetails(vehicle?.photo_details, initialPhotoUrls)
+  );
+  const [locationLabel, setLocationLabel] = useState(vehicle?.location_label || "");
+  const [addressLine, setAddressLine] = useState(vehicle?.address_line || "");
+  const [city, setCity] = useState(vehicle?.city || "");
+  const [region, setRegion] = useState(vehicle?.region || "");
+  const [country, setCountry] = useState(vehicle?.country || "");
+  const [latitude, setLatitude] = useState(vehicle?.latitude == null ? "" : String(vehicle.latitude));
+  const [longitude, setLongitude] = useState(vehicle?.longitude == null ? "" : String(vehicle.longitude));
 
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [isDeleting, setIsDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const photoMessages: MultiPhotoUploaderMessages = {
+    label: photoT("label"),
+    addPhotos: photoT("addPhotos"),
+    hint: photoT("hint"),
+    keyboardHint: photoT("keyboardHint"),
+    count: (count, max) => photoT("count", { count, max }),
+    cover: photoT("cover"),
+    photoAlt: (index) => photoT("photoAlt", { index }),
+    moveUp: (index) => photoT("moveUp", { index }),
+    moveDown: (index) => photoT("moveDown", { index }),
+    remove: (index) => photoT("removePhoto", { index }),
+    tooMany: photoT("tooMany"),
+    duplicate: photoT("duplicate"),
+    moved: (index) => photoT("moved", { index }),
+    removed: photoT("removed"),
+    details: {
+      label: photoT("detailLabel"),
+      description: photoT("detailDescription"),
+      alt: photoT("detailAlt"),
+    },
+    upload: {
+      queued: photoT("queued"),
+      processing: photoT("processing"),
+      uploading: photoT("uploading"),
+      complete: photoT("complete"),
+      retry: photoT("retry"),
+      remove: photoT("removeUpload"),
+      unsupportedType: photoT("unsupportedType"),
+      heicUnsupported: photoT("heicUnsupported"),
+      overflow: (count) => photoT("overflow", { count }),
+    },
+  };
+
+  const getActionError = (message: string | undefined, fallback: string) => {
+    if (!message) return fallback;
+    if (message === "photo_list_too_many") return photoT("tooMany");
+    if (message === "photo_list_duplicate") return photoT("duplicate");
+    if (message === "photo_list_invalid_url") return photoT("invalidUrl");
+    if (message === "photo_details_not_in_list" || message === "photo_details_invalid" || message === "photo_details_too_many") return photoT("detailsInvalid");
+    if (message.startsWith("photo_details_")) return photoT("detailTooLong");
+    if (message === "location_label_too_long") return locationT("errors.locationLabelTooLong");
+    if (message === "address_line_too_long") return locationT("errors.addressLineTooLong");
+    if (message === "city_too_long") return locationT("errors.cityTooLong");
+    if (message === "region_too_long") return locationT("errors.regionTooLong");
+    if (message === "country_invalid") return locationT("errors.countryInvalid");
+    if (message === "latitude_invalid" || message === "latitude_out_of_range") return locationT("errors.latitudeInvalid");
+    if (message === "longitude_invalid" || message === "longitude_out_of_range") return locationT("errors.longitudeInvalid");
+    if (message === "coordinates_incomplete") return locationT("errors.coordinatesIncomplete");
+    if (message === "location_invalid") return locationT("errors.locationInvalid");
+    return message;
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,6 +143,14 @@ export function VehicleForm({
 
     if (!categoryId) {
       setError("Please select a vehicle category.");
+      return;
+    }
+
+    const locationValidation = validateRentalVehicleLocation({
+      locationLabel, addressLine, city, region, country, latitude, longitude,
+    });
+    if (!locationValidation.valid) {
+      setError(getActionError(locationValidation.error, locationT("errors.locationInvalid")));
       return;
     }
 
@@ -87,7 +167,9 @@ export function VehicleForm({
           licensePlate,
           vin: vin || null,
           color: color || null,
-          photoUrl,
+          photoUrls,
+          photoDetails,
+          location: { locationLabel, addressLine, city, region, country, latitude, longitude },
           currentMileage,
           fuelType,
           status,
@@ -97,7 +179,7 @@ export function VehicleForm({
           router.push(`/dashboard/org/${organizerId}/fleet`);
           router.refresh();
         } else {
-          setError(res.error || "Failed to update vehicle.");
+          setError(getActionError(res.error, "Failed to update vehicle."));
         }
       } else {
         const res = await createVehicle({
@@ -111,7 +193,9 @@ export function VehicleForm({
           licensePlate,
           vin: vin || null,
           color: color || null,
-          photoUrl,
+          photoUrls,
+          photoDetails,
+          location: { locationLabel, addressLine, city, region, country, latitude, longitude },
           currentMileage,
           fuelType,
           status,
@@ -121,7 +205,7 @@ export function VehicleForm({
           router.push(`/dashboard/org/${organizerId}/fleet`);
           router.refresh();
         } else {
-          setError(res.error || "Failed to create vehicle.");
+          setError(getActionError(res.error, "Failed to create vehicle."));
         }
       }
     });
@@ -175,22 +259,21 @@ export function VehicleForm({
         )}
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-6">
-          {/* Vehicle Photo */}
           <div>
-            <label className="block text-xs font-bold text-zinc-700 mb-1">
-              Vehicle Photo
-            </label>
-            <ImageUploader
+            <MultiPhotoUploader
+              value={photoUrls}
+              onChange={(urls) => {
+                setPhotoUrls(urls);
+                setPhotoDetails((current) => pruneRentalPhotoDetails(current, urls));
+              }}
+              details={photoDetails}
+              onDetailsChange={setPhotoDetails}
               bucket="cms-media"
               folder={`rental-vehicles/${organizerId}`}
-              value={photoUrl}
-              onUploaded={(url: string) => setPhotoUrl(url)}
-              onRemove={() => setPhotoUrl(null)}
-              label="Upload Vehicle Photo"
+              maxPhotos={8}
+              disabled={isPending}
+              messages={photoMessages}
             />
-            <span className="text-[11px] text-zinc-400">
-              Falls back to the category photo on the Fleet cards when not set.
-            </span>
           </div>
 
           {/* Identity & Model Section */}
@@ -340,6 +423,45 @@ export function VehicleForm({
                     </option>
                   ))}
                 </select>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-4 border-t border-zinc-100 pt-5">
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-900">{locationT("title")}</h2>
+              <p className="mt-1 text-sm text-zinc-600">{locationT("inheritHint")}</p>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="veh-location-label" className="block text-sm font-medium text-zinc-700">{locationT("locationLabel")}</label>
+                <input id="veh-location-label" type="text" maxLength={120} value={locationLabel} onChange={(e) => setLocationLabel(e.target.value)} className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700" />
+              </div>
+              <div>
+                <label htmlFor="veh-address-line" className="block text-sm font-medium text-zinc-700">{locationT("addressLine")}</label>
+                <input id="veh-address-line" type="text" maxLength={300} value={addressLine} onChange={(e) => setAddressLine(e.target.value)} className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700" />
+              </div>
+              <div>
+                <label htmlFor="veh-city" className="block text-sm font-medium text-zinc-700">{locationT("city")}</label>
+                <input id="veh-city" type="text" maxLength={120} value={city} onChange={(e) => setCity(e.target.value)} className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700" />
+              </div>
+              <div>
+                <label htmlFor="veh-region" className="block text-sm font-medium text-zinc-700">{locationT("region")}</label>
+                <input id="veh-region" type="text" maxLength={120} value={region} onChange={(e) => setRegion(e.target.value)} className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700" />
+              </div>
+              <div>
+                <label htmlFor="veh-country" className="block text-sm font-medium text-zinc-700">{locationT("country")}</label>
+                <input id="veh-country" type="text" maxLength={2} autoComplete="country" value={country} onChange={(e) => setCountry(e.target.value.toUpperCase())} className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-zinc-300 bg-white px-3 text-sm uppercase text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="veh-latitude" className="block text-sm font-medium text-zinc-700">{locationT("latitude")}</label>
+                  <input id="veh-latitude" type="number" min={-90} max={90} step="0.000001" value={latitude} onChange={(e) => setLatitude(e.target.value)} className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700" />
+                </div>
+                <div>
+                  <label htmlFor="veh-longitude" className="block text-sm font-medium text-zinc-700">{locationT("longitude")}</label>
+                  <input id="veh-longitude" type="number" min={-180} max={180} step="0.000001" value={longitude} onChange={(e) => setLongitude(e.target.value)} className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700" />
+                </div>
               </div>
             </div>
           </div>

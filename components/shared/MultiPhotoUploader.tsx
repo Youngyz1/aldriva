@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import Image from "next/image";
 import { IconArrowDown, IconArrowUp, IconPhoto, IconTrash } from "@tabler/icons-react";
 import {
@@ -8,6 +8,7 @@ import {
   type ImageUploaderMultipleMessages,
 } from "@/components/shared/ImageUploader";
 import { safeImageSrc } from "@/lib/image-url";
+import { pruneRentalPhotoDetails, RENTAL_PHOTO_LIMITS, type RentalPhotoDetails } from "@/lib/rental-photo-details.mjs";
 
 export interface MultiPhotoUploaderMessages {
   label: string;
@@ -25,6 +26,11 @@ export interface MultiPhotoUploaderMessages {
   moved: (index: number) => string;
   removed: string;
   upload: ImageUploaderMultipleMessages;
+  details?: {
+    label: string;
+    description: string;
+    alt: string;
+  };
 }
 
 export interface MultiPhotoUploaderProps {
@@ -33,6 +39,8 @@ export interface MultiPhotoUploaderProps {
   bucket: string;
   folder: string;
   messages: MultiPhotoUploaderMessages;
+  details?: Record<string, RentalPhotoDetails>;
+  onDetailsChange?: (details: Record<string, RentalPhotoDetails>) => void;
   maxPhotos?: number;
   disabled?: boolean;
 }
@@ -43,11 +51,16 @@ export function MultiPhotoUploader({
   bucket,
   folder,
   messages,
+  details = {},
+  onDetailsChange,
   maxPhotos = 8,
   disabled = false,
 }: MultiPhotoUploaderProps) {
   const urlsRef = useRef(value);
   const onChangeRef = useRef(onChange);
+  const detailsRef = useRef(details);
+  const onDetailsChangeRef = useRef(onDetailsChange);
+  const id = useId();
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -60,10 +73,32 @@ export function MultiPhotoUploader({
     onChangeRef.current = onChange;
   }, [onChange]);
 
+  useEffect(() => {
+    detailsRef.current = details;
+  }, [details]);
+
+  useEffect(() => {
+    onDetailsChangeRef.current = onDetailsChange;
+  }, [onDetailsChange]);
+
   const update = (next: string[]) => {
     urlsRef.current = next;
     onChangeRef.current(next);
+    const pruned = pruneRentalPhotoDetails(detailsRef.current, next);
+    detailsRef.current = pruned;
+    onDetailsChangeRef.current?.(pruned);
     setError(null);
+  };
+
+  const updateDetail = (url: string, key: keyof RentalPhotoDetails, nextValue: string) => {
+    const next = { ...detailsRef.current };
+    const fields = { ...(next[url] || {}) };
+    if (nextValue) fields[key] = nextValue;
+    else delete fields[key];
+    if (Object.keys(fields).length) next[url] = fields;
+    else delete next[url];
+    detailsRef.current = next;
+    onDetailsChangeRef.current?.(next);
   };
 
   const handleUploaded = (url: string) => {
@@ -122,8 +157,9 @@ export function MultiPhotoUploader({
               tabIndex={0}
               aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
               onKeyDown={(event) => handlePhotoKeyDown(event, index)}
-              className="flex min-w-0 items-center gap-3 rounded-xl border border-zinc-200 bg-white p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-zinc-700 dark:bg-zinc-900"
+              className="flex min-w-0 flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-zinc-700 dark:bg-zinc-900"
             >
+              <div className="flex min-w-0 items-center gap-3">
               {safeUrl ? (
                 <Image
                   src={safeUrl}
@@ -184,6 +220,45 @@ export function MultiPhotoUploader({
                   <IconTrash className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
+              </div>
+              {messages.details && onDetailsChange && (
+                <div className="grid min-w-0 grid-cols-1 gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800 sm:grid-cols-2">
+                  <label className="min-w-0 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                    {messages.details.label}
+                    <input
+                      id={`${id}-photo-${index}-label`}
+                      value={details[url]?.label || ""}
+                      maxLength={RENTAL_PHOTO_LIMITS.label}
+                      disabled={disabled}
+                      onChange={(event) => updateDetail(url, "label", event.target.value)}
+                      className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-zinc-700"
+                    />
+                  </label>
+                  <label className="min-w-0 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                    {messages.details.alt}
+                    <input
+                      id={`${id}-photo-${index}-alt`}
+                      value={details[url]?.alt || ""}
+                      maxLength={RENTAL_PHOTO_LIMITS.alt}
+                      disabled={disabled}
+                      onChange={(event) => updateDetail(url, "alt", event.target.value)}
+                      className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-zinc-300 bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-zinc-700"
+                    />
+                  </label>
+                  <label className="min-w-0 text-xs font-medium text-zinc-700 dark:text-zinc-300 sm:col-span-2">
+                    {messages.details.description}
+                    <textarea
+                      id={`${id}-photo-${index}-description`}
+                      value={details[url]?.description || ""}
+                      maxLength={RENTAL_PHOTO_LIMITS.description}
+                      disabled={disabled}
+                      rows={2}
+                      onChange={(event) => updateDetail(url, "description", event.target.value)}
+                      className="mt-1 min-h-11 w-full min-w-0 resize-y rounded-lg border border-zinc-300 bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-zinc-700"
+                    />
+                  </label>
+                </div>
+              )}
             </li>
             );
           })}

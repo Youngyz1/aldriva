@@ -5,6 +5,32 @@
 - **VERIFIED:** `/api/seats` now returns legacy `ticket_id`; `TicketCheckout` and server pricing use the same seat → section → sole-event-tier resolver. Legacy-bound seats also use that tier's price.
 - **VERIFIED:** the new seat-tier error codes have readable EN/FR messages, and checkout UI maps codes before displaying API errors. Mixed-tier crypto requests without seats do not enter the seat-tier mismatch check; the existing NOWPayments route still prices from its single `ticketId`/`quantity` fields and does not support mixed-tier cart pricing or fulfillment.
 - **VERIFIED:** focused ticket-tier suite passes 26/26; changed-file ESLint reports 0 errors and 9 warnings; targeted core-library TypeScript check passes. The expanded changed-file TypeScript check cannot resolve missing React declarations and `@tabler/icons-react` from the available shared dependency directory; no packages were installed.
+## 2026-12-09 — R3b/R3c services, menu items, products, and photo galleries
+
+- Service and menu editors now use `MultiPhotoUploader`; product editors use it for their existing eight-photo `products.images` list. All three save per-photo label/description/alt details, prune removed-photo details, and validate HTTPS host rules, duplicates, limits, and subset membership server-side. The rental photo-details module name remains unchanged for R3a compatibility.
+- Public profile, embed, service-catalog, menu-item, and product readers return safe, deduplicated galleries capped at eight and sanitized detail maps. Profile cards, service and menu details, storefront item details, and the product page use shared `PhotoGallery` with detail alt text and labels.
+- Services have optional location label, address, city, region, ISO-2 country, and paired coordinates. Public location strings use the rental formatter and resolve service → active main branch → business; public output contains only the formatted city/region/country, never street, label, or coordinates.
+- Migration 317/319 application is owner-reported. Migration 319 validates product detail keys against `images`, `preview_images`, and `cover_image_url`; the editor's eight-image list is `images`. No SQL or migration files changed in this workstream.
+- Focused photo/profile/service/menu/embed tests pass; changed-file ESLint and targeted TypeScript pass. Browser visual review could not start because the environment denied localhost socket access. Responsive constraints were checked in code; visual confirmation remains open.
+
+## 2026-12-09 — R3a city-only locations and fleet card copy
+
+- Public rental locations now display only city, then region/state, then country, using vehicle → branch → business fallback. Business-profile fallback uses the same formatter; street addresses and labels stay off the public location line. Booking lookup continues to show full pickup and return branch addresses.
+- Fleet cards use EN/FR availability messages and active-locale short dates. Plates are on a separate non-wrapping row; availability is darker, readable text below it. Status and booking derivation are unchanged.
+- Related rental tests and ESLint pass. Targeted TypeScript and the responsive class structure were checked; a signed-in browser visual review remains unavailable here.
+
+## 2026-12-09 — Rental photo details, vehicle location, and lookup label
+
+- Rental category and vehicle photos now use per-photo label, description, and alt text with schema limits; server actions validate photo lists/details and keep details keys within the saved URLs. Vehicle saves synchronize `photo_urls` and legacy `photo_url`.
+- Vehicle location fields are optional and validated; public vehicle data resolves item location, then branch, then business address. Public rental readers expose capped, deduplicated photo URLs, detail maps, and display locations without plate, VIN, or mileage.
+- Rental cards/previews show location, galleries use per-photo alt/captions, and lookup pages show a safely formatted vehicle label only when present. EN/FR strings are included.
+- Focused rental/profile tests pass (40/40), changed-file ESLint passes, and targeted TypeScript passes for 19 changed TS/TSX files. The public booking preview was checked at 320, 375, 768, 1024, and 1280px; EN/FR fit at 320px with no horizontal overflow. Dashboard editor visual review remains unverified without a signed-in preview. No SQL or migration files changed.
+
+## 2026-12-08 — Stage R2 selected-item locking
+
+- General service bookings now keep a validated `?service=` choice fixed through submission; supplied invalid/inactive/out-of-organizer IDs are rejected, and invalid page lookups show the active-service chooser.
+- Ticket checkout requires a valid tier on every selected seat or quantity and no longer infers a missing seat tier. Menu profile links carry the dish ID into the localized site menu, which opens only that dish and ignores invalid IDs. Rental preview headings and fallback gallery alt text use the duplicate-make-safe title formatter.
+- Focused related tests pass (47/47); changed-source ESLint reports 0 errors and 6 warnings; targeted TypeScript passes. Browser review was attempted on a separate port, but the environment blocked localhost connections; responsive visual review remains unverified. The report-only category/exact-car conflict cases are absent from current tests; no tests were added for those cases.
 
 ## 2026-12-08 — Fundraiser currency (Phase 2 implementation)
 

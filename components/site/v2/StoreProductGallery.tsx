@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { PhotoGallery, type PhotoGalleryPhoto } from "@/components/shared/PhotoGallery";
+import { useTranslations } from "next-intl";
 
 /**
  * StoreProductGallery — product image gallery for site-local Store detail
@@ -9,17 +10,16 @@ import { useState } from "react";
  * than one image exists. Single-image products render exactly as before.
  */
 export function StoreProductGallery({
-  images,
+  photos,
   name,
   unavailableLabel,
 }: {
-  images: string[];
+  photos: readonly PhotoGalleryPhoto[];
   name: string;
   unavailableLabel: string;
 }) {
-  const [active, setActive] = useState(0);
-
-  if (images.length === 0) {
+  const mediaT = useTranslations("ItemMedia");
+  if (photos.length === 0) {
     return (
       <div className="overflow-hidden rounded-xl border border-[var(--ps-border)] bg-[var(--ps-neutral)]">
         <div className="flex aspect-square items-center justify-center px-8 text-center text-sm text-[var(--ps-muted)]">
@@ -29,53 +29,19 @@ export function StoreProductGallery({
     );
   }
 
-  const current = images[Math.min(active, images.length - 1)];
-
   return (
-    <div>
-      <div className="overflow-hidden rounded-xl border border-[var(--ps-border)] bg-[var(--ps-neutral)]">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          key={current}
-          src={current}
-          alt={name}
-          className="aspect-square w-full object-cover"
-        />
-      </div>
-      {images.length > 1 ? (
-        <div
-          className="mt-3 grid grid-cols-5 gap-2"
-          role="group"
-          aria-label={name}
-        >
-          {images.map((src, index) => {
-            const selected = index === Math.min(active, images.length - 1);
-            return (
-              <button
-                key={`${src}-${index}`}
-                type="button"
-                onClick={() => setActive(index)}
-                aria-pressed={selected}
-                aria-label={`${name} — ${index + 1}`}
-                className={`overflow-hidden rounded-lg border bg-[var(--ps-neutral)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ps-accent-hover)] ${
-                  selected
-                    ? "border-[var(--ps-accent-hover)]"
-                    : "border-[var(--ps-border)]"
-                }`}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={src}
-                  alt=""
-                  aria-hidden="true"
-                  loading="lazy"
-                  className="aspect-square w-full object-cover"
-                />
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-    </div>
+    <PhotoGallery
+      photos={photos}
+      accessibleName={mediaT("galleryTitle", { title: name })}
+      labels={{
+        galleryLabel: mediaT("galleryTitle", { title: name }),
+        photoLabel: mediaT("photoCounterLabel"),
+        previousPhoto: mediaT("previousGalleryPhoto"),
+        nextPhoto: mediaT("nextGalleryPhoto"),
+      }}
+      aspectRatio="1 / 1"
+      sizes="(max-width: 768px) 100vw, 50vw"
+      classNames={{ frame: "rounded-xl border border-[var(--ps-border)] bg-[var(--ps-neutral)]", image: "object-cover" }}
+    />
   );
 }

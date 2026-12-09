@@ -1,5 +1,6 @@
 import { IconCar as Car, IconBus as Bus, IconBike as Bike, IconWalk as Footprints } from "@tabler/icons-react";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import Image from "next/image";
 import { cache } from "react";
 import { supabase } from "@/lib/supabase";
@@ -199,6 +200,7 @@ export default async function EventPage({
   const event = await getEventBySlug(slug);
 
   if (!event) return notFound();
+  const eventsT = await getTranslations("Events");
 
   // Round 4 Rule 1: explicit invitation-kind gate. Invitation events live
   // behind personal links and the dashboard — never on the public slug
@@ -867,6 +869,16 @@ export default async function EventPage({
               tickets={tickets || []}
               lowestPrice={lowestPrice}
               defaultCountry={defaultCountry}
+              ticketTierSelectionRequiredMessage={eventsT("ticketTierSelectionRequired")}
+              ticketCheckoutErrorMessages={{
+                generic: eventsT("ticketCheckoutErrors.generic"),
+                SEAT_NOT_IN_EVENT: eventsT("ticketCheckoutErrors.seatNotInEvent"),
+                TICKET_TIERS_UNAVAILABLE: eventsT("ticketCheckoutErrors.ticketTiersUnavailable"),
+                SEAT_TIER_UNRESOLVED: eventsT("ticketCheckoutErrors.seatTierUnresolved"),
+                SEAT_TIER_NOT_IN_EVENT: eventsT("ticketCheckoutErrors.seatTierNotInEvent"),
+                SEAT_TIER_MISMATCH: eventsT("ticketCheckoutErrors.seatTierMismatch"),
+                MULTI_SEAT_CHECKOUT_UNSUPPORTED: eventsT("ticketCheckoutErrors.multiSeatCheckoutUnsupported"),
+              }}
             />
           </div>
         </div>

@@ -22,6 +22,7 @@ export interface StorefrontRentalConfig {
 
 export interface RentalFleetLabels {
   book: string;
+  location: string;
   noPhoto: string;
   from: string;
   day: string;

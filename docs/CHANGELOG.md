@@ -17,6 +17,30 @@
 - Shared client/server seat resolution now honors legacy `ticket_id`, and seat-price resolution uses the same legacy binding. Added customer-readable EN/FR messages for all new tier error codes.
 - Verified mixed-tier crypto requests without seats do not hit the seat-tier mismatch guard and free checkout accepts a legacy-bound seat. The NOWPayments ticket route still does not support mixed-tier cart pricing or tier-level fulfillment.
 - Focused checks pass: 26/26 tests, 0 ESLint errors, and core-library TypeScript. Expanded changed-file TypeScript remains blocked by unavailable React declarations and `@tabler/icons-react`; no dependency install or database change.
+## [2026-12-09] - R3b/R3c service, menu, and product photo galleries
+
+- Added shared per-photo label, description, and alt editing to services, menu items, and the existing eight-photo product list; saves validate photo hosts, HTTPS, duplicates, list size, metadata bounds, and detail-key membership while pruning removed-photo details.
+- Added optional service location fields with shared bounds validation and private service → main branch → business fallback; public output shows only the rental formatter's location string.
+- Public offering, embed, catalog, and detail readers now expose safe cover-first galleries and filtered detail maps. Profile cards plus service, menu, storefront item, and product detail views use the shared gallery. The menu profile card keeps its `?item={id}` link.
+- Five focused test files, changed-file ESLint, and targeted TypeScript pass. Browser visual review remains unavailable because localhost socket access was denied. No SQL, migration, or payment code changed.
+
+## [2026-12-09] - R3a city-only rental locations and fleet card copy
+
+- Restricted public rental location lines to city, then region/state, then country from vehicle → branch → business; profile fallback now uses the same safe formatter. Booking lookup continues to show full branch addresses.
+- Localized fleet availability text and active-locale short dates in EN/FR. Split plates and availability into separate rows with truncation for long plates and wrapping high-contrast availability text. No booking/status logic changed.
+
+## [2026-12-09] - Rental photo details, vehicle location, and lookup label
+
+- Added per-photo label, description, and alt text for rental vehicles and categories, including server validation and detail pruning when photos are removed. Vehicle edits synchronize the ordered photo list and legacy cover.
+- Added optional vehicle location fields and public item → branch → business fallback. Public vehicle readers return safe, deduplicated photo/location data without plate, VIN, or mileage.
+- Added gallery captions/alt text, location lines on rental cards and previews, and optional vehicle labels on booking lookup pages with duplicate-make-safe titles. Added EN/FR strings.
+- Focused tests pass (40/40), changed-file ESLint passes, and targeted TypeScript passes for 19 changed TS/TSX files. The public booking preview was checked at 320, 375, 768, 1024, and 1280px; EN/FR fit at 320px with no horizontal overflow. Dashboard editor visual review remains unverified without a signed-in preview. No SQL or migrations changed.
+
+## [2026-12-08] - Stage R2 selected-item locking
+
+- Locked a chosen public service through the general booking form, rejected invalid service IDs, and added a localized active-service chooser for stale links.
+- Required explicit ticket tiers for each selected seat or quantity without changing checkout request fields. Profile menu links now include the dish ID and open only that dish; invalid IDs leave the menu intact.
+- Reused the rental vehicle title formatter in booking preview headings and gallery accessible names. Added EN/FR messages and focused regression tests.
 
 ## [2026-12-08] - Fundraiser Bachs payment flexibility and polling
 

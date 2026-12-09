@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
 import type { RentalSettings } from "@/lib/actions/rental-settings";
 import { listPublicRentalBranches, listPublicRentalCategories, listPublicRentalVehicles, type PublicRentalCategory, type PublicRentalVehicle } from "@/lib/actions/rental-public";
+import { resolveRentalVehicleLocation } from "@/lib/rental-public-vehicles.mjs";
 import { BookingFormBlock, type RentalBookingFormLabels } from "@/components/site/blocks/rental/BookingFormBlock";
 import type { VehicleCategoryPreviewLabels } from "@/components/site/blocks/rental/VehicleCategoryPreview";
 import type { StorefrontRentalConfig } from "@/components/site/blocks/rental/types";
@@ -120,6 +121,7 @@ function getPublicRentalSettings(row: Record<string, unknown>): RentalSettings {
     paymentLinkHours: 48,
     lateFeeGraceMinutes: 60,
     lateFeePerDay: 0,
+    allowPayAtPickup: row.rental_allow_pay_at_pickup === true,
   };
 }
 
@@ -138,7 +140,7 @@ function makeFormLabels(
     "issuingCountry", "countryPlaceholder", "dateOfBirth", "stepSummary", "duration", "day", "days",
     "rollingDays", "calendarDays", "dailyRate", "rentalTotal", "deposit", "depositDescription",
     "calculatingQuote", "terms", "processing", "secureCheckout", "submitRequest", "perDay",
-    "chooseCar", "chooseVehicle", "categoryFilter", "allCategories", "makeFilter", "allMakes",
+    "chooseCar", "chooseVehicle", "location", "categoryFilter", "allCategories", "makeFilter", "allMakes",
     "noVehicles", "bookedDates", "moreVehicles", "fromDailyRate",
   ];
   const result: Record<string, string> = {
@@ -184,6 +186,7 @@ function makeFormLabels(
 function makePreviewLabels(t: (key: string, values?: Record<string, string | number>) => string): VehicleCategoryPreviewLabels {
   return {
     heading: t("heading"),
+    location: t("location"),
     dailyRate: t("dailyRate"),
     deposit: t("deposit"),
     specs: t("specs"),
@@ -220,7 +223,7 @@ async function BusinessRentalBookingContent({
   const admin = createSupabaseAdmin();
   const { data: business, error: businessError } = await admin
     .from("businesses")
-    .select("id, organizer_id, slug, name, status, is_flagged, industry, category, business_type, phone")
+    .select("id, organizer_id, slug, name, status, is_flagged, industry, category, business_type, phone, address, city, state, country")
     .eq("slug", slug)
     .eq("status", "active")
     .or("is_flagged.is.null,is_flagged.eq.false")
@@ -250,7 +253,7 @@ async function BusinessRentalBookingContent({
   const [settingsResult, publicCategories, publicVehicles, publicBranches] = await Promise.all([
     organizerId
       ? admin.from("businesses")
-        .select("rental_confirmation_mode, rental_min_notice_hours, rental_billing_boundary, rental_require_license_dob, rental_min_driver_age, rental_deposit_policy, rental_cancellation_policy, rental_terms")
+        .select("rental_confirmation_mode, rental_min_notice_hours, rental_billing_boundary, rental_require_license_dob, rental_min_driver_age, rental_deposit_policy, rental_cancellation_policy, rental_terms, rental_allow_pay_at_pickup")
         .eq("id", business.id)
         .eq("organizer_id", organizerId)
         .maybeSingle()
@@ -260,6 +263,11 @@ async function BusinessRentalBookingContent({
     isRentalBusiness ? listPublicRentalBranches(business.id) : Promise.resolve([]),
   ]);
   const categories = filterBusinessRentalCategories(publicCategories, business.id);
+  const businessLocation = resolveRentalVehicleLocation(null, null, business);
+  const vehiclesWithLocation = publicVehicles.map((vehicle) => ({
+    ...vehicle,
+    location: vehicle.location || businessLocation,
+  }));
   const settingsAvailable = !settingsResult.error && Boolean(settingsResult.data);
   const availability = resolveBusinessRentalBookingAvailability({
     businessIsPublic: business.status === "active" && business.is_flagged !== true,
@@ -321,7 +329,7 @@ async function BusinessRentalBookingContent({
             currency: categories[0]?.currency || "USD",
             settings,
             categories,
-            vehicles: publicVehicles,
+            vehicles: vehiclesWithLocation,
             branches: publicBranches,
           } satisfies StorefrontRentalConfig}
           initialCategoryId={categoryId ?? undefined}

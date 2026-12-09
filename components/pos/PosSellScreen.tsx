@@ -381,7 +381,7 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
 
         <div className="space-y-6">
           {phase === "success" && saleResult ? (
-            <PosSaleSuccess result={saleResult} onNewSale={onNewSale} />
+            <PosSaleSuccess result={saleResult} businessId={businessId} onNewSale={onNewSale} />
           ) : (
             <>
               <PosCartPanel

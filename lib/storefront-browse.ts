@@ -49,6 +49,8 @@ export interface BrowseItem {
   name: string;
   description?: string | null;
   image?: string | null;
+  photoUrls?: string[];
+  photoDetails?: Record<string, { label?: string; description?: string; alt?: string }>;
   /** Pre-formatted display price (server owns currency + locale). Null hides it. */
   priceLabel: string | null;
   /** Numeric price value for client total calculations. */

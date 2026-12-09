@@ -11,6 +11,7 @@ import { getStoreProductStockState, canBuyStoreProduct } from "@/lib/store-produ
 import { resolveShopPrices } from "@/lib/website-embeds";
 import { formatMoney } from "@/lib/money";
 import { safeImageSrc } from "@/lib/image-url";
+import { buildPublicItemPhotoDetails, buildPublicItemPhotoUrls, buildPhotoGalleryPhotos } from "@/lib/item-photo-gallery.mjs";
 import { getSitePageHref } from "@/lib/site-paths";
 import { V2SiteHeader } from "@/components/site/v2/V2SiteHeader";
 import { V2SiteFooter } from "@/components/site/v2/V2SiteFooter";
@@ -55,7 +56,7 @@ export default async function StoreProductPage({ params }: Props) {
 
   const { data: product } = await admin
     .from("products")
-    .select("id, business_id, name, slug, description, images, status, stock_quantity, stripe_price_id")
+    .select("id, business_id, name, slug, description, images, cover_image_url, photo_details, status, stock_quantity, stripe_price_id")
     .eq("slug", productSlug)
     .in("business_id", businessIds)
     .in("status", ["active", "out_of_stock"])
@@ -143,10 +144,9 @@ export default async function StoreProductPage({ params }: Props) {
       ? storeT("storeLowStock")
       : storeT("storeInStock");
   const imageList = Array.isArray(product.images) ? product.images : [];
-  const safeImages = imageList.filter(
-    (entry: unknown): entry is string =>
-      typeof entry === "string" && safeImageSrc(entry) !== null
-  );
+  const photoUrls = buildPublicItemPhotoUrls(imageList, product.cover_image_url);
+  const photoDetails = buildPublicItemPhotoDetails(product.photo_details, photoUrls);
+  const photos = buildPhotoGalleryPhotos(photoUrls, photoDetails, product.name);
   const extras = content.template_extras && typeof content.template_extras === "object"
     ? content.template_extras as Record<string, unknown>
     : {};
@@ -177,7 +177,7 @@ export default async function StoreProductPage({ params }: Props) {
       />
       <main className="mx-auto grid max-w-6xl gap-8 px-4 pb-16 pt-24 md:grid-cols-2 md:px-8">
         <StoreProductGallery
-          images={safeImages}
+          photos={photos}
           name={product.name}
           unavailableLabel={publicT("storeImageUnavailable")}
         />

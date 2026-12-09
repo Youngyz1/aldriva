@@ -31,6 +31,10 @@ import {
   type RentalQuote,
   type PublicRentalVehicle,
 } from "@/lib/actions/rental-public";
+import {
+  offersPaymentChoice,
+  type PaymentChoice,
+} from "@/lib/rental/payment-choice";
 
 interface BookingFormBlockProps {
   rentalConfig?: StorefrontRentalConfig;
@@ -82,6 +86,7 @@ export interface RentalBookingFormLabels {
   noVehicles: string;
   bookedDates: string;
   moreVehicles: string;
+  location: string;
   pickupLocation: string;
   returnLocation: string;
   mainDepot: string;
@@ -118,6 +123,9 @@ export interface RentalBookingFormLabels {
   submitRequest: string;
   perDay: string;
   fromDailyRate: string;
+  paymentChoiceLabel: string;
+  paymentChoiceOnline: string;
+  paymentChoicePickup: string;
   actionErrors: Record<string, string>;
   quoteErrors: Record<string, string>;
 }
@@ -148,6 +156,7 @@ const ENGLISH_LABELS: RentalBookingFormLabels = {
   noVehicles: "No cars are available to book right now.",
   bookedDates: "This car is booked for those dates. Choose another available car.",
   moreVehicles: "More vehicles",
+  location: "Location",
   pickupLocation: "Pickup Location",
   returnLocation: "Return Location",
   mainDepot: "Main Depot",
@@ -184,6 +193,9 @@ const ENGLISH_LABELS: RentalBookingFormLabels = {
   submitRequest: "Submit Booking Request",
   perDay: "day",
   fromDailyRate: "From {price} / day",
+  paymentChoiceLabel: "How would you like to pay?",
+  paymentChoiceOnline: "Pay online now",
+  paymentChoicePickup: "Pay at pickup",
   actionErrors: {
     invalid_submission: "Invalid submission detected.",
     rate_limited: "Too many booking requests. Please wait a moment before trying again.",
@@ -274,9 +286,11 @@ export function BookingFormBlock({
     : null;
   const previewData = selectedVehicle && selectedCategory ? {
     id: selectedVehicle.id,
-    name: `${selectedVehicle.year} ${selectedVehicle.make} ${selectedVehicle.model}`,
+    name: formatRentalVehicleTitle(selectedVehicle),
     description: selectedVehicle.categoryName,
-    photoUrls: buildRentalVehiclePhotoUrls(selectedVehicle.photoUrl, selectedCategory.photoUrls),
+    photoUrls: buildRentalVehiclePhotoUrls(selectedVehicle.photoUrls, selectedCategory.photoUrls),
+    photoDetails: { ...selectedCategory.photoDetails, ...selectedVehicle.photoDetails },
+    location: selectedVehicle.location,
     dailyRate: selectedCategory.dailyRate,
     depositAmount: selectedCategory.depositAmount,
     currency: selectedCategory.currency,
@@ -298,6 +312,7 @@ export function BookingFormBlock({
   const [driverLicenseCountry, setDriverLicenseCountry] = useState("US");
   const [driverDob, setDriverDob] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const [paymentChoice, setPaymentChoice] = useState<PaymentChoice>("online");
   const [hp, setHp] = useState("");
 
   // Live Quote & UI State
@@ -317,6 +332,12 @@ export function BookingFormBlock({
   const settings = rentalConfig?.settings;
   const requireLicenseDob = settings?.requireLicenseDob ?? true;
   const minDriverAge = settings?.minDriverAge ?? 21;
+  const showPaymentChoice = settings
+    ? offersPaymentChoice({
+        paymentPolicy: settings.paymentPolicy,
+        allowPayAtPickup: settings.allowPayAtPickup,
+      })
+    : false;
   const useServerQuoteErrors = !labels;
   const formatMoney = (amount: number, currency: string) => {
     if (!currencyLocale) return `$${amount.toFixed(2)}`;
@@ -442,6 +463,7 @@ export function BookingFormBlock({
           driverDob: driverDob || null,
           termsAccepted,
           hp,
+          ...(showPaymentChoice ? { paymentChoice } : {}),
         });
 
         if (!result.success) {
@@ -685,7 +707,7 @@ export function BookingFormBlock({
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {chooserVehicles.map((vehicle) => {
                       const vehicleCategory = categories.find((category) => category.id === vehicle.categoryId);
-                      const name = `${vehicle.year} ${vehicle.make} ${vehicle.model}`;
+                      const name = formatRentalVehicleTitle(vehicle);
                       return (
                         <button key={vehicle.id} type="button" onClick={() => chooseVehicle(vehicle.id)} className="flex min-h-20 min-w-0 items-center gap-3 rounded-xl border border-zinc-300 bg-white p-3 text-left transition-colors hover:border-brand-700 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800 motion-reduce:transition-none">
                           {vehicle.photoUrl ? (
@@ -695,6 +717,7 @@ export function BookingFormBlock({
                           <span className="min-w-0 flex-1">
                             <span className="block break-words text-sm font-bold text-zinc-900 dark:text-zinc-100">{name}</span>
                             <span className="mt-0.5 block text-xs text-zinc-600 dark:text-zinc-300">{vehicle.categoryName}</span>
+                            {vehicle.location && <span className="mt-1 flex min-w-0 items-center gap-1 text-xs text-zinc-600 dark:text-zinc-300"><MapPinIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{copy.location}: {vehicle.location}</span></span>}
                             {vehicleCategory && <span className="mt-0.5 block text-xs font-semibold text-zinc-800 dark:text-zinc-200">{copy.fromDailyRate.replace("{price}", formatMoney(vehicleCategory.dailyRate, vehicleCategory.currency || rentalConfig?.currency || "USD"))}</span>}
                           </span>
                           <span className="inline-flex min-h-11 shrink-0 items-center rounded-lg bg-brand-700 px-3 text-xs font-semibold text-white">{copy.chooseCar}</span>
@@ -970,6 +993,47 @@ export function BookingFormBlock({
             </label>
           </div>
 
+          {showPaymentChoice && (
+            <fieldset className="space-y-3 pt-2">
+              <legend className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                {copy.paymentChoiceLabel}
+              </legend>
+              <div className="space-y-2">
+                <label
+                  htmlFor={`${hpId}-payment-choice-online`}
+                  className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800 dark:border-zinc-700 dark:text-zinc-200"
+                >
+                  <input
+                    id={`${hpId}-payment-choice-online`}
+                    type="radio"
+                    name={`${hpId}-payment-choice`}
+                    value="online"
+                    required
+                    checked={paymentChoice === "online"}
+                    onChange={() => setPaymentChoice("online")}
+                    className="h-4 w-4 shrink-0 border-zinc-300 text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2 dark:border-zinc-600"
+                  />
+                  <span>{copy.paymentChoiceOnline}</span>
+                </label>
+                <label
+                  htmlFor={`${hpId}-payment-choice-pickup`}
+                  className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800 dark:border-zinc-700 dark:text-zinc-200"
+                >
+                  <input
+                    id={`${hpId}-payment-choice-pickup`}
+                    type="radio"
+                    name={`${hpId}-payment-choice`}
+                    value="pickup"
+                    checked={paymentChoice === "pickup"}
+                    onChange={() => setPaymentChoice("pickup")}
+                    className="h-4 w-4 shrink-0 border-zinc-300 text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2 dark:border-zinc-600"
+                  />
+                  <span>{copy.paymentChoicePickup}</span>
+                </label>
+              </div>
+            </fieldset>
+          )}
+
           <div className="pt-4">
             <button
               type="submit"
@@ -990,7 +1054,7 @@ export function BookingFormBlock({
       {selectedVehicle && moreVehicles.length > 0 && (
         <section aria-labelledby={`${hpId}-more-vehicles`} className="mt-8 border-t border-zinc-200 pt-6 dark:border-zinc-800">
           <h3 id={`${hpId}-more-vehicles`} className="text-lg font-bold text-zinc-900 dark:text-zinc-100">{quoteError === copy.quoteErrors.vehicleUnavailable ? copy.bookedDates : copy.moreVehicles}</h3>
-          <div className="mt-4 grid grid-cols-2 items-stretch gap-3 md:grid-cols-3">
+          <div className="mt-4 grid grid-cols-1 items-stretch gap-3 min-[420px]:grid-cols-2 md:grid-cols-3">
             {moreVehicles.slice(0, 6).map((vehicle) => {
               const category = categories.find((candidate) => candidate.id === vehicle.categoryId);
               const title = formatRentalVehicleTitle(vehicle);
@@ -998,11 +1062,12 @@ export function BookingFormBlock({
                 <Link key={vehicle.id} href={vehicleHref(vehicle)} className={`flex h-full min-h-11 min-w-0 flex-col overflow-hidden rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 motion-reduce:transition-none ${moreVehicleTheme.card}`}>
                   <span className={`relative block aspect-[4/3] w-full overflow-hidden ${moreVehicleTheme.image}`}>
                     {vehicle.photoUrl ? (
-                      <Image src={vehicle.photoUrl} alt="" fill unoptimized sizes="(max-width: 767px) 46vw, (max-width: 1279px) 30vw, 24vw" loading="lazy" draggable={false} className="object-cover" />
+                      <Image src={vehicle.photoUrl} alt={vehicle.photoDetails?.[vehicle.photoUrl]?.alt?.trim() || title} fill unoptimized sizes="(max-width: 767px) 46vw, (max-width: 1279px) 30vw, 24vw" loading="lazy" draggable={false} className="object-cover" />
                     ) : null}
                   </span>
                   <span className="flex min-h-16 min-w-0 flex-1 flex-col justify-center p-2">
                     <span className={`block truncate text-sm font-semibold ${moreVehicleTheme.title}`} title={title}>{title}</span>
+                    {vehicle.location && <span className={`mt-1 flex min-w-0 items-center gap-1 truncate text-xs ${moreVehicleTheme.price}`}><MapPinIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{copy.location}: {vehicle.location}</span></span>}
                     {category && <span className={`mt-0.5 block truncate text-xs font-medium ${moreVehicleTheme.price}`}>{copy.fromDailyRate.replace("{price}", formatMoney(category.dailyRate, category.currency || rentalConfig?.currency || "USD"))}</span>}
                   </span>
                 </Link>

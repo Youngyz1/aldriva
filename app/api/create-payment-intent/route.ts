@@ -196,6 +196,18 @@ export async function POST(req: NextRequest) {
           ticketTypesList
         );
         if (!resolvedTicketId) {
+          const explicitSeatTierIds = [dbSeat.ticket_type_id, dbSeat.ticket_id].filter(
+            (value): value is string => typeof value === "string" && value.length > 0
+          );
+          if (explicitSeatTierIds.some((id) => !ticketMap.has(id))) {
+            return NextResponse.json(
+              {
+                error: "The seat ticket tier does not belong to this event.",
+                code: "SEAT_TIER_NOT_IN_EVENT",
+              },
+              { status: 422 }
+            );
+          }
           return NextResponse.json(
             {
               error: "A ticket tier could not be resolved for this seat.",

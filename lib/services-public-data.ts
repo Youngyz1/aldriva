@@ -14,6 +14,9 @@
 
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import type { ServiceRouteCategory, ServiceRouteService } from "@/lib/services-route-resolver";
+import { buildPublicItemPhotoDetails, buildPublicItemPhotoUrls } from "@/lib/item-photo-gallery.mjs";
+import { resolveRentalVehicleLocation } from "@/lib/rental-public-vehicles.mjs";
+import type { RentalPhotoDetails } from "@/lib/rental-photo-details.mjs";
 
 function isMissingTableError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
@@ -40,6 +43,9 @@ export interface PublicServiceItem extends ServiceRouteService {
   duration_minutes: number | null;
   image_url: string | null;
   hero_image_url: string | null;
+  photoUrls: string[];
+  photoDetails: Record<string, RentalPhotoDetails>;
+  location: string | null;
   position: number;
 }
 
@@ -52,9 +58,24 @@ export interface PublicServicesCatalog {
 /** Organizer-scoped catalog for the public /services route tree. */
 export async function getPublicServicesCatalog(
   organizerId: string,
-  isTeamMember: boolean
+  isTeamMember: boolean,
+  locationContext?: {
+    businessId?: string | null;
+    businessLocation?: { address?: string | null; city?: string | null; state?: string | null; country?: string | null } | null;
+  },
 ): Promise<PublicServicesCatalog> {
   const admin = createSupabaseAdmin();
+  let mainBranch: { address?: string | null; city?: string | null; state?: string | null; country?: string | null } | null = null;
+  if (locationContext?.businessId) {
+    const branchResult = await admin
+      .from("business_branches")
+      .select("address, city, state, country")
+      .eq("business_id", locationContext.businessId)
+      .eq("is_main", true)
+      .eq("status", "active")
+      .maybeSingle();
+    mainBranch = branchResult.data;
+  }
 
   let categoriesMigrated = true;
   let categories: PublicServiceCategory[] = [];
@@ -79,7 +100,7 @@ export async function getPublicServicesCatalog(
   {
     let query = admin
       .from("services")
-      .select("id, slug, title, category_id, summary, description, includes, price, duration_minutes, image_url, hero_image_url, position, is_active")
+      .select("id, slug, title, category_id, summary, description, includes, price, duration_minutes, image_url, image_urls, photo_details, hero_image_url, location_label, address_line, city, region, country, latitude, longitude, position, is_active")
       .eq("organizer_id", organizerId);
     if (!isTeamMember) query = query.eq("is_active", true);
     query = query.order("position", { ascending: true }).order("created_at", { ascending: true });
@@ -105,10 +126,31 @@ export async function getPublicServicesCatalog(
       categoriesMigrated = false;
     }
     if (!error && Array.isArray(data)) {
-      services = data.map((row) => ({
-        ...row,
-        includes: Array.isArray((row as { includes?: unknown }).includes) ? (row as { includes: string[] }).includes : [],
-      })) as PublicServiceItem[];
+      services = data.map((row) => {
+        const photoUrls = buildPublicItemPhotoUrls(
+          [...(Array.isArray(row.image_urls) ? row.image_urls : []), row.hero_image_url],
+          row.image_url,
+        );
+        const photoDetails = buildPublicItemPhotoDetails(row.photo_details, photoUrls);
+        return {
+          id: row.id,
+          slug: row.slug,
+          title: row.title,
+          category_id: row.category_id ?? null,
+          summary: row.summary ?? null,
+          description: row.description ?? null,
+          includes: Array.isArray((row as { includes?: unknown }).includes) ? (row as { includes: string[] }).includes : [],
+          price: row.price == null ? null : Number(row.price),
+          duration_minutes: row.duration_minutes ?? null,
+          image_url: photoUrls[0] ?? null,
+          hero_image_url: photoUrls[1] ?? null,
+          photoUrls,
+          photoDetails,
+          location: resolveRentalVehicleLocation(row, mainBranch, locationContext?.businessLocation ?? null),
+          position: row.position,
+          is_active: Boolean(row.is_active),
+        } as PublicServiceItem;
+      });
     }
   }
 
@@ -118,14 +160,15 @@ export async function getPublicServicesCatalog(
 export interface ValidatedPublicService {
   id: string;
   title: string;
+  price: number | null;
   duration_minutes: number | null;
   booking_mode: "timed" | "date_only" | null;
 }
 
 /**
- * Validate a service id against the business's own organizer and active
+ * Validate a service id against the booking site's organizer and active
  * status for an anonymous booking reference (migration 217 booking_details).
- * No FK: an id that doesn't resolve here is simply dropped by the caller.
+ * Services are organizer-scoped in the current schema.
  *
  * Migration-absent graceful degrade: if migration 222's booking_mode column
  * isn't applied yet, fall back to the pre-222 column set and default
@@ -139,7 +182,7 @@ export async function validatePublicServiceId(
   const admin = createSupabaseAdmin();
   let { data, error } = await admin
     .from("services")
-    .select("id, title, duration_minutes, booking_mode, is_active")
+    .select("id, title, price, duration_minutes, booking_mode, is_active")
     .eq("id", serviceId)
     .eq("organizer_id", organizerId)
     .eq("is_active", true)
@@ -148,7 +191,7 @@ export async function validatePublicServiceId(
     // migration 222 not applied yet: booking_mode column absent.
     const fallback = await admin
       .from("services")
-      .select("id, title, duration_minutes, is_active")
+      .select("id, title, price, duration_minutes, is_active")
       .eq("id", serviceId)
       .eq("organizer_id", organizerId)
       .eq("is_active", true)
@@ -157,6 +200,7 @@ export async function validatePublicServiceId(
     return {
       id: fallback.data.id as string,
       title: fallback.data.title as string,
+      price: (fallback.data as { price?: number | null }).price ?? null,
       duration_minutes: (fallback.data as { duration_minutes?: number | null }).duration_minutes ?? null,
       booking_mode: null,
     };
@@ -165,6 +209,7 @@ export async function validatePublicServiceId(
   return {
     id: data.id as string,
     title: data.title as string,
+    price: (data as { price?: number | null }).price ?? null,
     duration_minutes: (data as { duration_minutes?: number | null }).duration_minutes ?? null,
     booking_mode: (data as { booking_mode?: "timed" | "date_only" | null }).booking_mode ?? null,
   };

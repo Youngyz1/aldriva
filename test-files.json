@@ -101,6 +101,7 @@
   "lib/__tests__/multi-seat-checkout.test.cjs",
   "lib/__tests__/ticket-tier-server-check.test.cjs",
   "lib/__tests__/ticket-design-system.test.cjs",
+  "lib/__tests__/ticket-checkout-selection.test.cjs",
   "lib/__tests__/offline-scanner-system.test.cjs",
   "lib/__tests__/event-scan-activity.test.cjs",
   "lib/__tests__/website-foundation.test.cjs",
@@ -274,6 +275,7 @@
   "lib/__tests__/savannah-phase-3d-menu-cards.test.cjs",
   "lib/__tests__/savannah-phase-3h-owner-fixes.test.cjs",
   "lib/__tests__/phase0-menu-options-regressions.test.cjs",
+  "lib/__tests__/storefront-item-deep-link.test.cjs",
   "lib/__tests__/menu-promotions.test.cjs",
   "lib/kitchen/__tests__/worker-access.test.cjs",
   "lib/kitchen/__tests__/kitchen-orders.test.cjs",
@@ -462,8 +464,15 @@
   "lib/pos/__tests__/pos-tax-label.test.ts",
   "lib/pos/__tests__/pos-line-adjust.test.ts",
   "lib/pos/__tests__/pos-close-shift-input.test.ts",
+  "lib/pos/__tests__/pos-shift-report.test.ts",
   "lib/pos/__tests__/pos-receipt.test.ts",
   "lib/pos/__tests__/pos-receipt-view.test.ts",
   "lib/pos/__tests__/pos-receipt-guards.test.ts",
-  "lib/__tests__/bachs-donation-currency.test.cjs"
+  "lib/rental/__tests__/receipt-content.test.ts",
+  "lib/receipt/__tests__/printer-geometry.test.ts",
+  "lib/pos/__tests__/receipt-content.test.ts",
+  "lib/__tests__/bachs-donation-currency.test.cjs",
+  "lib/__tests__/rental-pay-at-pickup-migration.test.cjs",
+  "lib/__tests__/rental-payment-choice.test.cjs",
+  "lib/__tests__/item-media.test.cjs"
 ]

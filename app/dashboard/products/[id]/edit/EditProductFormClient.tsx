@@ -1,22 +1,26 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { updateProduct } from "@/lib/actions/products";
-import { MAX_IMAGES } from "@/lib/products-constants";
 import { isDigitalProductType } from "@/lib/digital-products";
 import DigitalProductFields, {
   type DigitalFormState,
 } from "@/components/products/DigitalProductFields";
 import AssetManager from "@/components/products/AssetManager";
-import { ImageUploader } from "@/components/shared/ImageUploader";
+import { MultiPhotoUploader, type MultiPhotoUploaderMessages } from "@/components/shared/MultiPhotoUploader";
+import type { RentalPhotoDetails } from "@/lib/rental-photo-details.mjs";
+import { pruneRentalPhotoDetails } from "@/lib/rental-photo-details.mjs";
+import { getItemMediaErrorKey } from "@/lib/item-media-errors";
 
 type Product = {
   id: string;
   name: string;
   description: string;
   images: string[];
+  photo_details?: Record<string, RentalPhotoDetails> | null;
   price_type: "one_time" | "subscription";
   stripe_price_id: string | null;
   stock_quantity: number | null;
@@ -45,6 +49,7 @@ export default function EditProductFormClient({
   existingCategories?: string[];
 }) {
   const router = useRouter();
+  const mediaT = useTranslations("ItemMedia");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -60,6 +65,9 @@ export default function EditProductFormClient({
     seo_title: product.seo_title || "",
     seo_description: product.seo_description || "",
   });
+  const [photoDetails, setPhotoDetails] = useState<Record<string, RentalPhotoDetails>>(() =>
+    pruneRentalPhotoDetails(product.photo_details, product.images || []),
+  );
   const [digital, setDigital] = useState<DigitalFormState>({
     product_type: product.product_type || "other",
     subtitle: product.subtitle || "",
@@ -74,15 +82,20 @@ export default function EditProductFormClient({
 
   const isDigital = isDigitalProductType(digital.product_type);
 
-  function addImage(url: string) {
-    setForm((prev) => ({ ...prev, images: [...prev.images, url] }));
-  }
-
-  function removeImage(index: number) {
-    setForm((prev) => ({ ...prev, images: prev.images.filter((_, i) => i !== index) }));
-  }
-
-  const atImageLimit = form.images.length >= MAX_IMAGES;
+  const photoMessages: MultiPhotoUploaderMessages = {
+    label: mediaT("photos"), addPhotos: mediaT("addPhotos"), hint: mediaT("photoHint"), keyboardHint: mediaT("keyboardHint"),
+    count: (count, max) => mediaT("count", { count, max }), cover: mediaT("cover"),
+    photoAlt: (index) => mediaT("photoAltNumber", { index }), moveUp: (index) => mediaT("moveUp", { index }),
+    moveDown: (index) => mediaT("moveDown", { index }), remove: (index) => mediaT("removePhoto", { index }),
+    tooMany: mediaT("tooMany"), duplicate: mediaT("duplicate"), moved: (index) => mediaT("moved", { index }),
+    removed: mediaT("removed"), details: { label: mediaT("detailsLabel"), description: mediaT("detailsDescription"), alt: mediaT("detailsAlt") },
+    upload: {
+      queued: mediaT("uploadQueued"), processing: mediaT("uploadProcessing"), uploading: mediaT("uploading"),
+      complete: mediaT("uploadComplete"), retry: mediaT("retry"), remove: mediaT("removeUpload"),
+      unsupportedType: mediaT("unsupportedType"), heicUnsupported: mediaT("heicUnsupported"),
+      overflow: (count) => mediaT("uploadOverflow", { count }),
+    },
+  };
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -93,6 +106,7 @@ export default function EditProductFormClient({
       name: form.name,
       description: form.description,
       images: form.images,
+      photo_details: photoDetails,
       price_type: form.price_type,
       stripe_price_id: form.stripe_price_id || null,
       stock_quantity: isDigital ? null : form.stock_quantity === "" ? null : Number(form.stock_quantity),
@@ -117,7 +131,8 @@ export default function EditProductFormClient({
       router.push("/dashboard/products");
       router.refresh();
     } else {
-      setError(res.error || "Failed to update product");
+      const errorKey = getItemMediaErrorKey(res.error);
+      setError(errorKey ? mediaT(errorKey) : res.error || "Failed to update product");
     }
   }
 
@@ -177,40 +192,16 @@ export default function EditProductFormClient({
               />
             </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-sm font-black text-zinc-600">Images</label>
-                <span className="text-xs font-bold text-zinc-400">
-                  {form.images.length}/{MAX_IMAGES}
-                </span>
-              </div>
-
-              {form.images.length > 0 && (
-                <div className="mb-3 grid grid-cols-4 gap-2">
-                  {form.images.map((url, i) => (
-                    <div key={url + i} className="group relative aspect-square overflow-hidden rounded-lg border border-slate-200">
-                      <img src={url} alt="" className="h-full w-full object-cover" />
-                      <button
-                        type="button"
-                        onClick={() => removeImage(i)}
-                        className="absolute inset-0 flex items-center justify-center bg-black/50 text-xs font-black text-white opacity-0 transition group-hover:opacity-100"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <ImageUploader
-                label={atImageLimit ? `Maximum ${MAX_IMAGES} images reached` : "+ Add Image"}
-                disabled={atImageLimit}
-                bucket="fundraiser-media"
-                folder="product-images"
-                onUploaded={addImage}
-                onError={(msg) => setError(msg)}
-              />
-            </div>
+            <MultiPhotoUploader
+              value={form.images}
+              onChange={(images) => setForm((prev) => ({ ...prev, images }))}
+              details={photoDetails}
+              onDetailsChange={setPhotoDetails}
+              bucket="fundraiser-media"
+              folder="product-images"
+              messages={photoMessages}
+              disabled={loading}
+            />
           </div>
 
           {/* Column 2: Pricing & Inventory */}

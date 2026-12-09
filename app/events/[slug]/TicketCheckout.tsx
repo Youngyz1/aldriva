@@ -3,13 +3,11 @@
 import { IconCircleCheck as CheckCircle2 } from "@tabler/icons-react";
 import { useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { StripeProvider, PaymentForm, OrderSummary } from "@/components/payments";
 import type { SeatData } from "@/components/SeatMap";
 import { adaptPlan, shouldUse3DPicker, PICKER_MAX_SEATS, parseHeldEntries, allLiveHolds } from "@/lib/seating-adapter";
-import { resolveSeatTicketTierId, type SectionDefinition, type TicketTypeSummary } from "@/lib/seating";
-import { getTicketCheckoutErrorKey } from "@/lib/ticket-checkout-errors";
+import { resolveSeatTicketTierSelection } from "@/lib/seat-ticket-tier-selection.mjs";
 import type { HoldEntry } from "@/lib/seating-adapter";
 import type { VenueSeat } from "@/components/ui/venue-seat-picker-3d";
 
@@ -67,31 +65,48 @@ type VenueLayout = {
 
 type Step = "tickets" | "seats" | "review";
 
-const FALLBACK_BANNER =
-  "https://images.unsplash.com/photo-1501386761578-eac5c94b800a?q=80&w=800&auto=format&fit=crop";
+type TicketCheckoutErrorCode =
+  | "SEAT_NOT_IN_EVENT"
+  | "TICKET_TIERS_UNAVAILABLE"
+  | "SEAT_TIER_UNRESOLVED"
+  | "SEAT_TIER_NOT_IN_EVENT"
+  | "SEAT_TIER_MISMATCH"
+  | "MULTI_SEAT_CHECKOUT_UNSUPPORTED";
+
+type TicketCheckoutErrorMessages = {
+  generic: string;
+} & Record<TicketCheckoutErrorCode, string>;
+
+const TICKET_CHECKOUT_ERROR_CODES: readonly TicketCheckoutErrorCode[] = [
+  "SEAT_NOT_IN_EVENT",
+  "TICKET_TIERS_UNAVAILABLE",
+  "SEAT_TIER_UNRESOLVED",
+  "SEAT_TIER_NOT_IN_EVENT",
+  "SEAT_TIER_MISMATCH",
+  "MULTI_SEAT_CHECKOUT_UNSUPPORTED",
+];
 
 function ticketCheckoutErrorMessage(
   payload: unknown,
-  translate: (key: string) => string
+  messages: TicketCheckoutErrorMessages
 ): string {
-  if (!payload || typeof payload !== "object") {
-    return translate("ticketCheckoutErrors.generic");
+  const response =
+    payload && typeof payload === "object"
+      ? (payload as { code?: unknown; error?: unknown })
+      : null;
+  const candidate =
+    response?.code ?? response?.error ?? (typeof payload === "string" ? payload : null);
+  if (
+    typeof candidate === "string" &&
+    TICKET_CHECKOUT_ERROR_CODES.includes(candidate as TicketCheckoutErrorCode)
+  ) {
+    return messages[candidate as TicketCheckoutErrorCode];
   }
-
-  const errorPayload = payload as { code?: unknown; error?: unknown };
-  const errorValue = errorPayload.code ?? errorPayload.error;
-  const translationKey = getTicketCheckoutErrorKey(errorValue);
-  if (translationKey) return translate(translationKey);
-
-  if (typeof errorPayload.error === "string") {
-    if (/^[A-Z][A-Z0-9_]*$/.test(errorPayload.error)) {
-      return translate("ticketCheckoutErrors.generic");
-    }
-    return errorPayload.error;
-  }
-
-  return translate("ticketCheckoutErrors.generic");
+  return messages.generic;
 }
+
+const FALLBACK_BANNER =
+  "https://images.unsplash.com/photo-1501386761578-eac5c94b800a?q=80&w=800&auto=format&fit=crop";
 
 // ─── Main checkout component ───────────────────────────────────────────────────
 
@@ -100,15 +115,18 @@ export default function TicketCheckout({
   tickets,
   lowestPrice,
   defaultCountry,
+  ticketTierSelectionRequiredMessage,
+  ticketCheckoutErrorMessages,
 }: {
   event: Event;
   tickets: Ticket[];
   lowestPrice: number | null;
   /** Server-resolved visitor country (see lib/request-geo.ts) for the Stripe PaymentElement's billing address default. */
   defaultCountry?: string;
+  ticketTierSelectionRequiredMessage: string;
+  ticketCheckoutErrorMessages: TicketCheckoutErrorMessages;
 }) {
   const searchParams = useSearchParams();
-  const translateEvents = useTranslations("Events") as unknown as (key: string) => string;
   const [isOpen, setIsOpen] = useState(false);
   const [step, setStep] = useState<Step>("tickets");
   const [selectedQuantities, setSelectedQuantities] = useState<Record<string, number>>({});
@@ -242,59 +260,60 @@ export default function TicketCheckout({
   const locationLabel = [event.venue, event.city].filter(Boolean).join(", ");
 
   const totalQuantity = Object.values(selectedQuantities).reduce((sum, q) => sum + q, 0);
-  const primaryTicket = tickets.find((t) => (selectedQuantities[t.id] || 0) > 0) || tickets[0] || null;
+  const primaryTicket = tickets.find((t) => (selectedQuantities[t.id] || 0) > 0) || null;
 
-  const sectionDefinitions = (venueLayout?.sections ?? []) as SectionDefinition[];
-  const ticketTypeSummaries: TicketTypeSummary[] = tickets.map((ticket) => ({
-    ...ticket,
-    event_id: event.id,
-  }));
-  function resolveSelectedSeatTicketId(seat: SeatData): string | null {
-    return resolveSeatTicketTierId(
-      {
-        event_id: event.id,
-        ticket_type_id: seat.ticket_type_id,
-        ticket_id: seat.ticket_id,
-        section: seat.section,
-      },
-      event.id,
-      sectionDefinitions,
-      ticketTypeSummaries
-    );
+  function hasValidTicketTierSelection() {
+    if (selectedSeats.length > 0) {
+      return resolveSeatTicketTierSelection(
+        selectedSeats,
+        venueLayout?.sections ?? [],
+        tickets
+      ).canCheckout;
+    }
+    const chosenTicketIds = Object.entries(selectedQuantities).filter(([, quantity]) => quantity > 0);
+    return chosenTicketIds.length > 0 && chosenTicketIds.every(([ticketId]) => tickets.some((ticket) => ticket.id === ticketId));
   }
-  const hasUnresolvedSelectedSeatTier = selectedSeats.some(
-    (seat) => !resolveSelectedSeatTicketId(seat)
-  );
-  const firstSeatTicketId = selectedSeats.length > 0
-    ? resolveSelectedSeatTicketId(selectedSeats[0])
-    : null;
-  const checkoutTicketId = firstSeatTicketId || primaryTicket?.id;
+
+  function requireTicketTierSelection() {
+    if (hasValidTicketTierSelection()) return true;
+    setValidationError(ticketTierSelectionRequiredMessage);
+    return false;
+  }
 
   // Shared selection derivation: SeatMap and the 3D picker feed the exact
   // same state (selectedSeats → summary, preparePayment, crypto, free).
   // Holds are NOT recorded here — only a successful hold writes myHeldIds.
   function applySeatSelection(selected: SeatData[]) {
-    setSelectedSeats(selected);
+    const resolved = resolveSeatTicketTierSelection(
+      selected,
+      venueLayout?.sections ?? [],
+      tickets
+    );
+    setSelectedSeats(resolved.seats);
     const counts: Record<string, number> = {};
-    for (const s of selected) {
-      const tid = resolveSelectedSeatTicketId(s);
-      if (tid) counts[tid] = (counts[tid] || 0) + 1;
+    for (const s of resolved.seats) {
+      const ticketId = s.ticket_type_id;
+      if (ticketId && tickets.some((ticket) => ticket.id === ticketId)) {
+        counts[ticketId] = (counts[ticketId] || 0) + 1;
+      }
     }
+    setValidationError(null);
     setSelectedQuantities(counts);
   }
 
-  const effectivePrice = hasUnresolvedSelectedSeatTier
-    ? null
-    : selectedSeats.length > 0
+  const effectivePrice =
+    selectedSeats.length > 0
       ? selectedSeats.reduce(
-          (sum, s) => sum + (s.effective_price ?? s.price_override ?? primaryTicket?.price ?? 0),
+          (sum, seat) => {
+            const selectedTier = tickets.find((ticket) => ticket.id === seat.ticket_type_id);
+            return sum + (seat.effective_price ?? seat.price_override ?? selectedTier?.price ?? 0);
+          },
           0
         )
       : tickets.reduce(
           (sum, t) => sum + t.price * (selectedQuantities[t.id] || 0),
           0
         );
-  const checkoutPriceLabel = effectivePrice == null ? "—" : formatPrice(effectivePrice);
 
   const seatLabel =
     selectedSeats.length > 0
@@ -315,7 +334,7 @@ export default function TicketCheckout({
           ...tickets
             .map((t) => {
               const matching = selectedSeats.filter(
-                (s) => resolveSelectedSeatTicketId(s) === t.id
+                (s) => s.ticket_type_id === t.id
               );
               if (matching.length === 0) return null;
               const tierSum = matching.reduce(
@@ -338,10 +357,7 @@ export default function TicketCheckout({
 
   // ─── Prepare Stripe PaymentIntent ────────────────────────────────────────────
   async function preparePayment(attemptId: string) {
-    if (hasUnresolvedSelectedSeatTier) {
-      setValidationError(translateEvents("ticketCheckoutErrors.seatTierUnresolved"));
-      return;
-    }
+    if (!requireTicketTierSelection()) return;
     if (effectivePrice === 0) return;
     if (clientSecret) return;
     setPreparingPayment(true);
@@ -360,10 +376,10 @@ export default function TicketCheckout({
         // Skip only when EVERY contested seat has a live hold entry from this
         // buyer (their own hold is still active, so the re-hold 409s). The
         // server revalidates authoritatively at intent creation below.
-        if (allLiveHolds(unavailable, myHeldIds, Date.now())) {
-          alert("Your seats are still on hold — continuing to payment.");
-        } else {
-          alert(data.error || "Some seats are no longer available. Please re-select.");
+        if (!allLiveHolds(unavailable, myHeldIds, Date.now())) {
+          setValidationError(
+            ticketCheckoutErrorMessage(data, ticketCheckoutErrorMessages)
+          );
           setPreparingPayment(false);
           setStep("seats");
           return;
@@ -389,7 +405,7 @@ export default function TicketCheckout({
       selectedSeats.length > 0
         ? selectedSeats.map((s) => ({
             id: s.id,
-            ticketId: resolveSelectedSeatTicketId(s),
+            ticketId: s.ticket_type_id,
             label: s.table_number
               ? `Table ${s.table_number}-S${s.seat_number}`
               : `${s.section}-${s.row_label}${s.seat_number}`,
@@ -401,14 +417,14 @@ export default function TicketCheckout({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        items: items.length > 0 ? items : primaryTicket ? [{ ticketId: primaryTicket.id, quantity: selectedSeats.length || 1 }] : [],
+        items,
         seats: seatsPayload,
         ticketName: primaryTicket?.name,
-        ticketPrice: (effectivePrice ?? 0) / (selectedSeats.length || totalQuantity || 1),
+        ticketPrice: effectivePrice / (selectedSeats.length || totalQuantity || 1),
         eventTitle: event.title,
         eventSlug: event.slug,
         eventId: event.id,
-        ticketId: checkoutTicketId,
+        ticketId: primaryTicket?.id,
         seatId: selectedSeats[0]?.id || null,
         seatLabel: seatLabel || null,
         quantity: selectedSeats.length || totalQuantity,
@@ -426,14 +442,16 @@ export default function TicketCheckout({
       setPaymentIntentId(piId);
       setQrCode(data.qrCode ?? null);
     } else {
-      setValidationError(ticketCheckoutErrorMessage(data, translateEvents));
+      setValidationError(
+        ticketCheckoutErrorMessage(data, ticketCheckoutErrorMessages)
+      );
     }
     setPreparingPayment(false);
   }
 
   async function handleCryptoTicketPurchase() {
-    if (hasUnresolvedSelectedSeatTier) {
-      setCryptoError(translateEvents("ticketCheckoutErrors.seatTierUnresolved"));
+    if (!requireTicketTierSelection()) {
+      setCryptoError(ticketTierSelectionRequiredMessage);
       return;
     }
     if (!buyerEmail) {
@@ -452,7 +470,9 @@ export default function TicketCheckout({
         });
         if (!res.ok) {
           const data = await res.json();
-          alert(data.error || "Some seats are no longer available. Please re-select.");
+          setCryptoError(
+            ticketCheckoutErrorMessage(data, ticketCheckoutErrorMessages)
+          );
           setIsRedirecting(false);
           setStep("seats");
           return;
@@ -476,7 +496,7 @@ export default function TicketCheckout({
         selectedSeats.length > 0
           ? selectedSeats.map((s) => ({
               id: s.id,
-              ticketId: resolveSelectedSeatTicketId(s),
+              ticketId: s.ticket_type_id,
               label: s.table_number
                 ? `Table ${s.table_number}-S${s.seat_number}`
                 : `${s.section}-${s.row_label}${s.seat_number}`,
@@ -488,12 +508,12 @@ export default function TicketCheckout({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          amount: effectivePrice ?? 0,
+          amount: effectivePrice,
           currency: "usd",
           eventId: event.id,
           donorName: buyerName,
           donorEmail: buyerEmail,
-          ticketId: checkoutTicketId,
+          ticketId: primaryTicket?.id,
           items: items.length > 0 ? items : undefined,
           seats: seatsPayload,
           seatId: selectedSeats[0]?.id || null,
@@ -505,22 +525,19 @@ export default function TicketCheckout({
 
       const data = await res.json();
       if (!res.ok || !data.paymentUrl) {
-        throw new Error(ticketCheckoutErrorMessage(data, translateEvents));
+        throw new Error(
+          ticketCheckoutErrorMessage(data, ticketCheckoutErrorMessages)
+        );
       }
       window.location.href = data.paymentUrl;
     } catch (err) {
-      setCryptoError(
-        err instanceof Error ? err.message : "Could not initialise crypto payment."
-      );
+      setCryptoError(err instanceof Error ? err.message : ticketCheckoutErrorMessages.generic);
       setIsRedirecting(false);
     }
   }
 
   function goToReview() {
-    if (hasUnresolvedSelectedSeatTier) {
-      setValidationError(translateEvents("ticketCheckoutErrors.seatTierUnresolved"));
-      return;
-    }
+    if (!requireTicketTierSelection()) return;
     setStep("review");
     setContactInfoSubmitted(false);
     setValidationError(null);
@@ -537,10 +554,7 @@ export default function TicketCheckout({
 
   function handleProceedToPaymentClick() {
     setValidationError(null);
-    if (hasUnresolvedSelectedSeatTier) {
-      setValidationError(translateEvents("ticketCheckoutErrors.seatTierUnresolved"));
-      return;
-    }
+    if (!requireTicketTierSelection()) return;
     if (!buyerName.trim()) {
       setValidationError("Full Name is required.");
       return;
@@ -562,10 +576,7 @@ export default function TicketCheckout({
 
   function handleFreeTicketClick() {
     setValidationError(null);
-    if (hasUnresolvedSelectedSeatTier) {
-      setValidationError(translateEvents("ticketCheckoutErrors.seatTierUnresolved"));
-      return;
-    }
+    if (!requireTicketTierSelection()) return;
     if (!buyerName.trim()) {
       setValidationError("Full Name is required.");
       return;
@@ -585,10 +596,7 @@ export default function TicketCheckout({
   // ─── Free ticket handler ─────────────────────────────────────────────────────
 
   async function handleFreeTicket() {
-    if (hasUnresolvedSelectedSeatTier) {
-      setValidationError(translateEvents("ticketCheckoutErrors.seatTierUnresolved"));
-      return;
-    }
+    if (!requireTicketTierSelection()) return;
     // Idempotency key: retries of the same click must not mint duplicate tickets.
     const attemptId =
       typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -597,22 +605,14 @@ export default function TicketCheckout({
     const items = Object.entries(selectedQuantities)
       .filter(([_, qty]) => qty > 0)
       .map(([ticketId, quantity]) => ({ ticketId, quantity }));
-    const seatsPayload = selectedSeats.length > 0
-      ? selectedSeats.map((seat) => ({
-          id: seat.id,
-          ticketId: resolveSelectedSeatTicketId(seat),
-          price: seat.effective_price ?? seat.price_override ?? 0,
-        }))
-      : undefined;
 
     const res = await fetch("/api/checkout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         eventId: event.id,
-        ticketId: checkoutTicketId,
+        ticketId: primaryTicket?.id,
         items: items.length > 0 ? items : undefined,
-        seats: seatsPayload,
         seatId: selectedSeats[0]?.id || null,
         seatLabel: seatLabel || null,
         quantity: selectedSeats.length || totalQuantity,
@@ -623,7 +623,9 @@ export default function TicketCheckout({
     });
     const data = await res.json();
     if (!res.ok) {
-      setValidationError(ticketCheckoutErrorMessage(data, translateEvents));
+      setValidationError(
+        ticketCheckoutErrorMessage(data, ticketCheckoutErrorMessages)
+      );
       return;
     }
     if (data.url) {
@@ -842,6 +844,17 @@ export default function TicketCheckout({
                         key={ticket.id}
                         onClick={() => {
                           if (seatMapAvailable) {
+                            setValidationError(null);
+                            setSelectedQuantities({ [ticket.id]: 1 });
+                          }
+                        }}
+                        role={seatMapAvailable ? "button" : undefined}
+                        tabIndex={seatMapAvailable ? 0 : undefined}
+                        aria-pressed={seatMapAvailable ? isSelected : undefined}
+                        onKeyDown={(event) => {
+                          if (seatMapAvailable && (event.key === "Enter" || event.key === " ")) {
+                            event.preventDefault();
+                            setValidationError(null);
                             setSelectedQuantities({ [ticket.id]: 1 });
                           }
                         }}
@@ -851,31 +864,33 @@ export default function TicketCheckout({
                           isSelected
                             ? "border-orange-400 ring-2 ring-orange-400 ring-offset-1 bg-orange-50"
                             : "border-zinc-200 hover:border-zinc-300"
-                        }`}
+                        } ${seatMapAvailable ? "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2" : ""}`}
                       >
                         <div className="flex items-center justify-between gap-4">
-                          <h3 className="font-bold">{ticket.name}</h3>
+                          <h3 className="min-w-0 break-words font-bold">{ticket.name}</h3>
                           {!seatMapAvailable && (
-                            <div className="flex items-center gap-3 shrink-0">
+                            <div className="flex items-center gap-2 shrink-0">
                               <button
                                 type="button"
-                                onClick={() =>
+                                onClick={() => {
+                                  setValidationError(null);
                                   setSelectedQuantities((prev) => ({
                                     ...prev,
                                     [ticket.id]: Math.max(0, (prev[ticket.id] || 0) - 1),
-                                  }))
-                                }
+                                  }));
+                                }}
                                 disabled={count === 0}
-                                className="w-8 h-8 rounded-full border border-zinc-300 bg-white font-bold hover:bg-zinc-100 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-zinc-300 bg-white font-bold hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
                               >
                                 −
                               </button>
-                              <span className="font-bold w-4 text-center">{count}</span>
+                              <span className="w-6 text-center font-bold tabular-nums">{count}</span>
                               <button
                                 type="button"
                                 onClick={() => {
                                   const max = remaining > 0 ? remaining : 99;
                                   if (count < max) {
+                                    setValidationError(null);
                                     setSelectedQuantities((prev) => ({
                                       ...prev,
                                       [ticket.id]: (prev[ticket.id] || 0) + 1,
@@ -883,7 +898,7 @@ export default function TicketCheckout({
                                   }
                                 }}
                                 disabled={remaining > 0 && count >= remaining}
-                                className="w-8 h-8 rounded-full border border-zinc-300 bg-white font-bold hover:bg-zinc-100 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-zinc-300 bg-white font-bold hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
                               >
                                 +
                               </button>
@@ -911,22 +926,22 @@ export default function TicketCheckout({
 
                   {totalQuantity > 0 && (
                     <p className="text-sm text-zinc-500 pt-1 lg:hidden">
-                      Total: <span className="font-bold text-black">{checkoutPriceLabel}</span>
+                      Total: <span className="font-bold text-black">{formatPrice(effectivePrice)}</span>
                     </p>
                   )}
 
                   <button
                     type="button"
                     onClick={() => (seatMapAvailable ? setStep("seats") : goToReview())}
-                    disabled={!seatMapAvailable && totalQuantity === 0}
-                    className="w-full bg-orange-500 hover:bg-orange-600 disabled:bg-zinc-200 disabled:text-zinc-400 text-white py-4 rounded-2xl font-bold text-lg mt-2 transition cursor-pointer disabled:cursor-not-allowed"
+                    className="w-full min-h-12 bg-orange-500 hover:bg-orange-600 text-white px-3 py-3 rounded-2xl font-bold text-base sm:text-lg mt-2 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2"
                   >
                     {seatMapAvailable
                       ? "Choose Seats on Map →"
                       : totalQuantity > 0
-                      ? `Check out (${totalQuantity} ticket${totalQuantity > 1 ? "s" : ""}) · ${checkoutPriceLabel}`
+                      ? `Check out (${totalQuantity} ticket${totalQuantity > 1 ? "s" : ""}) · ${formatPrice(effectivePrice)}`
                       : "Select Tickets to Check out"}
                   </button>
+                  {validationError ? <p role="alert" className="text-sm font-medium text-red-700">{validationError}</p> : null}
                 </div>
               )}
 
@@ -960,7 +975,7 @@ export default function TicketCheckout({
                               .filter((s): s is SeatData => s != null)
                           );
                         }}
-                        onCheckout={goToReview}
+                        onCheckout={() => goToReview()}
                       />
                     ) : (
                       <SeatMap
@@ -977,27 +992,21 @@ export default function TicketCheckout({
                     )
                   ) : null}
 
-                  {hasUnresolvedSelectedSeatTier && (
-                    <p role="alert" className="text-sm font-medium text-red-600">
-                      {translateEvents("ticketCheckoutErrors.seatTierUnresolved")}
-                    </p>
-                  )}
-
                   <div className="flex gap-3 mt-4">
                     <button
                       onClick={() => setStep("tickets")}
-                      className="flex-1 border border-zinc-300 text-zinc-700 py-3 rounded-2xl font-bold hover:bg-zinc-50 transition"
+                      className="flex-1 min-h-11 border border-zinc-300 text-zinc-700 px-3 py-3 rounded-2xl font-bold hover:bg-zinc-50 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2"
                     >
                       ← Back
                     </button>
                     <button
                       onClick={goToReview}
-                      disabled={selectedSeats.length === 0 || hasUnresolvedSelectedSeatTier}
-                      className="flex-1 bg-orange-500 hover:bg-orange-600 disabled:bg-zinc-200 disabled:text-zinc-400 text-white py-3 rounded-2xl font-bold transition"
+                      className="flex-1 min-h-11 bg-orange-500 hover:bg-orange-600 text-white px-3 py-3 rounded-2xl font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2"
                     >
                       Continue →
                     </button>
                   </div>
+                  {validationError ? <p role="alert" className="text-sm font-medium text-red-700">{validationError}</p> : null}
                 </div>
               )}
 
@@ -1006,21 +1015,15 @@ export default function TicketCheckout({
                 <div className="space-y-5">
                   <h3 className="text-xl font-black">Review &amp; Pay</h3>
 
-                  {hasUnresolvedSelectedSeatTier ? (
-                    <p role="alert" className="text-sm font-medium text-red-600">
-                      {translateEvents("ticketCheckoutErrors.seatTierUnresolved")}
-                    </p>
-                  ) : (
-                    <div className="lg:hidden">
-                      <OrderSummary
-                        title="Order summary"
-                        accentColor="#f97316"
-                        items={summaryItems}
-                        total={effectivePrice ?? 0}
-                        currency="USD"
-                      />
-                    </div>
-                  )}
+                  <div className="lg:hidden">
+                    <OrderSummary
+                      title="Order summary"
+                      accentColor="#f97316"
+                      items={summaryItems}
+                      total={effectivePrice}
+                      currency="USD"
+                    />
+                  </div>
 
                   {!contactInfoSubmitted ? (
                     <div className="space-y-4 text-left">
@@ -1069,15 +1072,7 @@ export default function TicketCheckout({
                         >
                           ← Back
                         </button>
-                        {hasUnresolvedSelectedSeatTier ? (
-                          <button
-                            type="button"
-                            disabled
-                            className="flex-1 bg-zinc-200 text-zinc-500 py-3.5 rounded-2xl font-bold"
-                          >
-                            {translateEvents("ticketCheckoutErrors.seatTierUnresolved")}
-                          </button>
-                        ) : effectivePrice === 0 ? (
+                        {effectivePrice === 0 ? (
                           <button
                             onClick={handleFreeTicketClick}
                             className="flex-1 bg-orange-500 hover:bg-orange-600 text-white py-3.5 rounded-2xl font-bold transition"
@@ -1177,7 +1172,7 @@ export default function TicketCheckout({
                                   Redirecting…
                                 </>
                               ) : (
-                                `Pay ${checkoutPriceLabel} with Crypto`
+                                `Pay ${formatPrice(effectivePrice)} with Crypto`
                               )}
                             </button>
                           </div>
@@ -1190,7 +1185,7 @@ export default function TicketCheckout({
                       ) : clientSecret ? (
                         <StripeProvider clientSecret={clientSecret} accentColor="#f97316">
                           <PaymentForm
-                            submitLabel={`Pay ${checkoutPriceLabel}`}
+                            submitLabel={`Pay ${formatPrice(effectivePrice)}`}
                             accentColor="#f97316"
                             collectName={true}
                             collectEmail={true}
@@ -1262,16 +1257,12 @@ export default function TicketCheckout({
                 />
               </div>
               <div className="p-6 flex-1 overflow-y-auto">
-                {hasUnresolvedSelectedSeatTier ? (
-                  <p role="alert" className="p-6 text-sm font-medium text-red-600">
-                    {translateEvents("ticketCheckoutErrors.seatTierUnresolved")}
-                  </p>
-                ) : totalQuantity > 0 || selectedSeats.length > 0 ? (
+                {totalQuantity > 0 || selectedSeats.length > 0 ? (
                   <OrderSummary
                     title="Order summary"
                     accentColor="#f97316"
                     items={summaryItems}
-                    total={effectivePrice ?? 0}
+                    total={effectivePrice}
                     currency="USD"
                   />
                 ) : (

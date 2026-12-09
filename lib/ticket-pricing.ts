@@ -209,6 +209,17 @@ export async function resolveTicketCheckoutPricing(
       summaries
     );
     if (!resolvedTicketId) {
+      const explicitSeatTierIds = [
+        (seat as { ticket_type_id?: string | null }).ticket_type_id,
+        (seat as { ticket_id?: string | null }).ticket_id,
+      ].filter((value): value is string => typeof value === "string" && value.length > 0);
+      if (explicitSeatTierIds.some((id) => !summaries.some((tier) => tier.id === id))) {
+        return fail(
+          400,
+          "The selected seat ticket type does not belong to this event.",
+          "SEAT_TIER_NOT_IN_EVENT"
+        );
+      }
       return fail(400, "Could not determine a ticket type for the selected seat.", "SEAT_TIER_UNRESOLVED");
     }
     if (!summaries.some((tier) => tier.id === resolvedTicketId)) {

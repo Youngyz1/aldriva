@@ -166,7 +166,7 @@ export function PhotoGallery({
               >
                 <Image
                   src={photo.url}
-                  alt={photo.alt ?? accessibleName}
+                  alt={photo.alt?.trim() || accessibleName}
                   fill
                   unoptimized
                   sizes={sizes}

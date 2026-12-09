@@ -2959,7 +2959,9 @@ export async function MenuEmbedBlockRenderer({
         id: it.id,
         name: it.name,
         description: it.description,
-        image: safeImageSrc(it.image_url) || null,
+        image: safeImageSrc(it.photoUrls?.[0] || it.image_url) || null,
+        photoUrls: it.photoUrls,
+        photoDetails: it.photoDetails,
         priceLabel,
         numericPrice: effectivePrice,
         rawPrice: Number(it.price),
@@ -3354,12 +3356,16 @@ async function GeneralBookingFormBlockRenderer({
   siteSlug,
   businessName,
   coverImageUrl,
+  currency,
+  currencyLocale,
 }: {
   reservationConfig?: StorefrontGeneralBookingConfig;
   preselectedService?: ValidatedPublicService | null;
   siteSlug?: string;
   businessName?: string;
   coverImageUrl?: string | null;
+  currency?: string;
+  currencyLocale?: string;
 }) {
   const t = await getTranslations("Storefront");
   if (!reservationConfig?.enabled || !reservationConfig.settings.enabled) {
@@ -3385,6 +3391,9 @@ async function GeneralBookingFormBlockRenderer({
     submitLabel: t("generalBookingSubmitLabel"),
     submittingLabel: t("generalBookingSubmittingLabel"),
     selectedService: t("generalBookingSelectedService"),
+    invalidService: t("generalBookingInvalidService"),
+    servicePrice: t("generalBookingServicePrice", { price: "{price}" }),
+    serviceDuration: t("generalBookingServiceDuration", { duration: "{duration}" }),
     requestReceived: t("requestReceived"),
     requestReceivedSubtext: t("requestReceivedSubtext"),
     requestReference: t("requestReference"),
@@ -3416,6 +3425,8 @@ async function GeneralBookingFormBlockRenderer({
         siteSlug={siteSlug ?? reservationConfig.slug}
         businessName={businessName}
         coverImageUrl={coverImageUrl}
+        currency={currency}
+        currencyLocale={currencyLocale}
         preselectedService={preselectedService}
       />
     </section>
@@ -3906,6 +3917,8 @@ export async function BlockRenderer({
           siteSlug={siteSlug}
           businessName={businessName}
           coverImageUrl={coverImageUrl}
+          currency={currency}
+          currencyLocale={currencyLocale}
         />
       );
       break;
@@ -3923,7 +3936,7 @@ export async function BlockRenderer({
       {
         const t = await getTranslations("RentalBooking.fleet");
         const labels: RentalFleetLabels = {
-          book: t("book"), noPhoto: t("noPhoto"), from: t("from"), day: t("day"),
+          book: t("book"), location: t("location"), noPhoto: t("noPhoto"), from: t("from"), day: t("day"),
           categoryFilter: t("categoryFilter"), allCategories: t("allCategories"),
           makeFilter: t("makeFilter"), allMakes: t("allMakes"), search: t("search"),
           empty: t("empty"), resetFilters: t("resetFilters"), filter: t("filter"),
@@ -3939,7 +3952,7 @@ export async function BlockRenderer({
       {
         const t = await getTranslations("RentalBooking.fleet");
         const labels: RentalFleetLabels = {
-          book: t("book"), noPhoto: t("noPhoto"), from: t("from"), day: t("day"),
+          book: t("book"), location: t("location"), noPhoto: t("noPhoto"), from: t("from"), day: t("day"),
           categoryFilter: t("categoryFilter"), allCategories: t("allCategories"),
           makeFilter: t("makeFilter"), allMakes: t("allMakes"), search: t("search"),
           empty: t("empty"), resetFilters: t("resetFilters"), filter: t("filter"),
@@ -3958,6 +3971,7 @@ export async function BlockRenderer({
         const formLabels: Partial<RentalBookingFormLabels> = {
           chooseCar: formT("chooseCar"),
           chooseVehicle: formT("chooseVehicle"),
+          location: formT("location"),
           categoryFilter: formT("categoryFilter"),
           allCategories: formT("allCategories"),
           makeFilter: formT("makeFilter"),
@@ -3966,6 +3980,9 @@ export async function BlockRenderer({
           bookedDates: formT("bookedDates"),
           moreVehicles: formT("moreVehicles"),
           fromDailyRate: formT("fromDailyRate", { price: "{price}" }),
+          paymentChoiceLabel: formT("paymentChoiceLabel"),
+          paymentChoiceOnline: formT("paymentChoiceOnline"),
+          paymentChoicePickup: formT("paymentChoicePickup"),
           actionErrors: { vehicle_unavailable: formT("actionErrors.vehicle_unavailable") },
           quoteErrors: { vehicleUnavailable: formT("quoteErrors.vehicleUnavailable") },
         };
@@ -3973,6 +3990,7 @@ export async function BlockRenderer({
           const t = await getTranslations("RentalBooking.vehiclePreview");
           previewLabels = {
             heading: t("heading"),
+            location: t("location"),
             dailyRate: t("dailyRate"),
             deposit: t("deposit"),
             specs: t("specs"),

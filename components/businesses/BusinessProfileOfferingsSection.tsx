@@ -3,6 +3,9 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRef, useState, type KeyboardEvent } from "react";
+import { IconMapPin } from "@tabler/icons-react";
+import { PhotoGallery } from "@/components/shared/PhotoGallery";
+import { buildPhotoGalleryPhotos } from "@/lib/item-photo-gallery.mjs";
 import type { BusinessProfileOffering, BusinessProfileOfferingGroup } from "@/lib/business-profile-offerings";
 
 type Labels = {
@@ -23,6 +26,11 @@ type Labels = {
   enquireWhatsApp: string;
   callToEnquire: string;
   imageFallback: string;
+  galleryLabel: string;
+  photoLabel: string;
+  previousPhoto: string;
+  nextPhoto: string;
+  location: string;
   categoryFilter: string;
   allCategories: string;
   makeFilter: string;
@@ -36,7 +44,7 @@ interface Props {
   labels: Labels;
 }
 
-const TYPE_LABEL: Record<BusinessProfileOfferingGroup["type"], keyof Labels> = {
+const TYPE_LABEL: Record<BusinessProfileOfferingGroup["type"], "products" | "services" | "menu" | "rentals"> = {
   products: "products",
   services: "services",
   menu: "menu",
@@ -81,17 +89,19 @@ function OfferingCard({ item, businessName, logoUrl, labels }: {
   logoUrl: string | null;
   labels: Labels;
 }) {
+  const photoUrls = item.photoUrls?.length ? item.photoUrls : item.imageUrl ? [item.imageUrl] : [];
+  const galleryName = labels.galleryLabel.replace("{name}", item.title);
   return (
     <article className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white">
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-orange-50">
-        {item.imageUrl ? (
-          <Image
-            src={item.imageUrl}
-            alt={`${item.title} — ${businessName}`}
-            fill
-            unoptimized
+        {photoUrls.length ? (
+          <PhotoGallery
+            photos={buildPhotoGalleryPhotos(photoUrls, item.photoDetails, item.title)}
+            accessibleName={galleryName}
+            labels={{ galleryLabel: galleryName, photoLabel: labels.photoLabel, previousPhoto: labels.previousPhoto, nextPhoto: labels.nextPhoto }}
+            aspectRatio="4 / 3"
             sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 340px"
-            className="object-cover"
+            classNames={{ root: "h-full w-full", frame: "h-full w-full border-0 rounded-none", image: "object-cover", controls: "px-2", thumbnailViewport: "px-2 pb-2" }}
           />
         ) : (
           <div role="img" aria-label={`${item.title}: ${labels.imageFallback}`} className="flex h-full w-full items-center justify-center bg-orange-50">
@@ -106,6 +116,7 @@ function OfferingCard({ item, businessName, logoUrl, labels }: {
       <div className="flex flex-1 flex-col p-4 sm:p-5">
         {item.eyebrow && <p className="text-xs font-bold uppercase tracking-wide text-orange-800">{item.eyebrow}</p>}
         <h4 className="mt-1 break-words text-lg font-bold leading-6 text-zinc-950">{item.title}</h4>
+        {item.location && <p className="mt-2 flex min-w-0 items-start gap-1.5 text-sm text-zinc-600"><IconMapPin aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" /><span className="min-w-0"><span className="font-medium">{labels.location}: </span>{item.location}</span></p>}
         {item.description && <p className="mt-2 line-clamp-3 text-sm leading-6 text-zinc-700">{item.description}</p>}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           {item.priceKind === "amount" && item.priceText ? (
