@@ -8,10 +8,24 @@ import { generateUUID } from "@/lib/uuid";
 import { safeImageSrc } from "@/lib/image-url";
 import LocalBrandedPlaceholder from "@/components/ui/LocalBrandedPlaceholder";
 import Link from "next/link";
-import { IconShieldCheck as ShieldCheck, IconCreditCard as CreditCard, IconCoins as Coins, IconHeart as Heart } from "@tabler/icons-react";
-import { CheckoutShell, formatMoney } from "@/components/payments";
+import {
+  IconHeart as Heart,
+  IconLock as LockIcon,
+  IconShieldCheck as ShieldCheck,
+} from "@tabler/icons-react";
+import { useTranslations } from "next-intl";
+import { CheckoutShell } from "@/components/payments";
 import ProgressBar from "@/components/ui/ProgressBar";
 import { calculateFundraisingPercentage } from "@/lib/fundraising-progress";
+import {
+  currencyExponent,
+  formatMajorCurrency,
+  formatMinorCurrency,
+  formatMinorToMajor,
+  MIN_DONATION_MINOR,
+  normalizeCurrency,
+  parseMajorToMinor,
+} from "@/lib/currency.mjs";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -27,10 +41,9 @@ type DonatePageProps = {
   fundraiserSlug: string;
   organizerName: string;
   banner: string;
-  raised: number;
-  goal: number;
-  /** Server-resolved visitor country (see lib/request-geo.ts) for the Stripe PaymentElement's billing address default. */
-  defaultCountry?: string;
+  currency: string;
+  raised: number | string;
+  goal: number | string;
 };
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -40,12 +53,16 @@ export default function DonatePage({
   fundraiserSlug,
   organizerName,
   banner,
+  currency: rawCurrency,
   raised,
   goal,
-  defaultCountry: _defaultCountry,
 }: DonatePageProps) {
+  const t = useTranslations("Fundraisers.donate");
+  const currency = normalizeCurrency(rawCurrency) ?? "USD";
+  const minimumMinor = MIN_DONATION_MINOR[currency as keyof typeof MIN_DONATION_MINOR];
+
   // Amount — free-typed by the donor, no preset chips
-  const [amount, setAmount] = useState("50");
+  const [amount, setAmount] = useState(() => formatMinorToMajor(minimumMinor, currency) ?? "1");
 
   // Tip — now driven by a slider (0–30%), with an option to type an exact %.
   const [tipPct, setTipPct] = useState(15);
@@ -66,9 +83,6 @@ export default function DonatePage({
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
-  // Bachs and Crypto are the available donor-facing payment methods.
-  // Card/Stripe is intentionally hidden for now but preserved in backend code.
-  const [paymentMethod, setPaymentMethod] = useState<"bachs" | "crypto">("bachs");
   const [isRedirecting, setIsRedirecting] = useState(false);
   const [bachsNotice, setBachsNotice] = useState<
     "pending" | "cancelled" | "failed" | "timed_out" | null
@@ -83,7 +97,7 @@ export default function DonatePage({
 
   // Receipt state
   const [donationId, setDonationId] = useState<string | null>(null);
-  const [confirmedBachsAmount, setConfirmedBachsAmount] = useState<number | null>(null);
+  const [confirmedBachsAmount, setConfirmedBachsAmount] = useState<bigint | null>(null);
   const [isNonprofit, setIsNonprofit] = useState(false);
   const [loadingReceipt, setLoadingReceipt] = useState(false);
 
@@ -174,22 +188,11 @@ export default function DonatePage({
 
   // ─── Derived amounts ────────────────────────────────────────────────────────
 
-  const donationAmount = (() => {
-    const raw = Number(amount);
-    return Number.isFinite(raw) && raw > 0 ? raw : 0;
-  })();
-
-  const tipAmount = (() => {
-    if (customTip) {
-      const raw = Number(customTip);
-      return Number.isFinite(raw) && raw >= 0 ? raw : 0;
-    }
-    if (tipPct > 0 && donationAmount >= 1) {
-      return Math.round(donationAmount * (tipPct / 100) * 100) / 100;
-    }
-    return 0;
-  })();
-
+  const donationAmount = parseMajorToMinor(amount, currency) ?? BigInt(0);
+  const tipRateBasisPoints = parseMajorToMinor(customTip || String(tipPct), "USD") ?? BigInt(0);
+  const tipAmount = donationAmount > BigInt(0)
+    ? (donationAmount * tipRateBasisPoints + BigInt(5000)) / BigInt(10000)
+    : BigInt(0);
   const total = donationAmount + tipAmount;
   const successAmount = confirmedBachsAmount ?? total;
   const isBachsAwaitingConfirmation =
@@ -210,14 +213,19 @@ export default function DonatePage({
     setIsConfirmingBachs(true);
     setPaymentError(null);
 
-    void waitForBachsDonationConfirmation(checkoutId, { signal: controller.signal })
+    void waitForBachsDonationConfirmation(checkoutId, {
+      signal: controller.signal,
+      timeoutMs: 60_000,
+      intervalMs: 2_000,
+      maxAttempts: 30,
+    })
       .then((result) => {
         if (result.status === "aborted") return;
         setIsConfirmingBachs(false);
         setLoadingReceipt(false);
         if (result.status === "confirmed") {
           setDonationId(result.donationId);
-          setConfirmedBachsAmount(result.amount);
+          setConfirmedBachsAmount(parseMajorToMinor(result.amount, currency));
           setIsNonprofit(result.isNonprofit);
           setBachsNotice(null);
           setSuccess(true);
@@ -244,62 +252,25 @@ export default function DonatePage({
   // ─── Payment handler ────────────────────────────────────────────────────────
 
   async function handleProceedToPayment() {
-    if (donationAmount < 1) {
-      setPaymentError("Please select a donation amount of at least $1.");
+    if (donationAmount < minimumMinor) {
+      setPaymentError(`Please enter at least ${formatMinorCurrency(minimumMinor, currency)}.`);
       return;
     }
     if (isRedirecting || isConfirmingBachs || isBachsAwaitingConfirmation) {
       return;
     }
-    // Defensive guard: only Bachs and Crypto are available. Never fall through to Stripe.
-    if (paymentMethod !== "bachs" && paymentMethod !== "crypto") {
-      setPaymentError("Only Bachs and crypto checkout are available at the moment.");
-      return;
-    }
     setPaymentError(null);
     setBachsNotice(null);
 
-    if (paymentMethod === "crypto") {
-      setIsRedirecting(true);
-      try {
-        const res = await fetch("/api/crypto/create-payment", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            amount: total,
-            currency: "usd",
-            fundraiserSlug,
-            donorName: anonymous ? "Anonymous" : donorName,
-            donorEmail,
-            type: "donation",
-            message,
-            anonymous,
-          }),
-        });
-
-        const data = await res.json();
-        if (!res.ok || !data.paymentUrl) {
-          throw new Error(data.error || "Could not start the crypto payment.");
-        }
-        window.location.href = data.paymentUrl;
-      } catch (err) {
-        setPaymentError(
-          err instanceof Error ? err.message : "Could not initialise crypto payment."
-        );
-        setIsRedirecting(false);
-      }
-      return;
-    }
-
     const attempt = {
-      amount: donationAmount,
-      tip: tipAmount,
+      amount: formatMinorToMajor(donationAmount, currency),
+      tip: formatMinorToMajor(tipAmount, currency),
       fundraiserSlug,
       donorName,
       donorEmail,
       message,
       anonymous,
-      currency: "USD",
+      currency,
     };
     const fingerprint = JSON.stringify(attempt);
     if (bachsAttemptRef.current?.fingerprint !== fingerprint) {
@@ -395,9 +366,11 @@ export default function DonatePage({
   // ─── Success screen ──────────────────────────────────────────────────────────
 
   if (success) {
+    const receiptEmail = donorEmail.trim();
+
     return (
-      <main className="flex min-h-screen items-center justify-center bg-zinc-50 px-4">
-        <div className="w-full max-w-md rounded-xl border border-zinc-200 bg-white p-10 text-center">
+      <main className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 py-10">
+        <div className="w-full max-w-xl rounded-2xl border border-zinc-200 bg-white px-6 py-12 text-center sm:px-10 sm:py-16">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-100">
             <svg
               className="h-8 w-8 text-green-600"
@@ -413,55 +386,60 @@ export default function DonatePage({
               />
             </svg>
           </div>
-          <h1 className="mt-5 text-2xl font-black">Thank you!</h1>
-          <p className="mt-3 text-zinc-500">
-            Your donation of{" "}
-            <span className="font-black text-green-700">
-              {formatMoney(successAmount)}
-            </span>{" "}
-            to <span className="font-semibold">{fundraiserTitle}</span> has
-            been received.
-          </p>
+          <h1 className="mt-6 text-3xl font-black tracking-tight text-zinc-950">
+            Thank you!
+          </h1>
 
-          <hr className="my-6 border-zinc-200" />
+          <div className="mt-6">
+            <p className="text-4xl font-black tracking-tight text-green-700">
+              {formatMinorCurrency(successAmount, currency)}
+            </p>
+            <p className="mt-2 text-lg font-black text-zinc-900">
+              {fundraiserTitle}
+            </p>
+            <p className="mt-1 text-sm text-zinc-500">
+              Your donation has been received.
+            </p>
+          </div>
 
-          {loadingReceipt ? (
-            <div className="flex flex-col items-center justify-center py-4">
-              <div className="h-6 w-6 animate-spin rounded-full border-2 border-green-700 border-t-transparent" />
-              <p className="mt-2 text-xs font-semibold text-zinc-400">Generating receipt…</p>
-            </div>
-          ) : donationId ? (
-            <div className="space-y-4">
-              <a
-                href={`/api/receipts/${donationId}${bachsCheckoutId ? `?checkout_id=${encodeURIComponent(bachsCheckoutId)}` : ""}`}
-                className="block w-full rounded-2xl bg-green-700 py-3.5 text-sm font-black text-white hover:bg-green-800 transition shadow-sm"
-              >
-                Download Receipt PDF
-              </a>
-              {isNonprofit ? (
-                <div className="rounded-2xl bg-brand-50 border border-brand-100 p-4 text-left text-xs text-brand-900 leading-relaxed">
-                  <span className="font-black block mb-1">★ Tax-Deductible Donation</span>
-                  This fundraiser is run by a registered nonprofit. Your contribution qualifies for tax-deductible benefits.
-                </div>
-              ) : (
-                <div className="border-l-2 border-zinc-200 pl-4 text-left text-xs text-zinc-500 leading-relaxed">
-                  <span className="font-bold block mb-1">Standard Donation</span>
-                  This is a standard donation receipt. Donations to individuals are generally not tax-deductible.
-                </div>
-              )}
-            </div>
-          ) : (
-            <p className="text-xs text-zinc-400">
-              Receipt will be emailed to you shortly.
+          {receiptEmail && (
+            <p className="mt-5 text-sm text-zinc-500">
+              {t("receiptSentTo", { email: receiptEmail })}
             </p>
           )}
 
-          <Link
-            href={`/fundraisers/${fundraiserSlug}`}
-            className="mt-6 block text-center text-sm font-black text-zinc-500 hover:text-zinc-950 transition"
-          >
-            Back to fundraiser
-          </Link>
+          <div className="mt-8 space-y-3">
+            {loadingReceipt ? (
+              <div className="flex flex-col items-center justify-center py-4">
+                <div className="h-6 w-6 animate-spin rounded-full border-2 border-green-700 border-t-transparent" />
+                <p className="mt-2 text-xs font-semibold text-zinc-400">Generating receipt…</p>
+              </div>
+            ) : donationId ? (
+              <a
+                href={`/api/receipts/${donationId}${bachsCheckoutId ? `?checkout_id=${encodeURIComponent(bachsCheckoutId)}` : ""}`}
+                className="inline-flex w-full items-center justify-center rounded-xl bg-green-700 px-6 py-3.5 text-sm font-black text-white transition hover:bg-green-800"
+              >
+                Download Receipt PDF
+              </a>
+            ) : (
+              <p className="text-xs text-zinc-400">{t("receiptPreparing")}</p>
+            )}
+
+            <Link
+              href={`/fundraisers/${fundraiserSlug}`}
+              className="inline-flex w-full items-center justify-center rounded-xl border border-zinc-200 bg-white px-6 py-3 text-sm font-semibold text-zinc-600 transition hover:bg-zinc-50 hover:text-zinc-900"
+            >
+              Back to fundraiser
+            </Link>
+          </div>
+
+          {donationId && (
+            <p className="mt-6 text-xs leading-5 text-zinc-400">
+              {isNonprofit
+                ? "Tax-deductible donation. This fundraiser is run by a registered nonprofit, so your contribution may qualify for tax-deductible benefits."
+                : "This is a standard donation receipt. Donations to individuals are generally not tax-deductible."}
+            </p>
+          )}
         </div>
       </main>
     );
@@ -503,14 +481,14 @@ export default function DonatePage({
       <div className="space-y-2 border-b border-zinc-100 pb-4">
         <div className="flex justify-between text-sm">
           <span className="text-zinc-500">
-            ${raised.toLocaleString()} raised
+            {formatMajorCurrency(raised, currency)} raised
           </span>
           <span className="font-black text-green-700">{pct}%</span>
         </div>
         <ProgressBar percentage={pct} height={8} />
-        {goal > 0 && (
+        {(parseMajorToMinor(goal, currency) ?? BigInt(0)) > BigInt(0) && (
           <p className="text-xs text-zinc-400">
-            Goal: ${goal.toLocaleString()}
+            Goal: {formatMajorCurrency(goal, currency)}
           </p>
         )}
       </div>
@@ -542,12 +520,11 @@ export default function DonatePage({
         <h3 className="mb-4 text-base font-black">Enter your donation</h3>
 
         <div className="relative flex items-center rounded-2xl border-2 border-zinc-200 px-5 py-4 transition focus-within:border-green-500">
-          <span className="text-3xl font-black text-zinc-300">$</span>
+          <span className="text-sm font-black text-zinc-500">{currency}</span>
           <input
-            type="number"
-            min="1"
-            step="1"
-            inputMode="decimal"
+            type="text"
+            inputMode={currencyExponent(currency) === 0 ? "numeric" : "decimal"}
+            aria-label={`Donation amount in ${currency}`}
             value={amount}
             onChange={(e) => {
               setAmount(e.target.value);
@@ -556,7 +533,7 @@ export default function DonatePage({
             placeholder="0"
             className="w-full border-none bg-transparent pl-2 text-3xl font-black text-zinc-900 outline-none placeholder:text-zinc-300"
           />
-          <span className="text-sm font-semibold text-zinc-300">USD</span>
+          <span className="text-sm font-semibold text-zinc-500">{currency}</span>
         </div>
       </div>
 
@@ -633,9 +610,9 @@ export default function DonatePage({
           </div>
         )}
 
-        {donationAmount >= 1 && tipAmount > 0 && (
+        {donationAmount >= minimumMinor && tipAmount > BigInt(0) && (
           <p className="mt-3 text-center text-xs text-zinc-400">
-            = {formatMoney(tipAmount)} tip on {formatMoney(donationAmount)}{" "}
+            = {formatMinorCurrency(tipAmount, currency)} tip on {formatMinorCurrency(donationAmount, currency)}{" "}
             donation
           </p>
         )}
@@ -729,84 +706,15 @@ export default function DonatePage({
         </div>
       )}
 
-      {/* Payment method — Bachs and Crypto only (Card/Stripe hidden). */}
-      <div
-        role="group"
-        aria-labelledby="donate-payment-method-heading"
-        className="overflow-hidden rounded-2xl border border-zinc-200 bg-white"
-      >
-        <h3
-          id="donate-payment-method-heading"
-          className="px-6 pt-6 pb-3 text-base font-black text-zinc-950"
-        >
-          Payment method
-        </h3>
-
-        <button
-          type="button"
-          onClick={() => setPaymentMethod("bachs")}
-          disabled={isRedirecting || isConfirmingBachs || isBachsAwaitingConfirmation}
-          aria-pressed={paymentMethod === "bachs"}
-          className="flex w-full items-center gap-4 border-t border-zinc-100 px-6 py-4 text-left transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          <span
-            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
-              paymentMethod === "bachs" ? "border-green-600" : "border-zinc-300"
-            }`}
-          >
-            {paymentMethod === "bachs" && (
-              <span className="h-2.5 w-2.5 rounded-full bg-green-600" />
-            )}
-          </span>
-          <CreditCard
-            className={`h-5 w-5 shrink-0 ${
-              paymentMethod === "bachs" ? "text-green-600" : "text-zinc-400"
-            }`}
-          />
-          <span
-            className={`text-sm ${
-              paymentMethod === "bachs" ? "font-bold text-zinc-900" : "text-zinc-600"
-            }`}
-          >
-            Bachs checkout
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setPaymentMethod("crypto")}
-          disabled={isRedirecting || isConfirmingBachs || isBachsAwaitingConfirmation}
-          aria-pressed={paymentMethod === "crypto"}
-          className="flex w-full items-center gap-4 border-t border-zinc-100 px-6 py-4 text-left transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          <span
-            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
-              paymentMethod === "crypto" ? "border-green-600" : "border-zinc-300"
-            }`}
-          >
-            {paymentMethod === "crypto" && (
-              <span className="h-2.5 w-2.5 rounded-full bg-green-600" />
-            )}
-          </span>
-          <Coins
-            className={`h-5 w-5 shrink-0 ${
-              paymentMethod === "crypto" ? "text-green-600" : "text-zinc-400"
-            }`}
-          />
-          <span
-            className={`text-sm ${
-              paymentMethod === "crypto" ? "font-bold text-zinc-900" : "text-zinc-600"
-            }`}
-          >
-            Crypto
-          </span>
-        </button>
-      </div>
+      <p className="flex items-center justify-center gap-1.5 text-xs font-medium text-zinc-600">
+        <LockIcon className="h-4 w-4" aria-hidden="true" />
+        {t("trustSecuredBy")}
+      </p>
 
       {/* Payment section */}
       <button
         onClick={handleProceedToPayment}
-        disabled={isRedirecting || isConfirmingBachs || isBachsAwaitingConfirmation || donationAmount < 1}
+        disabled={isRedirecting || isConfirmingBachs || isBachsAwaitingConfirmation || donationAmount < minimumMinor}
         className="w-full rounded-2xl bg-green-700 py-4 text-base font-black text-white transition hover:bg-green-800 disabled:cursor-not-allowed disabled:bg-green-300 active:scale-[.99]"
       >
         {isRedirecting ? (
@@ -815,7 +723,7 @@ export default function DonatePage({
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
             </svg>
-            {paymentMethod === "crypto" ? "Redirecting to payment…" : "Opening Bachs checkout…"}
+            Opening Bachs checkout…
           </span>
         ) : isConfirmingBachs ? (
           <span className="flex items-center justify-center gap-2">
@@ -825,25 +733,12 @@ export default function DonatePage({
             </svg>
             Confirming your donation…
           </span>
+        ) : donationAmount >= minimumMinor ? (
+          `${t("cta", { amount: formatMinorCurrency(total, currency) ?? `${currency} ${total.toString()}` })} →`
         ) : (
-          paymentMethod === "crypto"
-            ? `Donate ${donationAmount >= 1 ? formatMoney(total) : "now"} with Crypto →`
-            : `Donate ${donationAmount >= 1 ? formatMoney(total) : "now"} with Bachs →`
+          t("ctaNow")
         )}
       </button>
-
-      <p className="text-center text-xs text-zinc-400">
-        By donating, you agree to our{" "}
-        <a href="/terms" className="underline hover:text-zinc-600">
-          Terms of Service
-        </a>{" "}
-        and{" "}
-        <a href="/privacy" className="underline hover:text-zinc-600">
-          Privacy Policy
-        </a>
-        . Payments are processed securely via Bachs or NOWPayments.
-      </p>
-
     </>
   );
 
@@ -872,17 +767,20 @@ export default function DonatePage({
       left={leftColumn}
       right={rightColumn}
       legalText={
-        <>
-          Donations processed securely via Bachs or NOWPayments.{" "}
-          <a href="/terms" className="underline hover:text-zinc-600">
-            Terms
-          </a>{" "}
-          ·{" "}
-          <a href="/privacy" className="underline hover:text-zinc-600">
-            Privacy Policy
-          </a>
-          .
-        </>
+        <span className="block text-balance">
+          {t.rich("legal", {
+            terms: (chunks) => (
+              <a href="/terms" className="underline hover:text-zinc-600">
+                {chunks}
+              </a>
+            ),
+            privacy: (chunks) => (
+              <a href="/privacy" className="underline hover:text-zinc-600">
+                {chunks}
+              </a>
+            ),
+          })}
+        </span>
       }
     />
   );

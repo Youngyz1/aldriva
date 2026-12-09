@@ -2,6 +2,7 @@
 
 import React, { useState, useTransition } from "react";
 import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
 import {
   IconSearch as Search,
   IconCar as Car,
@@ -35,18 +36,24 @@ const CARD_STATUS_CONFIG: Record<VehicleCardStatus, { label: string; bg: string;
   inactive: { label: "Inactive", bg: "bg-zinc-500", text: "text-white" },
 };
 
-function formatShortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+function formatShortDate(iso: string, locale: string): string {
+  return new Date(iso).toLocaleDateString(locale, { day: "numeric", month: "short" });
 }
 
-function BookingFooterLine({ info }: { info?: VehicleBookingInfo }) {
+type BookingFooterCopy = {
+  availableNow: string;
+  availableFrom: (date: string) => string;
+  bookedFrom: (date: string) => string;
+};
+
+function BookingFooterLine({ info, locale, copy }: { info?: VehicleBookingInfo; locale: string; copy: BookingFooterCopy }) {
   if (info?.isActiveNow && info.freeUntil) {
-    return <span>Free from {formatShortDate(info.freeUntil)}</span>;
+    return <span>{copy.availableFrom(formatShortDate(info.freeUntil, locale))}</span>;
   }
   if (info?.nextBookingAt) {
-    return <span>Next booking {formatShortDate(info.nextBookingAt)}</span>;
+    return <span>{copy.bookedFrom(formatShortDate(info.nextBookingAt, locale))}</span>;
   }
-  return <span>Free now</span>;
+  return <span>{copy.availableNow}</span>;
 }
 
 export function FleetDirectoryClient({
@@ -56,6 +63,13 @@ export function FleetDirectoryClient({
   organizerId,
   canManage,
 }: FleetDirectoryClientProps) {
+  const locale = useLocale();
+  const tAvailability = useTranslations("FleetDirectory.availability");
+  const availabilityCopy: BookingFooterCopy = {
+    availableNow: tAvailability("availableNow"),
+    availableFrom: (date) => tAvailability("availableFrom", { date }),
+    bookedFrom: (date) => tAvailability("bookedFrom", { date }),
+  };
   const [vehicles, setVehicles] = useState<VehicleRow[]>(initialVehicles);
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
@@ -219,11 +233,13 @@ export function FleetDirectoryClient({
                     <span className="text-xs font-semibold text-zinc-400">/day</span>
                   </p>
 
-                  <div className="flex items-center justify-between border-t border-zinc-100 pt-2 text-xs text-zinc-500">
-                    <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono font-bold uppercase tracking-wider text-zinc-700">
+                  <div className="min-w-0 space-y-1 border-t border-zinc-100 pt-2 text-sm leading-5 text-zinc-800">
+                    <span title={v.license_plate} className="block max-w-full truncate whitespace-nowrap rounded bg-zinc-100 px-1.5 py-0.5 font-mono font-bold uppercase tracking-wider text-zinc-700">
                       {v.license_plate}
                     </span>
-                    <BookingFooterLine info={info} />
+                    <span className="block min-w-0 whitespace-normal break-words font-medium">
+                      <BookingFooterLine info={info} locale={locale} copy={availabilityCopy} />
+                    </span>
                   </div>
 
                   {canManage && (

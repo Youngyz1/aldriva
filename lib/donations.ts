@@ -1,6 +1,7 @@
 import "server-only";
 import Stripe from "stripe";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
+import { formatMinorToMajor, normalizeCurrency, parseMajorToMinor } from "@/lib/currency.mjs";
 
 const supabaseAdmin = createSupabaseAdmin();
 
@@ -12,7 +13,8 @@ type DonationRecordResult = {
 
 type DonationTotalRow = {
   amount: number | string | null;
-  status?: string | null;
+  currency: string | null;
+  status: string | null;
 };
 
 const uuidPattern =
@@ -38,39 +40,57 @@ export async function recalculateFundraiserRaised(
   fundraiserId: string,
   options: { throwOnError?: boolean } = {}
 ) {
-  const initial = await supabaseAdmin
-    .from("donations")
-    .select("amount, status")
-    .eq("fundraiser_id", fundraiserId);
-  let data = initial.data as DonationTotalRow[] | null;
-  let error = initial.error;
-
-  if (error && error.code === "42703") {
-    const retry = await supabaseAdmin
+  const { data: fundraiser, error: fundraiserError } = await supabaseAdmin
+    .from("fundraisers")
+    .select("currency")
+    .eq("id", fundraiserId)
+    .maybeSingle();
+  if (fundraiserError || !fundraiser) {
+    const error = fundraiserError ?? new Error("Fundraiser for raised total was not found.");
+    console.error("Donation total fundraiser lookup error:", error);
+    if (options.throwOnError) throw new Error("Fundraiser for raised total was not found.");
+    return;
+  }
+  const currency = normalizeCurrency(fundraiser.currency || "USD");
+  if (!currency) {
+    if (options.throwOnError) throw new Error("Fundraiser currency is invalid.");
+    return;
+  }
+  const data: DonationTotalRow[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const page = await supabaseAdmin
       .from("donations")
-      .select("amount")
-      .eq("fundraiser_id", fundraiserId);
-
-    data = retry.data as DonationTotalRow[] | null;
-    error = retry.error;
+      .select("amount, currency, status")
+      .eq("fundraiser_id", fundraiserId)
+      .order("id", { ascending: true })
+      .range(offset, offset + 999);
+    if (page.error) {
+      console.error("Donation total recalculation error:", page.error.message);
+      if (options.throwOnError) throw new Error("Donation total recalculation failed.");
+      return;
+    }
+    data.push(...((page.data ?? []) as DonationTotalRow[]));
+    if (!page.data || page.data.length < 1000) break;
   }
 
-  if (error) {
-    console.error("Donation total recalculation error:", error.message);
-    if (options.throwOnError) throw new Error("Donation total recalculation failed.");
+  const totalMinor = (data || []).reduce((sum, donation) => {
+    const status = donation.status;
+    const donationCurrency = (donation.currency || "USD").toUpperCase();
+    const amountMinor = parseMajorToMinor(donation.amount ?? "0", currency);
+    return (status === "completed" || status === "succeeded") &&
+      donationCurrency === currency && amountMinor !== null
+      ? sum + amountMinor
+      : sum;
+  }, BigInt(0));
+  const total = formatMinorToMajor(totalMinor, currency);
+  if (total === null) {
+    if (options.throwOnError) throw new Error("Fundraiser raised total could not be formatted.");
     return;
   }
 
-  const total = (data || []).reduce((sum, donation) => {
-    const status = donation.status ?? "succeeded";
-    return status === "completed" || status === "succeeded"
-      ? sum + Number(donation.amount || 0)
-      : sum;
-  }, 0);
-
   const { data: updatedFundraiser, error: updateError } = await supabaseAdmin
     .from("fundraisers")
-    .update({ raised: total })
+    .update({ raised: total, raised_amount: total })
     .eq("id", fundraiserId)
     .select("id")
     .maybeSingle();
@@ -102,8 +122,24 @@ export async function recordDonationFromSession(
     return { inserted: false, fundraiserId, reason: "exists" };
   }
 
-  const amount = Number(meta.amount) || (session.amount_total ?? 0) / 100;
-  const currency = session.currency?.toUpperCase() || "USD";
+  const { data: fundraiser, error: fundraiserError } = await supabaseAdmin
+    .from("fundraisers")
+    .select("currency")
+    .eq("id", fundraiserId)
+    .maybeSingle();
+  if (fundraiserError || !fundraiser || (fundraiser.currency || "USD").toUpperCase() !== "USD") {
+    return { inserted: false, fundraiserId, reason: "non_usd_fundraiser" };
+  }
+  const currency = (session.currency || "usd").toUpperCase();
+  if (currency !== "USD" || session.amount_total === null) {
+    return { inserted: false, fundraiserId, reason: "currency_or_amount_mismatch" };
+  }
+  const amountMinor = parseMajorToMinor(meta.amount || "0", "USD");
+  if (amountMinor === null || amountMinor !== BigInt(session.amount_total)) {
+    return { inserted: false, fundraiserId, reason: "currency_or_amount_mismatch" };
+  }
+  const amount = formatMinorToMajor(BigInt(session.amount_total), "USD");
+  if (amount === null) return { inserted: false, fundraiserId, reason: "invalid_amount" };
   const resolvedUserId = metadataUserId(meta.user_id);
 
   // Invoke record_donation_and_credit RPC atomically (inserts donation AND credits recipient ledger)

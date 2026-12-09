@@ -1,3 +1,9 @@
+## [2026-12-08] - Multi-photo foundation (draft)
+
+- Drafted migration 317 for ordered photo lists on vehicle categories, menu items, and services. The existing cover columns remain unchanged; only validated HTTPS covers are backfilled. List readers must fall back to the cover when the list is empty, and dashboard writers must set the cover from the first list item.
+- Added the shared URL-list validator, per-column CHECK constraints, a rollback guard against losing gallery-only photos, and a byte-identical timestamped Supabase mirror. SQL was not applied; grants and RLS were not changed.
+- Local scan across 251 refs and 110 worktrees found migration 316 highest. Live origin lookup failed; local branch and cached `origin/staging` are both at `4fd5b583`.
+
 ## 2026-12-06 — Business profile Stage 1
 
 - Added draft migration 312 with rollback and a byte-identical Supabase forward mirror. It adds business hero media, alternative text, and validated tags without changing the website builder, table grants, or RLS. SQL was not applied.
@@ -5,6 +11,48 @@
 - Changed-file ESLint and 26 focused tests pass. Full tsc --noEmit reports only the existing missing @bachs/sdk and @/public/logo-horizontal.png declarations, with no changed-file errors. Browser review was not run because localhost:3000 serves another worktree; the running server was left alone. No server was stopped.
 
 # Aldriva - Platform Changelog & Evolution History
+
+## [2026-12-09] - R3a city-only rental locations and fleet card copy
+
+- Restricted public rental location lines to city, then region/state, then country from vehicle → branch → business; profile fallback now uses the same safe formatter. Booking lookup continues to show full branch addresses.
+- Localized fleet availability text and active-locale short dates in EN/FR. Split plates and availability into separate rows with truncation for long plates and wrapping high-contrast availability text. No booking/status logic changed.
+
+## [2026-12-09] - Rental photo details, vehicle location, and lookup label
+
+- Added per-photo label, description, and alt text for rental vehicles and categories, including server validation and detail pruning when photos are removed. Vehicle edits synchronize the ordered photo list and legacy cover.
+- Added optional vehicle location fields and public item → branch → business fallback. Public vehicle readers return safe, deduplicated photo/location data without plate, VIN, or mileage.
+- Added gallery captions/alt text, location lines on rental cards and previews, and optional vehicle labels on booking lookup pages with duplicate-make-safe titles. Added EN/FR strings.
+- Focused tests pass (40/40), changed-file ESLint passes, and targeted TypeScript passes for 19 changed TS/TSX files. The public booking preview was checked at 320, 375, 768, 1024, and 1280px; EN/FR fit at 320px with no horizontal overflow. Dashboard editor visual review remains unverified without a signed-in preview. No SQL or migrations changed.
+
+## [2026-12-08] - Stage R2 selected-item locking
+
+- Locked a chosen public service through the general booking form, rejected invalid service IDs, and added a localized active-service chooser for stale links.
+- Required explicit ticket tiers for each selected seat or quantity without changing checkout request fields. Profile menu links now include the dish ID and open only that dish; invalid IDs leave the menu intact.
+- Reused the rental vehicle title formatter in booking preview headings and gallery accessible names. Added EN/FR messages and focused regression tests.
+
+## [2026-12-08] - Fundraiser Bachs payment flexibility and polling
+
+- Removed fundraiser-currency payment-method restrictions while preserving campaign-currency pricing and `billing_currency`; webhook verification now accepts exact campaign-currency charges or exact campaign-currency settlements.
+- Added bounded confirmation polling with `Retry-After` handling and backoff. Raised the anonymous status bucket from 40 to 80 requests per 10 minutes because the initial 30-request poll plus the visible manual retry can total 60.
+- Replaced the D3 payment-corridor decision. No migration was applied.
+
+## [2026-12-08] - Fundraiser currency (Phase 2 implementation)
+
+- Added server-side campaign currency resolution, exact minor-unit Bachs checkout amounts, currency-specific payment corridors, and strict webhook validation across six currencies. Legacy Stripe and NOWPayments donation flows reject non-USD campaigns.
+- Added currency-aware create/edit goals, donation UI and payment strips, receipts, certificates, and donation emails. Grouped platform fundraising and dashboard summaries by currency.
+- Drafted migration 316 with rollback and a Supabase forward mirror for currency-matched raised totals, uppercase donation currency, job currency matching, and grouped total-raised RPC. Migration 316 was not applied.
+- Migration 315 staging status is owner-reported only. Provider corridor availability and minimums remain unverified.
+
+## [2026-12-07] - Fundraiser currency foundation (Phase 1)
+
+- Added pure exact-decimal bigint helpers for the six owner-approved fundraiser currencies, Bachs corridor configuration, and placeholder minimums; registered focused currency tests.
+- Drafted migration 315 with rollback and a byte-identical Supabase mirror. It adds a default-USD fundraiser currency, protects currency immutability after donation/job activity, and widens the Bachs job/enqueue currency format.
+- Runtime donation flows and SQL application remain outside this phase. See `docs/phases/phase-fundraiser-currency.md` for evidence, verification, and the Phase 2 touch list.
+
+## [2026-12-07] - Business profile polish
+
+- Fixed localized gallery counter interpolation, removed the dashboard hero description field, used the business name for public hero alt text, and pinned offering card actions to the bottom. No database changes.
+- EN/FR profile/editor key audit found no missing keys. Related tests pass (22/22), ESLint reports 0 errors, and targeted TypeScript passes for the changed TSX files.
 
 ## [2026-12-06] - Manual homepage hero card fallback
 
@@ -75,7 +123,7 @@
 
 - Uses Bachs' documented `payment_status='succeeded'`, `status='completed'`, and `recurring=null` semantics for one-time checkouts; `session_mode` is validated as `CART` or `SELECTION`, not as a payment mode.
 - Added migration 309 for atomic Bachs provider attribution and ledger credit, durable downstream job state, retryable worker stages, deduped notifications, and a fail-closed rollback. Added a byte-identical timestamped Supabase forward mirror. The owner reports that migration 309 was manually applied and structurally verified in Supabase; it was not queried in this session and must not be reapplied or edited.
-- The webhook stores verified payment snapshots before recording. A fundraiser that is unpublished remains valid; a missing fundraiser leaves the payment queued for reconciliation. The cron worker retries unfinished totals, comments, receipts, certificates, and organizer notifications. It persists each exact Resend request before sending, reuses it on retry, and clears it after success; retries use stable keys and move to manual review before the provider's idempotency retention expires. Completed jobs clear donor-identifying fields.
+- The webhook stores verified payment snapshots before recording. A fundraiser that is unpublished remains valid; a missing fundraiser leaves the payment queued for reconciliation. Raised-total recalculation, comments, receipts, certificates, and organizer notifications now run inline right after the webhook records the donation (Next `after()`, `maxDuration = 60`) through the shared runner in `lib/bachs-donation-runner.ts`; `/api/cron/bachs-donations` remains the retry path for failed or interrupted jobs. Migration 314 (`claim_bachs_donation_processing_job`) must be applied before deploy, and until it is, jobs are processed by cron as before. Production needs `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `CRON_SECRET`, and a configured scheduler as the safety net. It persists each exact Resend request before sending, reuses it on retry, and clears it after success; retries use stable keys and move to manual review before the provider's idempotency retention expires. Completed jobs clear donor-identifying fields.
 - Bachs tests now cover documented one-time checkout fixtures, event/payment failures, pending and recurring sessions, checkout/reference/amount/currency mismatches, duplicate delivery, invalid signature, deleted fundraiser recovery, downstream retries, and email retry limits.
 - Final audit capped each parsed USD amount and total at the migration's `numeric(12,2)` limit, required the service-role Supabase client in shared donation recalculation/receipt/certificate helpers, and added explicit logging plus a 500 response if retry-state persistence fails. Regression tests cover the amount boundary, service-role helper wiring, and cron retry-state write failure.
 - Localized routing inspection found no `page.tsx` in `app/[locale]/fundraisers/[slug]/donate`; the reachable donation page is `app/fundraisers/[slug]/donate/page.tsx` and contains Bachs.

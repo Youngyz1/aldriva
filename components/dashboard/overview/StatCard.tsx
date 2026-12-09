@@ -18,6 +18,7 @@ export interface StatCardProps {
   hint?: string;
   loading?: boolean;
   currenciesExtra?: number;
+  displayValue?: string;
 }
 
 export function StatCard({
@@ -30,6 +31,7 @@ export function StatCard({
   hint,
   loading = false,
   currenciesExtra = 0,
+  displayValue,
 }: StatCardProps) {
   if (loading) {
     return (
@@ -42,7 +44,9 @@ export function StatCard({
   }
 
   let formattedValue: string;
-  switch (format) {
+  if (displayValue !== undefined) {
+    formattedValue = displayValue;
+  } else switch (format) {
     case "money":
       formattedValue = formatMoney(value, currency);
       break;
@@ -72,7 +76,7 @@ export function StatCard({
       </div>
 
       <div className="my-0.5">
-        <span className="text-2xl font-extrabold tracking-tight tabular-nums text-zinc-950">
+        <span className={`font-extrabold tracking-tight text-zinc-950 ${displayValue ? "text-base break-words" : "text-2xl tabular-nums"}`}>
           {formattedValue}
         </span>
       </div>

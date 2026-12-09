@@ -22,8 +22,9 @@ import {
   isAnonymousDonorName,
   type DonationModalTab,
 } from "@/lib/fundraiser-donations";
-import { formatMoney } from "@/lib/money";
 import { formatCompactMoney } from "@/lib/compact-money";
+import { formatMajorCurrency } from "@/lib/currency.mjs";
+import { parseDbTimestamp } from "@/lib/db-timestamp.mjs";
 
 type DonorProfile = {
   id: string;
@@ -68,20 +69,12 @@ export type FundraiserDonationCopy = {
 };
 
 function formatAmount(value: string | number | null, currency: string | null, locale: string) {
-  const amount = Number(value ?? 0);
-  try {
-    return new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency: currency || "USD",
-      maximumFractionDigits: Number.isInteger(amount) ? 0 : 2,
-    }).format(amount);
-  } catch {
-    return formatMoney(amount, "USD");
-  }
+  const code = currency || "USD";
+  return formatMajorCurrency(value ?? "0", code, locale) ?? `0 ${code}`;
 }
 
 function timeAgo(value: string, locale: string, justNow: string) {
-  const date = new Date(value);
+  const date = parseDbTimestamp(value);
   const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
   if (seconds < 60) return justNow;
 
@@ -171,8 +164,8 @@ export default function FundraiserDonationPanel({
   fundraiserId: string;
   fundraiserSlug: string;
   fundraiserTitle: string;
-  raised: number;
-  goal: number;
+  raised: number | string;
+  goal: number | string;
   percentage: number;
   donationCount: number;
   currency: string;

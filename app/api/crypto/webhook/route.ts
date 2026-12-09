@@ -91,8 +91,7 @@ async function sendTicketEmail(params: {
 
 async function activateDonation(
   donationId: string,
-  paymentId: string | undefined,
-  baseUrl: string
+  paymentId: string | undefined
 ) {
   const { data: donation } = await supabaseAdmin
     .from("donations")
@@ -107,6 +106,20 @@ async function activateDonation(
 
   if (donation.status !== "pending") {
     console.log(`[crypto webhook] Donation ${donation.id} is already in status: ${donation.status}`);
+    return;
+  }
+
+  const { data: fundraiser } = await supabaseAdmin
+    .from("fundraisers")
+    .select("currency")
+    .eq("id", donation.fundraiser_id)
+    .maybeSingle();
+  if (
+    !fundraiser ||
+    String(fundraiser.currency || "USD").toUpperCase() !== "USD" ||
+    String(donation.currency || "USD").toUpperCase() !== "USD"
+  ) {
+    console.error("[crypto webhook] Legacy donation currency mismatch; donation was not activated.");
     return;
   }
 
@@ -264,7 +277,7 @@ async function legacyResolveAndActivate(
   if (orderId) {
     const { data } = await supabaseAdmin.from("donations").select("id").eq("id", orderId).maybeSingle();
     if (data) {
-      await activateDonation(data.id, paymentId, baseUrl);
+      await activateDonation(data.id, paymentId);
       return;
     }
   }
@@ -275,7 +288,7 @@ async function legacyResolveAndActivate(
       .eq("payment_intent_id", String(invoiceId))
       .maybeSingle();
     if (data) {
-      await activateDonation(data.id, paymentId, baseUrl);
+      await activateDonation(data.id, paymentId);
       return;
     }
   }
@@ -342,7 +355,7 @@ export async function POST(req: NextRequest) {
 
       if (tagged) {
         if (tagged.kind === "donation") {
-          await activateDonation(tagged.id, payment_id, baseUrl);
+          await activateDonation(tagged.id, payment_id);
         } else if (tagged.kind === "ticket") {
           await activateTicketOrder(tagged.id, payment_id, baseUrl);
         } else if (tagged.kind === "business") {

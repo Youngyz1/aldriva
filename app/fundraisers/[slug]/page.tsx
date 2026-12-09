@@ -28,10 +28,8 @@ import { safeImageSrc } from "@/lib/image-url";
 import { jsonLdScriptValue } from "@/lib/structured-data";
 import { COUNTED_DONATION_STATUSES } from "@/lib/fundraiser-dashboard";
 import { calculateFundraisingPercentage } from "@/lib/fundraising-progress";
-import {
-  FUNDRAISER_CURRENCY,
-  isAnonymousDonorName,
-} from "@/lib/fundraiser-donations";
+import { isAnonymousDonorName } from "@/lib/fundraiser-donations";
+import { formatMajorCurrency, normalizeCurrency } from "@/lib/currency.mjs";
 import RelatedFundraiserCarousel from "@/components/RelatedFundraiserCarousel";
 import {
   getFundraiserBySlug,
@@ -56,8 +54,9 @@ export async function generateMetadata({
   const title = fundraiser?.title
     ? `${fundraiser.title} — Aldriva`
     : "Fundraiser — Aldriva";
-  const raised = `$${Number(fundraiser?.raised ?? 0).toLocaleString()}`;
-  const goal = `$${Number(fundraiser?.goal ?? 0).toLocaleString()}`;
+  const currency = normalizeCurrency(fundraiser?.currency) ?? "USD";
+  const raised = formatMajorCurrency(fundraiser?.raised ?? "0", currency) ?? `0 ${currency}`;
+  const goal = formatMajorCurrency(fundraiser?.goal ?? "0", currency) ?? `0 ${currency}`;
   // Link-preview crawlers render the raw description string — no HTML, and
   // most networks truncate around ~150-200 chars. `story` is rich text
   // (contains <p>/<br>/<strong>/&nbsp; etc.) and can be thousands of chars,
@@ -223,7 +222,7 @@ export default async function FundraiserPage({
   const { data: fundraiser } = await supabaseAdmin
     .from("fundraisers")
     .select(
-      "id, title, slug, banner, image_url, goal, raised, raised_amount, organizer_id, organizer, story, category, created_at, review_count, average_rating, user_id, status, rejection_reason"
+      "id, title, slug, banner, image_url, goal, raised, raised_amount, currency, organizer_id, organizer, story, category, created_at, review_count, average_rating, user_id, status, rejection_reason"
     )
     .eq("slug", slug)
     .is("deleted_at", null)
@@ -282,6 +281,7 @@ export default async function FundraiserPage({
         count: "exact",
       })
       .eq("fundraiser_id", fundraiser.id)
+      .ilike("currency", normalizeCurrency(fundraiser.currency) ?? "USD")
       .in("status", [...COUNTED_DONATION_STATUSES])
       .order("created_at", { ascending: false })
       .order("id", { ascending: true })
@@ -293,7 +293,7 @@ export default async function FundraiserPage({
       })
       .eq("fundraiser_id", fundraiser.id)
       .in("status", [...COUNTED_DONATION_STATUSES])
-      .in("currency", [FUNDRAISER_CURRENCY, FUNDRAISER_CURRENCY.toLowerCase()])
+      .ilike("currency", normalizeCurrency(fundraiser.currency) ?? "USD")
       .order("amount", { ascending: false })
       .order("id", { ascending: true })
       .limit(5),
@@ -370,9 +370,10 @@ export default async function FundraiserPage({
   const organizerProfileId: string | null =
     organizer?.id ?? organizerByName?.id ?? null;
 
-  const raised = Number(fundraiser.raised ?? 0);
+  const currency = normalizeCurrency(fundraiser.currency) ?? "USD";
+  const raised = fundraiser.raised ?? 0;
   // `goal` is the real column; there is no `goal_amount` on fundraisers.
-  const goal = Number(fundraiser.goal ?? 0);
+  const goal = fundraiser.goal ?? 0;
   const donationCount = donationsResult.count ?? recentDonors.length;
   const locale = await getLocale();
   const tDonationPanel = await getTranslations("Fundraisers.publicDonationPanel");
@@ -380,9 +381,9 @@ export default async function FundraiserPage({
     raised: tDonationPanel("raised"),
     goalLine: tDonationPanel("goalLine", { amount: "{amount}" }),
     recentDonations: tDonationPanel("recentDonations", { count: donationCount }),
-    topCurrencyNote: tDonationPanel("topCurrencyNote", { currency: FUNDRAISER_CURRENCY }),
+    topCurrencyNote: tDonationPanel("topCurrencyNote", { currency }),
     noDonations: tDonationPanel("noDonations"),
-    noTopDonations: tDonationPanel("noTopDonations"),
+    noTopDonations: tDonationPanel("noTopDonations", { currency }),
     anonymous: tDonationPanel("anonymous"),
     seeAll: tDonationPanel("seeAll"),
     seeTop: tDonationPanel("seeTop"),
@@ -413,7 +414,7 @@ export default async function FundraiserPage({
         ? donationCopy.anonymous
         : profileName || donation.donor_name?.trim() || donationCopy.anonymous,
       amount: donation.amount,
-      currency: donation.currency ?? FUNDRAISER_CURRENCY,
+      currency: donation.currency ?? currency,
     };
   });
   const coverImage = safeImageSrc(
@@ -440,7 +441,7 @@ export default async function FundraiserPage({
         organizerName={organizerName}
         raised={raised}
         goal={goal}
-        currency={FUNDRAISER_CURRENCY}
+        currency={currency}
         donateSlug={fundraiser.slug}
         hideButtons={true}
         variant="hero"
@@ -514,8 +515,8 @@ export default async function FundraiserPage({
     },
     object: {
       "@type": "MonetaryAmount",
-      currency: "USD",
-      value: goal,
+      currency,
+      value: String(goal),
     },
     actionStatus: percentage >= 100
       ? "https://schema.org/CompletedActionStatus"
@@ -576,7 +577,7 @@ export default async function FundraiserPage({
               goal={goal}
               percentage={percentage}
               donationCount={donationCount}
-              currency={FUNDRAISER_CURRENCY}
+              currency={currency}
               locale={locale}
               recentDonations={recentDonors.map((donation) => ({
                 id: donation.id,
@@ -584,7 +585,7 @@ export default async function FundraiserPage({
                   ? "Anonymous"
                   : donation.donor_name,
                 amount: donation.amount,
-                currency: donation.currency ?? FUNDRAISER_CURRENCY,
+                currency: donation.currency ?? currency,
                 created_at: donation.created_at,
                 ...(isAnonymousDonorName(donation.donor_name)
                   ? {}
@@ -600,7 +601,7 @@ export default async function FundraiserPage({
                   ? "Anonymous"
                   : donation.donor_name,
                 amount: donation.amount,
-                currency: donation.currency ?? FUNDRAISER_CURRENCY,
+                currency: donation.currency ?? currency,
                 created_at: donation.created_at,
                 ...(isAnonymousDonorName(donation.donor_name)
                   ? {}
@@ -668,7 +669,7 @@ export default async function FundraiserPage({
           organizerName={organizerName}
           raised={raised}
           goal={goal}
-          currency={FUNDRAISER_CURRENCY}
+          currency={currency}
           donateSlug={fundraiser.slug}
         />
 
@@ -849,7 +850,7 @@ export default async function FundraiserPage({
         raised={raised}
         goal={goal}
         percentage={percentage}
-        currency={FUNDRAISER_CURRENCY}
+        currency={currency}
         donationCount={donationCount}
         variant="green"
       />

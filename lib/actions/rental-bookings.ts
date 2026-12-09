@@ -17,6 +17,7 @@ import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { calculateRentalAmount } from "@/lib/rental/pricing";
 import { validateRentalDatesAndDriver } from "@/lib/rental/validation";
 import { WRITE_ROLES, VIEW_ROLES, verifyAuth } from "@/lib/rental/auth";
+import { formatRentalLookupVehicleLabel } from "@/lib/rental-public-vehicles.mjs";
 
 // ---------------------------------------------------------------------------
 // Helpers (identical to pattern in rental-categories.ts)
@@ -127,6 +128,7 @@ export interface CreateRentalBookingInput {
   paymentMethod?: "cash" | "card_offline" | "mobile_money" | "card_terminal";
   amountReceived?: number;
   collectDepositNow?: boolean;
+  paymentChoice?: "pickup" | null;
 }
 
 export interface RecordDepositInput {
@@ -336,6 +338,7 @@ export async function createRentalBookingInternal(input: CreateRentalBookingInpu
       p_deposit_required_amount: depositAmount ?? 0,
       p_notes: input.notes ?? null,
       p_expires_at: input.expiresAt ?? null,
+      p_payment_choice: input.paymentChoice ?? null,
     }
   );
 
@@ -1027,6 +1030,7 @@ export async function getRentalBookingByToken(lookupToken: string): Promise<{
     pickup_branch_phone: string | null;
     return_branch_label: string | null;
     return_branch_address: string | null;
+    vehicle_label: string | null;
   };
   migrated?: boolean;
   error?: string;
@@ -1046,6 +1050,7 @@ export async function getRentalBookingByToken(lookupToken: string): Promise<{
   }
 
   const row = Array.isArray(data) ? data[0] : data;
+  let vehicleLabel = formatRentalLookupVehicleLabel(row.vehicle_label);
 
   // Enrich with business name and branch details (phone, address) via secondary queries.
   // These are non-critical — failures are silently swallowed.
@@ -1061,11 +1066,22 @@ export async function getRentalBookingByToken(lookupToken: string): Promise<{
     // Load the full booking row to get business_id + organizer_id
     const { data: bookingRow } = await admin
       .from("rental_bookings")
-      .select("business_id, organizer_id, pickup_branch_id, return_branch_id")
+      .select("business_id, organizer_id, vehicle_id, pickup_branch_id, return_branch_id")
       .eq("lookup_token", lookupToken)
       .single();
 
     if (bookingRow) {
+      if (bookingRow.vehicle_id) {
+        let vehicleQuery = admin
+          .from("vehicles")
+          .select("make, model, year")
+          .eq("id", bookingRow.vehicle_id);
+        if (bookingRow.business_id) vehicleQuery = vehicleQuery.eq("business_id", bookingRow.business_id);
+        if (bookingRow.organizer_id) vehicleQuery = vehicleQuery.eq("organizer_id", bookingRow.organizer_id);
+        const { data: vehicleLabelRow } = await vehicleQuery.maybeSingle();
+        if (vehicleLabelRow) vehicleLabel = formatRentalLookupVehicleLabel(row.vehicle_label, vehicleLabelRow);
+      }
+
       if (bookingRow.business_id) {
         const { data: b } = await admin
           .from("businesses")
@@ -1168,6 +1184,7 @@ export async function getRentalBookingByToken(lookupToken: string): Promise<{
       pickup_branch_phone: pickupBranchPhone,
       return_branch_label: returnBranchLabel,
       return_branch_address: returnBranchAddress,
+      vehicle_label: vehicleLabel,
     },
   };
 }

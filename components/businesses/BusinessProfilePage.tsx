@@ -9,6 +9,8 @@ import { BusinessProfileActionBar } from "@/components/businesses/BusinessProfil
 import { BusinessProfileGallery } from "@/components/businesses/BusinessProfileGallery";
 import { BusinessProfileHours } from "@/components/businesses/BusinessProfileHours";
 import { BusinessProfileSocialLinks } from "@/components/businesses/BusinessProfileSocialLinks";
+import { BusinessProfileOfferingsSection } from "@/components/businesses/BusinessProfileOfferingsSection";
+import { getBusinessProfileOfferings } from "@/lib/business-profile-offerings";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { buildBusinessProfileActions, getBusinessShareImage, validateBusinessTags } from "@/lib/business-profile-rules.mjs";
@@ -73,7 +75,6 @@ async function getBusinessBySlug(slug: string) {
     industry: business.industry,
     category: business.category,
     hero_image: safeHeroImage,
-    hero_image_alt: typeof business.hero_image_alt === "string" ? business.hero_image_alt : null,
     logo: safeLogo,
     tags: tagResult.valid ? tagResult.tags : [],
     opening_hours: parseBusinessOpeningHours(business.opening_hours),
@@ -91,6 +92,8 @@ async function getBusinessBySlug(slug: string) {
 
   return {
     business: publicBusiness,
+    businessId: business.id,
+    organizerId: typeof business.organizer_id === "string" ? business.organizer_id : null,
     ownerProfile,
     isAuthorized,
     previewStatus: isAuthorized ? business.status : null,
@@ -145,6 +148,15 @@ export async function BusinessProfilePage({ params }: Params) {
   };
   const directoryHref = locale === "en" ? "/businesses" : "/" + locale + "/businesses";
   const actions = buildBusinessProfileActions(business);
+  const offerings = await getBusinessProfileOfferings({
+    businessId: result.businessId,
+    businessSlug: business.slug,
+    organizerId: result.organizerId,
+    locale,
+    contactActions: actions,
+    enquiryMessage: (name) => t("offerings.enquireMessage", { name }),
+    businessLocation: { address: business.address, city: business.city, state: business.state, country: business.country },
+  });
   const websiteAction = actions.find((action) => action.kind === "website");
   const shareImage = getBusinessShareImage(business.hero_image, business.logo);
   const heroImage = business.hero_image;
@@ -214,7 +226,7 @@ export async function BusinessProfilePage({ params }: Params) {
             {heroImage ? (
               <Image
                 src={heroImage}
-                alt={business.hero_image_alt?.trim() || business.name}
+                alt={business.name}
                 fill
                 unoptimized
                 sizes="(max-width: 1080px) 100vw, 1080px"
@@ -295,6 +307,36 @@ export async function BusinessProfilePage({ params }: Params) {
           />
         </div>
 
+        <BusinessProfileOfferingsSection
+          groups={offerings}
+          businessName={business.name}
+          logoUrl={logo}
+          labels={{
+            title: t("offerings.title"),
+            products: t("offerings.products"),
+            services: t("offerings.services"),
+            menu: t("offerings.menu"),
+            rentals: t("offerings.rentals"),
+            contactForPrice: t("offerings.contactForPrice"),
+            from: t("offerings.from"),
+            available: t("offerings.available"),
+            soldOut: t("offerings.soldOut"),
+            booking: t("offerings.booking"),
+            viewProduct: t("offerings.viewProduct"),
+            viewService: t("offerings.viewService"),
+            viewMenu: t("offerings.viewMenu"),
+            bookRental: t("offerings.bookRental"),
+            enquireWhatsApp: t("offerings.enquireWhatsApp"),
+            callToEnquire: t("offerings.callToEnquire"),
+            imageFallback: t("offerings.imageFallback"),
+            location: t("location"),
+            categoryFilter: t("offerings.categoryFilter"),
+            allCategories: t("offerings.allCategories"),
+            makeFilter: t("offerings.makeFilter"),
+            allMakes: t("offerings.allMakes"),
+          }}
+        />
+
         {(hasProfileContent || hasAsideContent) && <div className={"mt-8 grid w-full min-w-0 gap-9 md:gap-12 " + (hasProfileContent && hasAsideContent ? "md:grid-cols-[minmax(0,1.6fr)_minmax(240px,0.8fr)]" : "md:grid-cols-1")}>
           {hasProfileContent && <div className="min-w-0 space-y-8">
             {business.description.trim() && (
@@ -324,7 +366,7 @@ export async function BusinessProfilePage({ params }: Params) {
                 photos={gallery}
                 labels={{
                   title: t("gallery.title"), viewerTitle: t("gallery.viewerTitle"), close: t("gallery.close"),
-                  previous: t("gallery.previous"), next: t("gallery.next"), position: t("gallery.position"),
+                  previous: t("gallery.previous"), next: t("gallery.next"), position: t.raw("gallery.position"),
                 }}
               />
             )}

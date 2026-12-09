@@ -54,6 +54,7 @@ import {
   type MenuPricingItem,
   type OptionGroupSelection,
 } from "@/lib/menu-pricing";
+import { resolveMenuItemDeepLink } from "@/lib/menu-item-deep-link.mjs";
 import type { MenuPromotion } from "@/lib/menu-promotions";
 import {
   createStorefrontCartLineId,
@@ -578,13 +579,41 @@ export function StorefrontBrowse({
     const sectionId = params.get("section");
     const key = `${itemId ?? ""}|${sectionId ?? ""}`;
     if (!itemId && !sectionId || handledDeepLinkRef.current === key) return;
-    const item = itemId ? allItems.find((candidate) => candidate.id === itemId) : undefined;
+    const item = resolveMenuItemDeepLink(itemId, allItems);
     const section = sectionId ? groups.find((candidate) => candidate.id === sectionId) : undefined;
-    if (!item && !section) return;
+    if (!item && !section) {
+      if (itemId) {
+        handledDeepLinkRef.current = key;
+        setSelectedId(null);
+        setEditingLineId(null);
+        params.delete("item");
+        const query = params.toString();
+        window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+      }
+      return;
+    }
     handledDeepLinkRef.current = key;
     if (item) {
       setEditingLineId(null);
       setSelectedId(item.id);
+      const itemGroup = groups.find((candidate) => candidate.items.some((candidateItem) => candidateItem.id === item.id));
+      if (itemGroup) {
+        activeGroupRef.current = itemGroup.id;
+        setActiveGroup(itemGroup.id);
+        setRenderedGroupIds((current) => new Set(current).add(itemGroup.id));
+      }
+      setVisibleItemCount((count) => Math.max(count, groups.length));
+      window.setTimeout(() => {
+        const target = Array.from(document.querySelectorAll<HTMLElement>("[data-menu-item-id]"))
+          .find((element) => element.dataset.menuItemId === item.id);
+        target?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 0);
+      params.delete("item");
+      const query = params.toString();
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+    } else if (itemId) {
+      setEditingLineId(null);
+      setSelectedId(null);
       params.delete("item");
       const query = params.toString();
       window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
@@ -1317,6 +1346,7 @@ export function StorefrontBrowse({
                   item.action ? (
                     <Link
                       key={item.id}
+                      data-menu-item-id={item.id}
                       href={item.action.href}
                       aria-label={`${item.name} — ${item.action.label}`}
                       className="group flex min-h-11 items-start gap-[var(--ps-space-3)] rounded-xl border border-[var(--ps-border)] bg-[var(--ps-surface)] p-[var(--ps-space-3)] text-left shadow-xs transition hover:border-[var(--ps-border)] hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ps-accent-hover)]"
@@ -1333,12 +1363,12 @@ export function StorefrontBrowse({
                       </span>
                     </Link>
                   ) : (
-                    <article key={item.id} className="flex min-h-11 items-start gap-[var(--ps-space-3)] rounded-xl border border-[var(--ps-border)] bg-[var(--ps-surface)] p-[var(--ps-space-3)]">
+                    <article key={item.id} data-menu-item-id={item.id} className="flex min-h-11 items-start gap-[var(--ps-space-3)] rounded-xl border border-[var(--ps-border)] bg-[var(--ps-surface)] p-[var(--ps-space-3)]">
                       <span className="text-sm font-semibold text-[var(--ps-text)]">{item.name}</span>
                     </article>
                   )
                 ) : isEditorial ? (
-                  <div key={item.id} className="flex min-w-0 items-center gap-2">
+                  <div key={item.id} data-menu-item-id={item.id} className="flex min-w-0 items-center gap-2">
                   <button
                     type="button"
                     aria-label={`${item.name}${item.priceLabel ? `, ${item.priceLabel}` : ""}`}
@@ -1367,14 +1397,16 @@ export function StorefrontBrowse({
                   ) : null}
                   </div>
                 ) : variant === "rows" ? (
-                  <TableFlameMenuRows
-                    items={[item]}
-                    soldOutLabel={labels.soldOut}
-                    onSelect={(selectedItem, trigger) => openSheet(selectedItem.id, trigger)}
-                    {...(orderConfig?.enabled && !orderConfig.blocked && !item.isSoldOut && !hasAvailableBrowseOptionGroups(item.optionGroups)
-                      ? { onQuickAdd: (selectedItem: BrowseItem, trigger: HTMLButtonElement) => handleQuickMenuAdd(selectedItem, trigger) }
-                      : {})}
-                  />
+                  <div key={item.id} data-menu-item-id={item.id}>
+                    <TableFlameMenuRows
+                      items={[item]}
+                      soldOutLabel={labels.soldOut}
+                      onSelect={(selectedItem, trigger) => openSheet(selectedItem.id, trigger)}
+                      {...(orderConfig?.enabled && !orderConfig.blocked && !item.isSoldOut && !hasAvailableBrowseOptionGroups(item.optionGroups)
+                        ? { onQuickAdd: (selectedItem: BrowseItem, trigger: HTMLButtonElement) => handleQuickMenuAdd(selectedItem, trigger) }
+                        : {})}
+                    />
+                  </div>
                 ) : isShowcaseCards ? (
                   <CatalogCard
                     key={item.id}
@@ -1406,7 +1438,7 @@ export function StorefrontBrowse({
                     locale={currencyLocale}
                   />
                 ) : (
-                  <div key={item.id} className="flex items-stretch gap-2">
+                  <div key={item.id} data-menu-item-id={item.id} className="flex items-stretch gap-2">
                   <button
                     type="button"
                     aria-label={`${item.name}`}

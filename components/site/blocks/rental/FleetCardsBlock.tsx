@@ -1,168 +1,106 @@
 "use client";
 
+import { useMemo, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
-import {
-  IconUsers as UsersIcon,
-  IconManualGearbox as TransmissionIcon,
-  IconGasStation as FuelIcon,
-  IconSnowflake as AcIcon,
-  IconShieldCheck as ShieldIcon,
-  IconArrowRight as ArrowRightIcon,
-} from "@tabler/icons-react";
-import type { StorefrontRentalConfig } from "./types";
-import type { PublicRentalCategory } from "@/lib/actions/rental-public";
+import { IconMapPin } from "@tabler/icons-react";
+import type { PublicRentalVehicle } from "@/lib/actions/rental-public";
+import { formatRentalVehicleTitle } from "@/lib/rental-public-vehicles.mjs";
+import type { RentalFleetLabels, StorefrontRentalConfig } from "./types";
+
+const NO_VEHICLES: PublicRentalVehicle[] = [];
 
 interface FleetCardsBlockProps {
   rentalConfig?: StorefrontRentalConfig;
   siteSlug?: string;
   heading?: string;
   subheading?: string;
+  labels: RentalFleetLabels;
+  currencyLocale?: string;
 }
 
-export function FleetCardsBlock({
-  rentalConfig,
-  siteSlug,
-  heading = "Featured Vehicle Fleet",
-  subheading = "Choose from our fleet of clean, reliable, and fuel-efficient vehicles.",
-}: FleetCardsBlockProps) {
-  if (!rentalConfig?.enabled || !rentalConfig.categories.length) {
-    return null;
-  }
+export function FleetCardsBlock({ rentalConfig, siteSlug, heading = "Featured Vehicle Fleet", subheading = "Choose from our fleet of clean, reliable, and fuel-efficient vehicles.", labels, currencyLocale = "en-US" }: FleetCardsBlockProps) {
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [makeFilter, setMakeFilter] = useState("all");
+  const vehicles = rentalConfig?.vehicles ?? NO_VEHICLES;
+  const categories = [...new Map(vehicles.map((vehicle) => [vehicle.categoryId, vehicle.categoryName])).entries()];
+  const makes = [...new Set(vehicles.map((vehicle) => vehicle.make))];
+  const visibleVehicles = useMemo(() => vehicles.filter((vehicle) =>
+    (categoryFilter === "all" || vehicle.categoryId === categoryFilter) &&
+    (makeFilter === "all" || vehicle.make === makeFilter),
+  ), [vehicles, categoryFilter, makeFilter]);
 
-  const categories = rentalConfig.categories.slice(0, 6);
-  const currency = rentalConfig.currency || "USD";
-  const confirmationMode = rentalConfig.settings.confirmationMode;
+  if (!rentalConfig?.enabled || !vehicles.length) return null;
 
   return (
-    <section className="w-full py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
-      <div className="text-center max-w-3xl mx-auto mb-10">
-        <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
-          {heading}
-        </h2>
-        {subheading && (
-          <p className="mt-2 text-sm sm:text-base text-zinc-500 dark:text-zinc-400">
-            {subheading}
-          </p>
-        )}
+    <section className="mx-auto w-full max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+      <div className="mx-auto mb-8 max-w-3xl text-center">
+        <h2 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 sm:text-3xl">{heading}</h2>
+        {subheading && <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400 sm:text-base">{subheading}</p>}
       </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
-        {categories.map((cat) => (
-          <FleetCard
-            key={cat.id}
-            category={cat}
-            currency={currency}
-            confirmationMode={confirmationMode}
-            siteSlug={siteSlug}
-          />
-        ))}
+      {(categories.length > 1 || makes.length > 1) && (
+        <div className="mb-6 flex flex-col gap-3 sm:flex-row">
+          {categories.length > 1 && (
+            <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-semibold text-zinc-700 dark:text-zinc-300">
+              {labels.categoryFilter}
+              <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className="min-h-11 rounded-xl border border-zinc-300 bg-white px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 dark:border-zinc-700 dark:bg-zinc-900">
+                <option value="all">{labels.allCategories}</option>
+                {categories.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </label>
+          )}
+          {makes.length > 1 && (
+            <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-semibold text-zinc-700 dark:text-zinc-300">
+              {labels.makeFilter}
+              <select value={makeFilter} onChange={(event) => setMakeFilter(event.target.value)} className="min-h-11 rounded-xl border border-zinc-300 bg-white px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 dark:border-zinc-700 dark:bg-zinc-900">
+                <option value="all">{labels.allMakes}</option>
+                {makes.map((make) => <option key={make} value={make}>{make}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 sm:gap-8 lg:grid-cols-3">
+        {visibleVehicles.map((vehicle) => <FleetCard key={vehicle.id} vehicle={vehicle} currency={rentalConfig.currency} siteSlug={siteSlug} labels={labels} currencyLocale={currencyLocale} />)}
       </div>
     </section>
   );
 }
 
-export function FleetCard({
-  category,
-  currency,
-  confirmationMode,
-  siteSlug,
-}: {
-  category: PublicRentalCategory;
+export function FleetCard({ vehicle, currency, siteSlug, labels, currencyLocale = "en-US" }: {
+  vehicle: PublicRentalVehicle;
   currency: string;
-  confirmationMode: "approval" | "instant";
   siteSlug?: string;
+  labels: RentalFleetLabels;
+  currencyLocale?: string;
 }) {
-  const specs = category.specs || {};
-  const bookHref = siteSlug
-    ? `/site/${siteSlug}/book?category=${category.id}`
-    : `?category=${category.id}#rental-booking-form`;
+  const bookHref = siteSlug ? `/site/${siteSlug}/book?vehicle=${encodeURIComponent(vehicle.id)}` : `?vehicle=${encodeURIComponent(vehicle.id)}#rental-booking-form`;
+  const carName = formatRentalVehicleTitle(vehicle);
+  let price: string;
+  try {
+    price = new Intl.NumberFormat(currencyLocale, { style: "currency", currency: vehicle.currency || currency }).format(vehicle.dailyRate);
+  } catch {
+    price = `${vehicle.currency || currency} ${vehicle.dailyRate.toFixed(2)}`;
+  }
 
   return (
-    <div className="flex flex-col rounded-2xl border border-zinc-200/80 bg-white overflow-hidden shadow-xs hover:shadow-md transition dark:border-zinc-800 dark:bg-zinc-900">
-      {/* Category Photo */}
-      <div className="relative aspect-16/10 w-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
-        {category.photoUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={category.photoUrl}
-            alt={category.name}
-            className="h-full w-full object-cover object-center group-hover:scale-105 transition duration-300"
-          />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center text-zinc-400">
-            <span className="text-xs uppercase tracking-wider font-semibold">No photo available</span>
-          </div>
-        )}
-
-        {/* Status chip */}
-        <div className="absolute top-3 right-3">
-          <span className="inline-flex items-center gap-1 rounded-full bg-white/95 backdrop-blur-xs px-2.5 py-1 text-xs font-semibold text-brand-700 shadow-xs dark:bg-zinc-900/90 dark:text-brand-400">
-            <ShieldIcon className="h-3.5 w-3.5" />
-            {confirmationMode === "instant" ? "Instant Booking" : "Online Request"}
-          </span>
-        </div>
+    <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-zinc-200/80 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="relative aspect-[16/10] w-full overflow-hidden bg-zinc-100 dark:bg-zinc-800">
+        {vehicle.photoUrl ? (
+          <Image src={vehicle.photoUrl} alt={vehicle.photoDetails?.[vehicle.photoUrl]?.alt?.trim() || carName} fill unoptimized sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 33vw" className="object-cover object-center" />
+        ) : <div className="flex h-full items-center justify-center text-xs font-semibold uppercase tracking-wider text-zinc-500">{labels.noPhoto}</div>}
       </div>
-
-      {/* Details */}
       <div className="flex flex-1 flex-col p-5 sm:p-6">
-        <div className="flex items-start justify-between gap-2 mb-2">
-          <div>
-            <h3 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
-              {category.name}
-            </h3>
-            {category.description && (
-              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400 line-clamp-2">
-                {category.description}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* Specs Badges */}
-        <div className="mt-4 grid grid-cols-2 gap-2 text-xs text-zinc-600 dark:text-zinc-300 border-t border-b border-zinc-100 dark:border-zinc-800/80 py-3 mb-4">
-          <div className="flex items-center gap-1.5">
-            <UsersIcon className="h-4 w-4 text-zinc-400 shrink-0" />
-            <span>{specs.seats ? `${specs.seats} Seats` : "4-5 Seats"}</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <TransmissionIcon className="h-4 w-4 text-zinc-400 shrink-0" />
-            <span className="capitalize">{specs.transmission || "Automatic"}</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <FuelIcon className="h-4 w-4 text-zinc-400 shrink-0" />
-            <span>Full-to-Full</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <AcIcon className="h-4 w-4 text-zinc-400 shrink-0" />
-            <span>{specs.ac !== false ? "Air Conditioning" : "Standard Climate"}</span>
-          </div>
-        </div>
-
-        {/* Price & Booking Action */}
-        <div className="mt-auto flex items-center justify-between pt-2">
-          <div>
-            <div className="flex items-baseline gap-1">
-              <span className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-                ${category.dailyRate.toFixed(2)}
-              </span>
-              <span className="text-xs text-zinc-500">{currency} / day</span>
-            </div>
-            {category.weeklyRate && (
-              <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
-                ${category.weeklyRate.toFixed(2)} / week
-              </p>
-            )}
-          </div>
-
-          <Link
-            href={bookHref}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-brand-700 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-brand-800 transition"
-          >
-            <span>Book</span>
-            <ArrowRightIcon className="h-3.5 w-3.5" />
+        <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{vehicle.categoryName}</p>
+        <h3 className="mt-1 break-words text-lg font-bold text-zinc-900 dark:text-zinc-100">{carName}</h3>
+        {vehicle.location && <p className="mt-2 flex min-w-0 items-start gap-1.5 text-sm text-zinc-600 dark:text-zinc-300"><IconMapPin aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" /><span className="min-w-0"><span className="font-medium">{labels.location}: </span>{vehicle.location}</span></p>}
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-5">
+          <p className="text-sm text-zinc-600 dark:text-zinc-300"><span className="font-semibold text-zinc-900 dark:text-zinc-100">{labels.from} {price}</span> / {labels.day}</p>
+          <Link href={bookHref} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-brand-700 px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2 motion-reduce:transition-none">
+            {labels.book}<span aria-hidden="true">→</span>
           </Link>
         </div>
       </div>
-    </div>
+    </article>
   );
 }

@@ -290,6 +290,7 @@ export function CategoriesManagerClient({
 
       {/* Create / Edit Modal Dialog */}
       <CategoryFormDialog
+        key={dialogOpen ? editingCategory?.id ?? "new" : "closed"}
         organizerId={organizerId}
         businessId={businessId}
         category={editingCategory}

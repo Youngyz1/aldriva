@@ -7,7 +7,7 @@
 import React from "react";
 import Link from "next/link";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
-import { formatMoney } from "@/lib/money";
+import { formatCurrencyTotals, formatExactCurrency, sumMajorAmountsByCurrency } from "@/lib/currency.mjs";
 import { StatCard } from "../StatCard";
 import { EmptyState } from "../EmptyState";
 import {
@@ -54,7 +54,9 @@ export async function FundraisingSection({
     }
   }
 
-  const totalRaised = campaigns.reduce((acc, c) => acc + Number(c.raised || 0), 0);
+  const totalRaised = formatCurrencyTotals(
+    sumMajorAmountsByCurrency(campaigns, "raised", "currency")
+  );
   const primaryCurrency = campaigns.length > 0 && campaigns[0].currency ? campaigns[0].currency : "USD";
 
   return (
@@ -80,9 +82,9 @@ export async function FundraisingSection({
       <div className="grid grid-cols-2 gap-3">
         <StatCard
           label="Total Raised"
-          value={totalRaised}
-          format="money"
-          currency={primaryCurrency}
+          value={0}
+          format="count"
+          displayValue={totalRaised || "—"}
           href={`/dashboard/org/${organizerId}/fundraisers`}
         />
         <StatCard
@@ -118,12 +120,12 @@ export async function FundraisingSection({
                 <p className="text-sm font-semibold text-zinc-900 truncate">{c.title}</p>
                 {c.goal && (
                   <p className="text-xs text-zinc-500 mt-0.5">
-                    Goal: {formatMoney(Number(c.goal), c.currency || primaryCurrency)}
+                    Goal: {formatExactCurrency(c.goal ?? "0", c.currency || primaryCurrency) ?? `${c.currency || primaryCurrency} ${c.goal ?? "0"}`}
                   </p>
                 )}
               </div>
               <span className="text-xs font-bold tabular-nums text-emerald-700">
-                {formatMoney(Number(c.raised || 0), c.currency || primaryCurrency)}
+                {formatExactCurrency(c.raised ?? "0", c.currency || primaryCurrency) ?? `${c.currency || primaryCurrency} ${c.raised ?? "0"}`}
               </span>
             </div>
           ))}

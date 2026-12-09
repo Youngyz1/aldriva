@@ -2,6 +2,12 @@
 
 ---
 
+## 2026-12-08 — Multi-photo foundation draft
+
+- Drafted migration 317 to add `menu_items.image_urls` and `services.image_urls` beside the existing `image_url` cover fields. Product lists already exist and remain out of scope. The migration also adds `vehicle_categories.photo_urls`; individual vehicles, service categories, service tiers, and menu options remain out of scope because they are staff-only or subordinate catalog choices without an independent gallery requirement.
+- A shared validator caps each list at eight unique, trimmed HTTPS URLs with no whitespace and a 2048-character limit. Only valid legacy covers are backfilled; invalid/non-HTTPS covers leave the list empty, and list readers must fall back to the legacy cover. Dashboard writers must write the list and set the cover to its first photo; service `hero_image_url` remains unchanged.
+- Forward SQL, fail-closed rollback, and byte-identical Supabase mirror are drafts in this workstream; no SQL was changed for the rental gallery task. Rental booking readers now expose category `photoUrls` as documented in Phase 8 Part 2. Menu/service readers and forms remain cover-only and unchanged, and the existing product detail gallery was not modified.
+
 ## STATUS (verified 2026-10-20)
 
 Service/menu core is **built**; the **menu options & promotions workstream** is built on a branch and awaiting application/QA; multi-currency is a known gap.
@@ -132,3 +138,4 @@ Phase 6 — Unified Commerce (planned). Do NOT start until Phase 5 is documented
 - The server action uses the shared backfill converter and invokes `upgrade_menu_item_option_groups` once; migration 183 defines that invoker-security function so group, option, assignment inserts and the source-marker update share one transaction. The function is callable only by `service_role` and has an explicit `search_path`.
 - Migration 183 also cleans deleted option IDs from assignment overrides/hidden lists, adds assignment `updated_at` for optimistic concurrency, and changes DELETE RLS only for item assignments: editors may detach; group/options deletion remains manager+.
 - The current report and verification state are in `docs/phase-2-report.md`. No SQL, migration, seed, or database operation has been run.
+- Stage R2 follow-up: business-profile dish actions now target `/site/{slug}/menu?item={id}` with the current locale. `StorefrontBrowse` opens that exact item and removes invalid IDs without surfacing an error. The item detail sheet continues to derive options from the selected dish. Focused regression tests are registered in `test-files.json`.

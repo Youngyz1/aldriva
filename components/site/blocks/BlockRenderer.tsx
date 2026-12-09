@@ -75,11 +75,12 @@ import { HomePopularCarousel } from "./HomePopularCarousel";
 import { CategoryTiles } from "./CategoryTiles";
 import { ReservationRequestForm, type StorefrontReservationConfig, type ReservationFormLabels } from "./ReservationForm";
 import { GeneralBookingForm, type StorefrontGeneralBookingConfig, type GeneralBookingFormLabels } from "../reservations/GeneralBookingForm";
-import type { StorefrontRentalConfig } from "./rental/types";
+import type { RentalFleetLabels, StorefrontRentalConfig } from "./rental/types";
 import { BookingBarBlock } from "./rental/BookingBarBlock";
 import { FleetCardsBlock } from "./rental/FleetCardsBlock";
 import { FleetGridBlock } from "./rental/FleetGridBlock";
-import { BookingFormBlock } from "./rental/BookingFormBlock";
+import { BookingFormBlock, type RentalBookingFormLabels } from "./rental/BookingFormBlock";
+import type { VehicleCategoryPreviewLabels } from "./rental/VehicleCategoryPreview";
 import { hasBrowseableItems, type BrowseGroup } from "@/lib/storefront-browse";
 import { getStoreProductStockState } from "@/lib/store-product-detail";
 import type { ValidatedPublicService } from "@/lib/services-public-data";
@@ -3353,12 +3354,16 @@ async function GeneralBookingFormBlockRenderer({
   siteSlug,
   businessName,
   coverImageUrl,
+  currency,
+  currencyLocale,
 }: {
   reservationConfig?: StorefrontGeneralBookingConfig;
   preselectedService?: ValidatedPublicService | null;
   siteSlug?: string;
   businessName?: string;
   coverImageUrl?: string | null;
+  currency?: string;
+  currencyLocale?: string;
 }) {
   const t = await getTranslations("Storefront");
   if (!reservationConfig?.enabled || !reservationConfig.settings.enabled) {
@@ -3384,6 +3389,9 @@ async function GeneralBookingFormBlockRenderer({
     submitLabel: t("generalBookingSubmitLabel"),
     submittingLabel: t("generalBookingSubmittingLabel"),
     selectedService: t("generalBookingSelectedService"),
+    invalidService: t("generalBookingInvalidService"),
+    servicePrice: t("generalBookingServicePrice", { price: "{price}" }),
+    serviceDuration: t("generalBookingServiceDuration", { duration: "{duration}" }),
     requestReceived: t("requestReceived"),
     requestReceivedSubtext: t("requestReceivedSubtext"),
     requestReference: t("requestReference"),
@@ -3415,6 +3423,8 @@ async function GeneralBookingFormBlockRenderer({
         siteSlug={siteSlug ?? reservationConfig.slug}
         businessName={businessName}
         coverImageUrl={coverImageUrl}
+        currency={currency}
+        currencyLocale={currencyLocale}
         preselectedService={preselectedService}
       />
     </section>
@@ -3905,6 +3915,8 @@ export async function BlockRenderer({
           siteSlug={siteSlug}
           businessName={businessName}
           coverImageUrl={coverImageUrl}
+          currency={currency}
+          currencyLocale={currencyLocale}
         />
       );
       break;
@@ -3919,34 +3931,94 @@ export async function BlockRenderer({
       );
       break;
     case "fleet_cards":
-      content = (
-        <FleetCardsBlock
-          rentalConfig={rentalConfig}
-          siteSlug={siteSlug}
-          heading={(b as { heading?: string }).heading}
-          subheading={(b as { subheading?: string }).subheading}
-        />
-      );
+      {
+        const t = await getTranslations("RentalBooking.fleet");
+        const labels: RentalFleetLabels = {
+          book: t("book"), location: t("location"), noPhoto: t("noPhoto"), from: t("from"), day: t("day"),
+          categoryFilter: t("categoryFilter"), allCategories: t("allCategories"),
+          makeFilter: t("makeFilter"), allMakes: t("allMakes"), search: t("search"),
+          empty: t("empty"), resetFilters: t("resetFilters"), filter: t("filter"),
+          allTransmissions: t("allTransmissions"), automaticOnly: t("automaticOnly"),
+          manualOnly: t("manualOnly"), transmission: t("transmission"), allSeats: t("allSeats"),
+          fourPassengers: t("fourPassengers"), fivePassengers: t("fivePassengers"),
+          sevenPassengers: t("sevenPassengers"), passengerCapacity: t("passengerCapacity"),
+        };
+        content = <FleetCardsBlock rentalConfig={rentalConfig} siteSlug={siteSlug} heading={(b as { heading?: string }).heading} subheading={(b as { subheading?: string }).subheading} labels={labels} currencyLocale={currencyLocale || "en-US"} />;
+      }
       break;
     case "fleet_grid":
-      content = (
-        <FleetGridBlock
-          rentalConfig={rentalConfig}
-          siteSlug={siteSlug}
-          heading={(b as { heading?: string }).heading}
-          subheading={(b as { subheading?: string }).subheading}
-        />
-      );
+      {
+        const t = await getTranslations("RentalBooking.fleet");
+        const labels: RentalFleetLabels = {
+          book: t("book"), location: t("location"), noPhoto: t("noPhoto"), from: t("from"), day: t("day"),
+          categoryFilter: t("categoryFilter"), allCategories: t("allCategories"),
+          makeFilter: t("makeFilter"), allMakes: t("allMakes"), search: t("search"),
+          empty: t("empty"), resetFilters: t("resetFilters"), filter: t("filter"),
+          allTransmissions: t("allTransmissions"), automaticOnly: t("automaticOnly"),
+          manualOnly: t("manualOnly"), transmission: t("transmission"), allSeats: t("allSeats"),
+          fourPassengers: t("fourPassengers"), fivePassengers: t("fivePassengers"),
+          sevenPassengers: t("sevenPassengers"), passengerCapacity: t("passengerCapacity"),
+        };
+        content = <FleetGridBlock rentalConfig={rentalConfig} siteSlug={siteSlug} heading={(b as { heading?: string }).heading} subheading={(b as { subheading?: string }).subheading} labels={labels} currencyLocale={currencyLocale || "en-US"} />;
+      }
       break;
     case "booking_form":
-      content = (
-        <BookingFormBlock
-          rentalConfig={rentalConfig}
-          siteSlug={siteSlug}
-          heading={(b as { heading?: string }).heading}
-          subheading={(b as { subheading?: string }).subheading}
-        />
-      );
+      {
+        let previewLabels: VehicleCategoryPreviewLabels | undefined;
+        const formT = await getTranslations("RentalBooking.form");
+        const formLabels: Partial<RentalBookingFormLabels> = {
+          chooseCar: formT("chooseCar"),
+          chooseVehicle: formT("chooseVehicle"),
+          location: formT("location"),
+          categoryFilter: formT("categoryFilter"),
+          allCategories: formT("allCategories"),
+          makeFilter: formT("makeFilter"),
+          allMakes: formT("allMakes"),
+          noVehicles: formT("noVehicles"),
+          bookedDates: formT("bookedDates"),
+          moreVehicles: formT("moreVehicles"),
+          fromDailyRate: formT("fromDailyRate", { price: "{price}" }),
+          paymentChoiceLabel: formT("paymentChoiceLabel"),
+          paymentChoiceOnline: formT("paymentChoiceOnline"),
+          paymentChoicePickup: formT("paymentChoicePickup"),
+          actionErrors: { vehicle_unavailable: formT("actionErrors.vehicle_unavailable") },
+          quoteErrors: { vehicleUnavailable: formT("quoteErrors.vehicleUnavailable") },
+        };
+        if (rentalConfig?.enabled) {
+          const t = await getTranslations("RentalBooking.vehiclePreview");
+          previewLabels = {
+            heading: t("heading"),
+            location: t("location"),
+            dailyRate: t("dailyRate"),
+            deposit: t("deposit"),
+            specs: t("specs"),
+            seats: t("seats"),
+            transmission: t("transmission"),
+            automatic: t("automatic"),
+            manual: t("manual"),
+            doors: t("doors"),
+            luggage: t("luggage"),
+            airConditioning: t("airConditioning"),
+            yes: t("yes"),
+            no: t("no"),
+            galleryLabel: t("galleryLabel"),
+            photoLabel: t("photoLabel", { current: "{current}", total: "{total}" }),
+            previousPhoto: t("previousPhoto"),
+            nextPhoto: t("nextPhoto"),
+          };
+        }
+        content = (
+          <BookingFormBlock
+            rentalConfig={rentalConfig}
+            siteSlug={siteSlug}
+            heading={(b as { heading?: string }).heading}
+            subheading={(b as { subheading?: string }).subheading}
+            labels={formLabels}
+            previewLabels={previewLabels}
+            currencyLocale={currencyLocale || "en-US"}
+          />
+        );
+      }
       break;
     default:
       console.warn(

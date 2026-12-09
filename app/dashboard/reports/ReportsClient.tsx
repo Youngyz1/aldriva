@@ -8,6 +8,7 @@ import DashboardToolbar from "@/components/dashboard/DashboardToolbar";
 import DashboardExportButton from "@/components/dashboard/DashboardExportButton";
 import { useDashboardParams } from "@/hooks/use-dashboard-params";
 import { useDashboardExport } from "@/hooks/use-dashboard-export";
+import { formatCurrencyTotals } from "@/lib/currency.mjs";
 import {
   ChartsGrid,
   type DailyPoint,
@@ -16,7 +17,7 @@ import {
 } from "./DashboardCharts";
 
 type ReportsPayload = {
-  stats: { tickets: number; revenue: number; donations: number };
+  stats: { tickets: number; revenue_by_currency: Record<string, string>; donations_by_currency: Record<string, string> };
   tickets: DailyPoint[];
   revenue: DailyPoint[];
   donations: DailyPoint[];
@@ -77,8 +78,8 @@ function ReportsClientInner() {
   const statItems = data
     ? [
         { label: "Tickets Sold", value: data.stats.tickets },
-        { label: "Ticket Revenue", value: `$${data.stats.revenue.toLocaleString()}` },
-        { label: "Donations", value: `$${data.stats.donations.toLocaleString()}` },
+        { label: "Ticket Revenue", value: formatCurrencyTotals(data.stats.revenue_by_currency) || "—" },
+        { label: "Donations", value: formatCurrencyTotals(data.stats.donations_by_currency) || "—" },
       ]
     : [];
 

@@ -34,7 +34,7 @@ export type AdminOrganizerRow = {
   follower_count: number;
   follower_offset: number;
   events_offset: number;
-  revenue: number;
+  revenue_by_currency: Record<string, string>;
   created_at: string;
   verified_at: string | null;
   badges: string[];
@@ -102,7 +102,7 @@ export type AdminUserRow = {
   organizer_count: number;
   event_count: number;
   fundraiser_count: number;
-  revenue: number;
+  revenue_by_currency: Record<string, string>;
   created_at: string;
   last_login: string | null;
   is_current_user: boolean;
