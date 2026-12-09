@@ -8,7 +8,7 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
 
-DO $
+DO $pre$
 BEGIN
   IF to_regclass('public.pos_sales') IS NULL
      OR to_regclass('public.pos_sale_items') IS NULL
@@ -36,7 +36,7 @@ CREATE FUNCTION public.pos_void_sale(
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'public', 'pg_temp'
-AS $
+AS $fn$
 DECLARE
   v_uid uuid;
   v_reason text;
@@ -175,7 +175,7 @@ REVOKE ALL ON FUNCTION public.pos_void_sale(uuid, uuid, text, text)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.pos_void_sale(uuid, uuid, text, text) TO authenticated;
 
-DO $
+DO $post$
 BEGIN
   IF to_regprocedure('public.pos_void_sale(uuid,uuid,text,text)') IS NULL THEN
     RAISE EXCEPTION 'MIGRATION_321_POSTCONDITION: pos_void_sale missing';
