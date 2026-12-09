@@ -476,5 +476,6 @@
   "lib/__tests__/rental-pay-at-pickup-migration.test.cjs",
   "lib/__tests__/pos-busy-registers-migration.test.cjs",
   "lib/__tests__/rental-payment-choice.test.cjs",
-  "lib/__tests__/item-media.test.cjs"
+  "lib/__tests__/item-media.test.cjs",
+  "lib/__tests__/pos-void-sale-migration.test.cjs"
 ]
