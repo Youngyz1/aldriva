@@ -82,22 +82,30 @@ export function PosRegisterPicker({
         <p className="text-sm text-red-600" role="alert">{t("pickerLoadError")}</p>
       ) : null}
 
-      {permissions.canManage ? (
-        <div className="flex flex-wrap gap-3">
-          <Link
-            href={settingsHref}
-            className="inline-flex items-center rounded-xl border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-50"
-          >
-            {t("settingsLink")}
-          </Link>
-          <Link
-            href={importHref}
-            className="inline-flex items-center rounded-xl bg-orange-700 px-4 py-2 text-sm font-medium text-white hover:bg-orange-800"
-          >
-            {t("importLink")}
-          </Link>
-        </div>
-      ) : null}
+      <div className="flex flex-wrap gap-3">
+        <Link
+          href={`${registerBasePath.replace(/\/register$/, "/shifts")}${registerQuery}`}
+          className="inline-flex items-center rounded-xl border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-50"
+        >
+          {t("shiftsClosedLink")}
+        </Link>
+        {permissions.canManage ? (
+          <>
+            <Link
+              href={settingsHref}
+              className="inline-flex items-center rounded-xl border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-50"
+            >
+              {t("settingsLink")}
+            </Link>
+            <Link
+              href={importHref}
+              className="inline-flex items-center rounded-xl bg-orange-700 px-4 py-2 text-sm font-medium text-white hover:bg-orange-800"
+            >
+              {t("importLink")}
+            </Link>
+          </>
+        ) : null}
+      </div>
 
       {!settingsReady ? (
         <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4" role="status">
