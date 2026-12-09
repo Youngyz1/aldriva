@@ -1,6 +1,7 @@
 export type SeatTicketTierInput = {
   section?: string | null;
   ticket_type_id?: string | null;
+  ticket_id?: string | null;
 };
 
 export type SeatTicketTierSection = {

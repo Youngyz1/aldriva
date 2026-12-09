@@ -19,6 +19,7 @@ export type SeatData = {
   table_capacity?: number | null;
   is_vip?: boolean;
   is_accessible?: boolean;
+  ticket_id?: string | null;
   ticket_type_id?: string | null;
   x?: number | null;
   y?: number | null;

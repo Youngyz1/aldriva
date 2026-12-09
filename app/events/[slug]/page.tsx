@@ -870,6 +870,15 @@ export default async function EventPage({
               lowestPrice={lowestPrice}
               defaultCountry={defaultCountry}
               ticketTierSelectionRequiredMessage={eventsT("ticketTierSelectionRequired")}
+              ticketCheckoutErrorMessages={{
+                generic: eventsT("ticketCheckoutErrors.generic"),
+                SEAT_NOT_IN_EVENT: eventsT("ticketCheckoutErrors.seatNotInEvent"),
+                TICKET_TIERS_UNAVAILABLE: eventsT("ticketCheckoutErrors.ticketTiersUnavailable"),
+                SEAT_TIER_UNRESOLVED: eventsT("ticketCheckoutErrors.seatTierUnresolved"),
+                SEAT_TIER_NOT_IN_EVENT: eventsT("ticketCheckoutErrors.seatTierNotInEvent"),
+                SEAT_TIER_MISMATCH: eventsT("ticketCheckoutErrors.seatTierMismatch"),
+                MULTI_SEAT_CHECKOUT_UNSUPPORTED: eventsT("ticketCheckoutErrors.multiSeatCheckoutUnsupported"),
+              }}
             />
           </div>
         </div>

@@ -116,6 +116,10 @@ For ticket purchases it:
 - stores the crypto payment correlation id
 - returns the payment URL to the client
 
+Seat checkout pricing uses the same seat-tier resolver as the Stripe seat flow: seat `ticket_type_id`, legacy seat `ticket_id`, section tier, then the event's only tier. When no tier can be resolved, the purchase is rejected with a mapped customer message.
+
+**Mixed-tier crypto limitation:** requests without a seat do not enter the seat-tier mismatch check, but the current NOWPayments route reads only the top-level `ticketId` and `quantity`. It does not price or persist the client's mixed-tier `items` breakdown. Multi-tier crypto cart pricing and fulfillment remain unsupported.
+
 `app/api/crypto/webhook/route.ts` confirms the invoice and marks the ticket order valid.
 
 Current behavior:

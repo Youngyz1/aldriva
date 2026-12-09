@@ -6,6 +6,7 @@ import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import {
   resolveEffectiveSeatPrice,
+  resolveSeatTicketTierId,
   formatSeatLabel,
   SectionDefinition,
   TicketTypeSummary,
@@ -114,8 +115,9 @@ export async function POST(req: NextRequest) {
       ] = await Promise.all([
         admin
           .from("seats")
-          .select("id, section, row_label, seat_number, table_number, table_name, is_vip, is_accessible, status, reserved_until, price_override, ticket_type_id, assigned_invitation_id")
-          .in("id", seatIds),
+          .select("id, event_id, section, row_label, seat_number, table_number, table_name, is_vip, is_accessible, status, reserved_until, price_override, ticket_id, ticket_type_id, assigned_invitation_id")
+          .in("id", seatIds)
+          .eq("event_id", eventId),
         admin
           .from("venue_layouts")
           .select("sections")
@@ -127,9 +129,18 @@ export async function POST(req: NextRequest) {
           .eq("event_id", eventId),
       ]);
 
-      if (sErr || tErr || !dbSeats || dbSeats.length !== seatIds.length) {
+      if (sErr || !dbSeats || dbSeats.length !== seatIds.length) {
         return NextResponse.json(
-          { error: "One or more selected seats could not be found." },
+          { error: "A selected seat does not belong to this event.", code: "SEAT_NOT_IN_EVENT" },
+          { status: 404 }
+        );
+      }
+      if (tErr || !dbTickets) {
+        return NextResponse.json(
+          {
+            error: "Ticket tiers could not be loaded for this event.",
+            code: "TICKET_TIERS_UNAVAILABLE",
+          },
           { status: 404 }
         );
       }
@@ -160,7 +171,12 @@ export async function POST(req: NextRequest) {
 
       for (const clientSeat of seats) {
         const dbSeat = seatDbMap.get(clientSeat.id);
-        if (!dbSeat) continue;
+        if (!dbSeat || dbSeat.event_id !== eventId) {
+          return NextResponse.json(
+            { error: "A selected seat does not belong to this event.", code: "SEAT_NOT_IN_EVENT" },
+            { status: 404 }
+          );
+        }
 
         const effectivePrice = resolveEffectiveSeatPrice(
           dbSeat,
@@ -173,15 +189,53 @@ export async function POST(req: NextRequest) {
         totalAmountCents += seatCents;
 
         // Resolve authoritative ticket tier for this seat
-        const resolvedTicketId =
-          dbSeat.ticket_type_id ||
-          sectionsList.find((sec) => sec.name === dbSeat.section)?.ticket_type_id ||
-          clientSeat.ticketId ||
-          ticketTypesList[0]?.id ||
-          "";
-
+        const resolvedTicketId = resolveSeatTicketTierId(
+          dbSeat,
+          eventId,
+          sectionsList,
+          ticketTypesList
+        );
+        if (!resolvedTicketId) {
+          const explicitSeatTierIds = [dbSeat.ticket_type_id, dbSeat.ticket_id].filter(
+            (value): value is string => typeof value === "string" && value.length > 0
+          );
+          if (explicitSeatTierIds.some((id) => !ticketMap.has(id))) {
+            return NextResponse.json(
+              {
+                error: "The seat ticket tier does not belong to this event.",
+                code: "SEAT_TIER_NOT_IN_EVENT",
+              },
+              { status: 422 }
+            );
+          }
+          return NextResponse.json(
+            {
+              error: "A ticket tier could not be resolved for this seat.",
+              code: "SEAT_TIER_UNRESOLVED",
+            },
+            { status: 422 }
+          );
+        }
         const ticketObj = ticketMap.get(resolvedTicketId);
-        const resolvedTicketName = ticketObj?.name || "Standard";
+        if (!ticketObj) {
+          return NextResponse.json(
+            {
+              error: "The seat ticket tier does not belong to this event.",
+              code: "SEAT_TIER_NOT_IN_EVENT",
+            },
+            { status: 422 }
+          );
+        }
+        if (clientSeat.ticketId != null && clientSeat.ticketId !== resolvedTicketId) {
+          return NextResponse.json(
+            {
+              error: "The selected seat ticket tier does not match the event seat.",
+              code: "SEAT_TIER_MISMATCH",
+            },
+            { status: 409 }
+          );
+        }
+        const resolvedTicketName = ticketObj.name || "Standard";
 
         const label = formatSeatLabel(dbSeat);
 

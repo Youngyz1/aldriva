@@ -768,7 +768,16 @@
     "manifestGroupMemories": "Memories",
     "manifestShowMemories": "Show guest memories on this invitation",
     "manifestShowMemoriesHelper": "Only photos you approved appear.",
-    "manifestShowMemoriesNoApprovalWarning": "Approval is disabled for this event, so unreviewed photos will appear if the gallery is shown."
+    "manifestShowMemoriesNoApprovalWarning": "Approval is disabled for this event, so unreviewed photos will appear if the gallery is shown.",
+    "ticketCheckoutErrors": {
+      "generic": "We couldn't complete ticket checkout. Please refresh and try again.",
+      "seatNotInEvent": "That seat is no longer available for this event. Please choose another seat.",
+      "ticketTiersUnavailable": "Ticket options couldn't be loaded. Please try again.",
+      "seatTierUnresolved": "We couldn't confirm the ticket type for this seat. Refresh the page or contact the event organizer.",
+      "seatTierNotInEvent": "This seat is linked to a ticket type that isn't available for this event. Contact the event organizer.",
+      "seatTierMismatch": "The ticket type for this seat changed. Please review your selection and try again.",
+      "multiSeatCheckoutUnsupported": "This payment option supports one assigned seat at a time. Please choose one seat or use another checkout option."
+    }
   },
   "Fundraisers": {
     "title": "Fundraisers",

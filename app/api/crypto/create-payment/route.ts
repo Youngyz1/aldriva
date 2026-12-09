@@ -5,7 +5,10 @@ import { createSupabaseServer } from "@/lib/supabase-server";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { tagCryptoOrderId, getNowPaymentsConfig } from "@/lib/cryptoPayment";
 import { getSiteUrl } from "@/lib/site-url";
-import { resolveTicketCheckoutPricing } from "@/lib/ticket-pricing";
+import {
+  hasUnsupportedMultiSeatCheckout,
+  resolveTicketCheckoutPricing,
+} from "@/lib/ticket-pricing";
 import { formatMinorToMajor, parseMajorToMinor } from "@/lib/currency.mjs";
 
 if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -129,6 +132,16 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "eventId is required for ticket purchases." }, { status: 400 });
       }
 
+      if (hasUnsupportedMultiSeatCheckout(seats, seatId, quantity)) {
+        return NextResponse.json(
+          {
+            error: "This checkout supports one assigned seat at a time. Please choose one seat or use another checkout option.",
+            code: "MULTI_SEAT_CHECKOUT_UNSUPPORTED",
+          },
+          { status: 409 }
+        );
+      }
+
       // SECURITY: the client MUST NOT set the ticket price. Re-derive the
       // authoritative total from the database (tier → seat → section pricing,
       // plus event/ticket/seat relationship and inventory checks). A
@@ -141,7 +154,10 @@ export async function POST(req: NextRequest) {
       });
 
       if (!pricing.ok) {
-        return NextResponse.json({ error: pricing.error }, { status: pricing.status });
+        return NextResponse.json(
+          { error: pricing.error, ...(pricing.code ? { code: pricing.code } : {}) },
+          { status: pricing.status }
+        );
       }
 
       if (pricing.totalCents <= 0) {

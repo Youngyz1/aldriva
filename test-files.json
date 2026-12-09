@@ -99,6 +99,7 @@
   "lib/dashboard/__tests__/phase6f-workspace.test.cjs",
   "lib/dashboard/__tests__/phase7-form-frames.test.cjs",
   "lib/__tests__/multi-seat-checkout.test.cjs",
+  "lib/__tests__/ticket-tier-server-check.test.cjs",
   "lib/__tests__/ticket-design-system.test.cjs",
   "lib/__tests__/ticket-checkout-selection.test.cjs",
   "lib/__tests__/offline-scanner-system.test.cjs",

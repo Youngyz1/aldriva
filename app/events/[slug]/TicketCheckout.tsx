@@ -65,6 +65,46 @@ type VenueLayout = {
 
 type Step = "tickets" | "seats" | "review";
 
+type TicketCheckoutErrorCode =
+  | "SEAT_NOT_IN_EVENT"
+  | "TICKET_TIERS_UNAVAILABLE"
+  | "SEAT_TIER_UNRESOLVED"
+  | "SEAT_TIER_NOT_IN_EVENT"
+  | "SEAT_TIER_MISMATCH"
+  | "MULTI_SEAT_CHECKOUT_UNSUPPORTED";
+
+type TicketCheckoutErrorMessages = {
+  generic: string;
+} & Record<TicketCheckoutErrorCode, string>;
+
+const TICKET_CHECKOUT_ERROR_CODES: readonly TicketCheckoutErrorCode[] = [
+  "SEAT_NOT_IN_EVENT",
+  "TICKET_TIERS_UNAVAILABLE",
+  "SEAT_TIER_UNRESOLVED",
+  "SEAT_TIER_NOT_IN_EVENT",
+  "SEAT_TIER_MISMATCH",
+  "MULTI_SEAT_CHECKOUT_UNSUPPORTED",
+];
+
+function ticketCheckoutErrorMessage(
+  payload: unknown,
+  messages: TicketCheckoutErrorMessages
+): string {
+  const response =
+    payload && typeof payload === "object"
+      ? (payload as { code?: unknown; error?: unknown })
+      : null;
+  const candidate =
+    response?.code ?? response?.error ?? (typeof payload === "string" ? payload : null);
+  if (
+    typeof candidate === "string" &&
+    TICKET_CHECKOUT_ERROR_CODES.includes(candidate as TicketCheckoutErrorCode)
+  ) {
+    return messages[candidate as TicketCheckoutErrorCode];
+  }
+  return messages.generic;
+}
+
 const FALLBACK_BANNER =
   "https://images.unsplash.com/photo-1501386761578-eac5c94b800a?q=80&w=800&auto=format&fit=crop";
 
@@ -76,6 +116,7 @@ export default function TicketCheckout({
   lowestPrice,
   defaultCountry,
   ticketTierSelectionRequiredMessage,
+  ticketCheckoutErrorMessages,
 }: {
   event: Event;
   tickets: Ticket[];
@@ -83,6 +124,7 @@ export default function TicketCheckout({
   /** Server-resolved visitor country (see lib/request-geo.ts) for the Stripe PaymentElement's billing address default. */
   defaultCountry?: string;
   ticketTierSelectionRequiredMessage: string;
+  ticketCheckoutErrorMessages: TicketCheckoutErrorMessages;
 }) {
   const searchParams = useSearchParams();
   const [isOpen, setIsOpen] = useState(false);
@@ -334,10 +376,10 @@ export default function TicketCheckout({
         // Skip only when EVERY contested seat has a live hold entry from this
         // buyer (their own hold is still active, so the re-hold 409s). The
         // server revalidates authoritatively at intent creation below.
-        if (allLiveHolds(unavailable, myHeldIds, Date.now())) {
-          alert("Your seats are still on hold — continuing to payment.");
-        } else {
-          alert(data.error || "Some seats are no longer available. Please re-select.");
+        if (!allLiveHolds(unavailable, myHeldIds, Date.now())) {
+          setValidationError(
+            ticketCheckoutErrorMessage(data, ticketCheckoutErrorMessages)
+          );
           setPreparingPayment(false);
           setStep("seats");
           return;
@@ -400,7 +442,9 @@ export default function TicketCheckout({
       setPaymentIntentId(piId);
       setQrCode(data.qrCode ?? null);
     } else {
-      alert("Could not initialise payment. Please try again.");
+      setValidationError(
+        ticketCheckoutErrorMessage(data, ticketCheckoutErrorMessages)
+      );
     }
     setPreparingPayment(false);
   }
@@ -426,7 +470,9 @@ export default function TicketCheckout({
         });
         if (!res.ok) {
           const data = await res.json();
-          alert(data.error || "Some seats are no longer available. Please re-select.");
+          setCryptoError(
+            ticketCheckoutErrorMessage(data, ticketCheckoutErrorMessages)
+          );
           setIsRedirecting(false);
           setStep("seats");
           return;
@@ -479,13 +525,13 @@ export default function TicketCheckout({
 
       const data = await res.json();
       if (!res.ok || !data.paymentUrl) {
-        throw new Error(data.error || "Could not start the crypto payment.");
+        throw new Error(
+          ticketCheckoutErrorMessage(data, ticketCheckoutErrorMessages)
+        );
       }
       window.location.href = data.paymentUrl;
     } catch (err) {
-      setCryptoError(
-        err instanceof Error ? err.message : "Could not initialise crypto payment."
-      );
+      setCryptoError(err instanceof Error ? err.message : ticketCheckoutErrorMessages.generic);
       setIsRedirecting(false);
     }
   }
@@ -576,6 +622,12 @@ export default function TicketCheckout({
       }),
     });
     const data = await res.json();
+    if (!res.ok) {
+      setValidationError(
+        ticketCheckoutErrorMessage(data, ticketCheckoutErrorMessages)
+      );
+      return;
+    }
     if (data.url) {
       window.location.href = data.url;
     } else {
