@@ -27,7 +27,17 @@ import {
   type RentalSearchParams,
 } from "@/lib/rental-search-rules.mjs";
 import {
-  BUSINESS_PROFILE_OFFERING_LIMIT,
+  buildCatalogPageHref,
+  catalogValuesEqual,
+  getCatalogHiddenParams,
+  matchesCatalogSearch,
+  paginateCatalogResults,
+  parseCatalogSectionParams,
+  uniqueCatalogValues,
+  type CatalogHiddenParam,
+  type CatalogSection,
+} from "@/lib/catalog-search-rules.mjs";
+import {
   BUSINESS_PROFILE_RENTAL_LIMIT,
   buildBusinessProfileOfferingAction,
   buildBusinessProfileHref,
@@ -64,7 +74,24 @@ export interface BusinessProfileOffering {
 export interface BusinessProfileOfferingGroup {
   type: BusinessProfileOfferingType;
   items: BusinessProfileOffering[];
+  filters?: BusinessProfileOfferingFilters;
   rentalSearch?: RentalSearchView;
+}
+
+export interface BusinessProfileOfferingFilters {
+  q: string;
+  city: string;
+  category: string;
+  page: number;
+  totalCount: number;
+  totalPages: number;
+  categories: string[];
+  cities: string[];
+  hiddenParams: CatalogHiddenParam[];
+  action: string;
+  resetHref: string;
+  previousHref: string | null;
+  nextHref: string | null;
 }
 
 export interface RentalSearchView {
@@ -85,6 +112,8 @@ export interface RentalSearchView {
 
 type ContactAction = { kind: string; href: string | null };
 type WebsiteInfo = { slug: string; publishedPages: string[]; currency: string | null } | null;
+type CatalogEntry = { offering: BusinessProfileOffering; searchFields: string[]; category?: string | null; city?: string | null };
+type CatalogSearchSource = Record<string, string | string[] | undefined>;
 
 function isMissingSchema(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -219,19 +248,66 @@ async function getWebsite(admin: ReturnType<typeof createSupabaseAdmin>, organiz
   }
 }
 
+function makeCatalogGroup(
+  type: CatalogSection,
+  entries: CatalogEntry[],
+  sourceParams: CatalogSearchSource,
+  pathname: string,
+): BusinessProfileOfferingGroup | null {
+  if (!entries.length) return null;
+  const categories = uniqueCatalogValues(entries.map((entry) => entry.category ?? ""));
+  const cities = type === "services" ? uniqueCatalogValues(entries.map((entry) => entry.city ?? "")) : [];
+  const parsed = parseCatalogSectionParams(sourceParams, type);
+  const selectedCategory = parsed.category
+    ? categories.find((value) => catalogValuesEqual(value, parsed.category)) ?? ""
+    : "";
+  const selectedCity = parsed.city
+    ? cities.find((value) => catalogValuesEqual(value, parsed.city)) ?? ""
+    : "";
+  const filtered = entries.filter((entry) =>
+    matchesCatalogSearch(parsed.q, entry.searchFields) &&
+    (!selectedCategory || catalogValuesEqual(entry.category, selectedCategory)) &&
+    (!selectedCity || catalogValuesEqual(entry.city, selectedCity)),
+  );
+  const result = paginateCatalogResults(filtered.map((entry) => entry.offering), parsed.page);
+  const currentFilters = { q: parsed.q, city: selectedCity, category: selectedCategory, page: result.page };
+  const pageHref = (page: number) => buildCatalogPageHref(sourceParams, type, currentFilters, page, {
+    pathname,
+    anchor: type,
+  });
+  return {
+    type,
+    items: result.items,
+    filters: {
+      ...currentFilters,
+      totalCount: result.totalCount,
+      totalPages: result.totalPages,
+      categories,
+      cities,
+      hiddenParams: getCatalogHiddenParams(sourceParams, type),
+      action: `${pathname}#${type}`,
+      resetHref: buildCatalogPageHref(sourceParams, type, { q: "", city: "", category: "", page: 1 }, 1, {
+        pathname,
+        anchor: type,
+      }),
+      previousHref: result.page > 1 ? pageHref(result.page - 1) : null,
+      nextHref: result.page < result.totalPages ? pageHref(result.page + 1) : null,
+    },
+  };
+}
+
 async function getProducts(admin: ReturnType<typeof createSupabaseAdmin>, businessId: string, options: {
   locale: string; website: WebsiteInfo; contactActions: ContactAction[]; enquiryMessage: (name: string) => string;
-}) {
+}, searchParams: CatalogSearchSource, pathname: string): Promise<BusinessProfileOfferingGroup | null> {
   try {
     const { data, error } = await admin
       .from("products")
-      .select("id, business_id, name, slug, description, images, cover_image_url, photo_details, status, stock_quantity")
+      .select("id, business_id, name, slug, description, category, images, cover_image_url, photo_details, status")
       .eq("business_id", businessId)
       .in("status", ["active", "out_of_stock"])
-      .order("created_at", { ascending: false })
-      .limit(BUSINESS_PROFILE_OFFERING_LIMIT);
-    if (error || !Array.isArray(data)) return [];
-    return data.flatMap((row: Record<string, unknown>) => {
+      .order("created_at", { ascending: false });
+    if (error || !Array.isArray(data)) return null;
+    const entries = data.flatMap((row: Record<string, unknown>) => {
       const sourceImages = Array.isArray(row.images) ? row.images : [];
       const photoUrls = buildPublicItemPhotoUrls(sourceImages, row.cover_image_url);
       const photoDetails = buildPublicItemPhotoDetails(row.photo_details, photoUrls);
@@ -248,10 +324,15 @@ async function getProducts(admin: ReturnType<typeof createSupabaseAdmin>, busine
         enquiryMessage: options.enquiryMessage,
         availability: row.status === "out_of_stock" ? "soldOut" : "available",
       });
-      return offering ? [offering] : [];
+      return offering ? [{
+        offering,
+        category: typeof row.category === "string" ? row.category : null,
+        searchFields: [row.name, row.description].filter((value): value is string => typeof value === "string"),
+      }] : [];
     });
+    return makeCatalogGroup("products", entries, searchParams, pathname);
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -261,7 +342,9 @@ async function getServices(
     businessLocation?: { address?: string | null; city?: string | null; state?: string | null; country?: string | null };
     website: WebsiteInfo; contactActions: ContactAction[]; locale: string; enquiryMessage: (name: string) => string;
   },
-) {
+  searchParams: CatalogSearchSource,
+  pathname: string,
+): Promise<BusinessProfileOfferingGroup | null> {
   try {
     const select = "id, slug, title, category_id, summary, description, price, image_url, image_urls, photo_details, hero_image_url, location_label, address_line, city, region, country, latitude, longitude, position, is_active";
     const result = await admin
@@ -269,8 +352,7 @@ async function getServices(
       .select(select)
       .eq("organizer_id", organizerId)
       .eq("is_active", true)
-      .order("position", { ascending: true })
-      .limit(BUSINESS_PROFILE_OFFERING_LIMIT);
+      .order("position", { ascending: true });
     let serviceRows = result.data as Record<string, unknown>[] | null;
     let serviceError = result.error;
     if (result.error && isMissingSchema(result.error)) {
@@ -278,12 +360,11 @@ async function getServices(
         .from("services")
         .select("id, slug, title, price, image_url, is_active")
         .eq("organizer_id", organizerId)
-        .eq("is_active", true)
-        .limit(BUSINESS_PROFILE_OFFERING_LIMIT);
+        .eq("is_active", true);
       serviceRows = fallback.data as Record<string, unknown>[] | null;
       serviceError = fallback.error;
     }
-    if (serviceError || !Array.isArray(serviceRows)) return [];
+    if (serviceError || !Array.isArray(serviceRows)) return null;
     const { data: mainBranch } = await admin
       .from("business_branches")
       .select("address, city, state, country")
@@ -294,26 +375,35 @@ async function getServices(
     const categoryIds = [...new Set(serviceRows.flatMap((row: Record<string, unknown>) =>
       typeof row.category_id === "string" ? [row.category_id] : [],
     ))];
-    const categorySlugs = new Map<string, string>();
+    const serviceCategories = new Map<string, { slug: string | null; name: string | null }>();
     if (categoryIds.length) {
       try {
         const categories = await admin
           .from("service_categories")
-          .select("id, slug, is_active")
+          .select("id, slug, name, is_active")
           .eq("organizer_id", organizerId)
-          .eq("is_active", true)
           .in("id", categoryIds);
         if (!categories.error && Array.isArray(categories.data)) {
           for (const category of categories.data) {
-            if (typeof category.id === "string" && typeof category.slug === "string") categorySlugs.set(category.id, category.slug);
+            if (typeof category.id === "string") serviceCategories.set(category.id, {
+              slug: typeof category.slug === "string" ? category.slug : null,
+              name: typeof category.name === "string" ? category.name : null,
+            });
           }
         }
       } catch {
         // Service cards remain visible; a missing category only disables its direct route.
       }
     }
-    return serviceRows.flatMap((row: Record<string, unknown>) => {
+    const entries = serviceRows.flatMap((row: Record<string, unknown>) => {
       const categoryId = typeof row.category_id === "string" ? row.category_id : null;
+      const category = categoryId ? serviceCategories.get(categoryId) : null;
+      const categoryName = category?.name ?? null;
+      const branch = mainBranch as Record<string, unknown> | null;
+      const city = cleanText(row.city) || cleanText(branch?.city) || cleanText(options.businessLocation?.city);
+      const region = cleanText(row.region) || cleanText(branch?.state) || cleanText(options.businessLocation?.state);
+      const country = cleanText(row.country) || cleanText(branch?.country) || cleanText(options.businessLocation?.country);
+      const resolvedCity = resolveRentalVehicleLocation({ city, region, country }, null, null);
       const amount = row.price;
       const photoUrls = buildPublicItemPhotoUrls(
         [...(Array.isArray(row.image_urls) ? row.image_urls : []), row.hero_image_url],
@@ -324,7 +414,7 @@ async function getServices(
         image: photoUrls[0] || null,
         photoUrls,
         photoDetails,
-        location: resolveRentalVehicleLocation(row, mainBranch, options.businessLocation ?? null),
+        location: resolvedCity,
         description: row.summary || row.description,
         amount,
         siteCurrency: options.website?.currency ?? null,
@@ -334,12 +424,19 @@ async function getServices(
         enquiryMessage: options.enquiryMessage,
         availability: "available",
         categoryId,
-        categorySlug: categoryId ? categorySlugs.get(categoryId) : null,
+        categorySlug: category?.slug,
       });
-      return offering ? [offering] : [];
+      const location = resolvedCity;
+      return offering ? [{
+        offering,
+        city: location,
+        searchFields: [row.title, row.summary, categoryName, location]
+          .filter((value): value is string => typeof value === "string"),
+      }] : [];
     });
+    return makeCatalogGroup("services", entries, searchParams, pathname);
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -347,7 +444,9 @@ async function getMenuItems(
   admin: ReturnType<typeof createSupabaseAdmin>, organizerId: string, options: {
     website: WebsiteInfo; contactActions: ContactAction[]; locale: string; enquiryMessage: (name: string) => string;
   },
-) {
+  searchParams: CatalogSearchSource,
+  pathname: string,
+): Promise<BusinessProfileOfferingGroup | null> {
   try {
     const sectionsResult = await admin
       .from("menu_sections")
@@ -355,7 +454,7 @@ async function getMenuItems(
       .eq("organizer_id", organizerId)
       .eq("is_active", true)
       .order("position", { ascending: true });
-    if (sectionsResult.error || !Array.isArray(sectionsResult.data) || !sectionsResult.data.length) return [];
+    if (sectionsResult.error || !Array.isArray(sectionsResult.data) || !sectionsResult.data.length) return null;
     const sectionNames = new Map<string, string>();
     for (const section of sectionsResult.data) {
       if (typeof section.id === "string" && typeof section.name === "string") sectionNames.set(section.id, section.name);
@@ -367,10 +466,10 @@ async function getMenuItems(
       .eq("organizer_id", organizerId)
       .in("section_id", sectionIds)
       .eq("is_active", true)
-      .order("position", { ascending: true })
-      .limit(BUSINESS_PROFILE_OFFERING_LIMIT);
-    if (itemsResult.error || !Array.isArray(itemsResult.data)) return [];
-    return itemsResult.data.flatMap((row: Record<string, unknown>) => {
+      .order("position", { ascending: true });
+    if (itemsResult.error || !Array.isArray(itemsResult.data)) return null;
+    const entries = itemsResult.data.flatMap((row: Record<string, unknown>) => {
+      const sectionName = typeof row.section_id === "string" ? sectionNames.get(row.section_id) ?? null : null;
       const promo = Number(row.promo_price);
       const regular = Number(row.price);
       const amount = Number.isFinite(promo) && promo > 0 && (!Number.isFinite(regular) || promo < regular)
@@ -390,12 +489,17 @@ async function getMenuItems(
         contactActions: options.contactActions,
         enquiryMessage: options.enquiryMessage,
         availability: row.is_sold_out === true ? "soldOut" : "available",
-        eyebrow: typeof row.section_id === "string" ? sectionNames.get(row.section_id) : null,
+        eyebrow: sectionName,
       });
-      return offering ? [offering] : [];
+      return offering ? [{
+        offering,
+        category: sectionName,
+        searchFields: [row.name, row.description].filter((value): value is string => typeof value === "string"),
+      }] : [];
     });
+    return makeCatalogGroup("menu", entries, searchParams, pathname);
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -706,8 +810,9 @@ export async function getBusinessProfileOfferings(options: {
   contactActions: ContactAction[];
   enquiryMessage: (name: string) => string;
   businessLocation?: { address?: string | null; city?: string | null; state?: string | null; country?: string | null };
+  searchParams?: CatalogSearchSource;
+  catalogPath?: string;
   businessTimezone?: string | null;
-  searchParams?: Record<string, string | string[] | undefined>;
 }): Promise<BusinessProfileOfferingGroup[]> {
   let admin: ReturnType<typeof createSupabaseAdmin>;
   try {
@@ -726,23 +831,25 @@ export async function getBusinessProfileOfferings(options: {
     locale: options.locale,
     enquiryMessage: options.enquiryMessage,
   };
+  const searchParams = options.searchParams ?? {};
+  const catalogPath = options.catalogPath ?? "";
   const [products, services, menu, rentalsResult] = await Promise.all([
-    getProducts(admin, options.businessId, shared),
-    options.organizerId ? getServices(admin, options.organizerId, shared) : Promise.resolve([]),
-    options.organizerId ? getMenuItems(admin, options.organizerId, shared) : Promise.resolve([]),
+    getProducts(admin, options.businessId, shared, searchParams, catalogPath),
+    options.organizerId ? getServices(admin, options.organizerId, shared, searchParams, catalogPath) : Promise.resolve(null),
+    options.organizerId ? getMenuItems(admin, options.organizerId, shared, searchParams, catalogPath) : Promise.resolve(null),
     options.organizerId ? getRentals(admin, options.organizerId, options.businessId, {
       ...shared,
       businessLocation: options.businessLocation,
       businessTimezone: options.businessTimezone,
-      searchParams: options.searchParams,
+      searchParams,
     }) : Promise.resolve(null),
   ]);
 
-  const groups: BusinessProfileOfferingGroup[] = [
-    { type: "products" as const, items: products },
-    { type: "services" as const, items: services },
-    { type: "menu" as const, items: menu },
-    ...(rentalsResult ? [{ type: "rentals" as const, items: rentalsResult.items, rentalSearch: rentalsResult.rentalSearch }] : []),
-  ];
-  return groups.filter((group) => group.items.length > 0 || (group.type === "rentals" && Boolean(group.rentalSearch)));
+  const groups: BusinessProfileOfferingGroup[] = ([
+    products,
+    services,
+    menu,
+    rentalsResult ? { type: "rentals" as const, items: rentalsResult.items, rentalSearch: rentalsResult.rentalSearch } : null,
+  ]).filter((group): group is BusinessProfileOfferingGroup => Boolean(group));
+  return groups.filter((group) => group.items.length > 0 || Boolean(group.filters) || (group.type === "rentals" && Boolean(group.rentalSearch)));
 }

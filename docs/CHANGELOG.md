@@ -1,3 +1,9 @@
+## [2026-12-09] - Business profile service, product, and menu search
+
+- Added independent city, text, and category search with anchored pagination for business profile services, products, and menu items. Search preserves other section filters and rental query parameters.
+- Public profile location and directions now expose only the resolved city, region, or country label; street addresses are omitted.
+- Added English/French filter messages and regression tests for normalization, location fallback, ordering, limits, privacy, and server/client boundaries.
+
 ## [2026-12-09] - R4a business-profile rental search
 
 - Added server-read GET filters for resolved city, rental dates, category, make, transmission, passenger capacity, text, and paging. Candidates are filtered before the 48-result cap and paged 24 at a time; the native form, result count, empty state, and EN/FR copy work without JavaScript.

@@ -3,8 +3,10 @@ import Link from "next/link";
 import { IconMapPin } from "@tabler/icons-react";
 import { PhotoGallery } from "@/components/shared/PhotoGallery";
 import { buildPhotoGalleryPhotos } from "@/lib/item-photo-gallery.mjs";
+import { appendCatalogParamsToHref } from "@/lib/catalog-search-rules.mjs";
 import type {
   BusinessProfileOffering,
+  BusinessProfileOfferingFilters,
   BusinessProfileOfferingGroup,
   RentalSearchView,
 } from "@/lib/business-profile-offerings";
@@ -34,10 +36,25 @@ type Labels = {
   location: string;
   categoryFilter: string;
   allCategories: string;
-  makeFilter: string;
-  allMakes: string;
+  searchLabel: string;
+  rentalSearchLabel: string;
+  rentalApplyFilters: string;
+  rentalResetFilters: string;
+  rentalChangeFilters: string;
+  rentalResultCount: string;
+  serviceSearchLabel: string;
   cityFilter: string;
   allCities: string;
+  applyFilters: string;
+  resetFilters: string;
+  changeFilters: string;
+  noResults: string;
+  resultCount: string;
+  pageOf: string;
+  previousPage: string;
+  nextPage: string;
+  makeFilter: string;
+  allMakes: string;
   startDate: string;
   endDate: string;
   transmissionFilter: string;
@@ -49,24 +66,17 @@ type Labels = {
   fourPassengers: string;
   fivePassengers: string;
   sevenPassengers: string;
-  searchLabel: string;
-  applyFilters: string;
-  resetFilters: string;
-  changeFilters: string;
   emptyResults: string;
-  resultCount: string;
   first48Shown: string;
   availabilityConfirmed: string;
   invalidDates: string;
-  previousPage: string;
-  nextPage: string;
-  pageOf: string;
 };
 
 interface Props {
   groups: BusinessProfileOfferingGroup[];
   businessName: string;
   logoUrl: string | null;
+  rentalHiddenParams: Array<{ name: string; value: string }>;
   labels: Labels;
 }
 
@@ -76,6 +86,12 @@ const TYPE_LABEL: Record<BusinessProfileOfferingGroup["type"], "products" | "ser
   menu: "menu",
   rentals: "rentals",
 };
+
+const FILTER_NAMES = {
+  products: { q: "prd_q", category: "prd_category" },
+  services: { q: "svc_q", city: "svc_city" },
+  menu: { q: "menu_q", category: "menu_category" },
+} as const;
 
 function availabilityLabel(item: BusinessProfileOffering, labels: Labels) {
   if (item.availability === "soldOut") return labels.soldOut;
@@ -93,6 +109,14 @@ function actionLabel(item: BusinessProfileOffering, labels: Labels) {
     case "whatsapp": return labels.enquireWhatsApp;
     case "call": return labels.callToEnquire;
   }
+}
+
+function resultCountLabel(filters: BusinessProfileOfferingFilters, labels: Labels) {
+  return labels.resultCount.replace("{count}", String(filters.totalCount));
+}
+
+function pageLabel(filters: BusinessProfileOfferingFilters, labels: Labels) {
+  return labels.pageOf.replace("{page}", String(filters.page)).replace("{pages}", String(filters.totalPages));
 }
 
 function ActionLink({ item, labels }: { item: BusinessProfileOffering; labels: Labels }) {
@@ -169,11 +193,16 @@ function selectClass() {
   return "min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 text-sm text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2";
 }
 
-function RentalSearchForm({ search, labels }: { search: RentalSearchView; labels: Labels }) {
+function RentalSearchForm({ search, labels, hiddenParams }: {
+  search: RentalSearchView;
+  labels: Labels;
+  hiddenParams: Array<{ name: string; value: string }>;
+}) {
   const { filters } = search;
   return (
     <>
-      <form id="rental-search-filter-form" action={search.actionHref} method="get" className="mt-5 border-b border-zinc-200 pb-5">
+      <form id="rental-search-filter-form" action={`${search.actionHref}#rentals`} method="get" className="mt-5 border-b border-zinc-200 pb-5">
+        {hiddenParams.map((param, index) => <input key={`${param.name}-${index}`} type="hidden" name={param.name} value={param.value} />)}
         <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="flex min-w-0 flex-col gap-1.5 text-sm font-semibold text-zinc-800">
             {labels.cityFilter}
@@ -222,18 +251,18 @@ function RentalSearchForm({ search, labels }: { search: RentalSearchView; labels
             </select>
           </label>
           <label className="flex min-w-0 flex-col gap-1.5 text-sm font-semibold text-zinc-800">
-            {labels.searchLabel}
+            {labels.rentalSearchLabel}
             <input name="q" type="search" maxLength={80} defaultValue={filters.q} className={selectClass()} />
           </label>
         </div>
         {search.dateError && <p role="alert" className="mt-3 text-sm font-medium text-red-700">{labels.invalidDates}</p>}
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-xl bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2">{labels.applyFilters}</button>
-          <Link href={search.actionHref} className="inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold text-zinc-700 underline decoration-zinc-400 underline-offset-4 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2">{labels.resetFilters}</Link>
+          <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-xl bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2">{labels.rentalApplyFilters}</button>
+          <Link href={appendCatalogParamsToHref(search.actionHref, hiddenParams, "rentals")} className="inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold text-zinc-700 underline decoration-zinc-400 underline-offset-4 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2">{labels.rentalResetFilters}</Link>
         </div>
       </form>
       <div className="mt-5 space-y-1" aria-live="polite" aria-atomic="true">
-        <p className="text-sm font-semibold text-zinc-900">{labels.resultCount.replace("{count}", String(search.resultCount))}</p>
+        <p className="text-sm font-semibold text-zinc-900">{labels.rentalResultCount.replace("{count}", String(search.resultCount))}</p>
         {search.hasMore && <p className="text-sm text-zinc-600">{labels.first48Shown.replace("{count}", String(search.displayCount))}</p>}
         <p className="text-sm text-zinc-600">{labels.availabilityConfirmed}</p>
       </div>
@@ -241,19 +270,23 @@ function RentalSearchForm({ search, labels }: { search: RentalSearchView; labels
   );
 }
 
-function RentalEmptyState({ search, labels }: { search: RentalSearchView; labels: Labels }) {
+function RentalEmptyState({ search, labels, hiddenParams }: {
+  search: RentalSearchView;
+  labels: Labels;
+  hiddenParams: Array<{ name: string; value: string }>;
+}) {
   return (
     <div className="mt-5 border-t border-dashed border-zinc-300 py-8">
       <p className="text-base font-semibold text-zinc-900">{labels.emptyResults}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <a href="#rental-search-filter-form" className="inline-flex min-h-11 items-center justify-center rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2">{labels.changeFilters}</a>
-        <Link href={search.actionHref} className="inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold text-zinc-700 underline decoration-zinc-400 underline-offset-4 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2">{labels.resetFilters}</Link>
+        <a href="#rental-search-filter-form" className="inline-flex min-h-11 items-center justify-center rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2">{labels.rentalChangeFilters}</a>
+        <Link href={appendCatalogParamsToHref(search.actionHref, hiddenParams, "rentals")} className="inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold text-zinc-700 underline decoration-zinc-400 underline-offset-4 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2">{labels.rentalResetFilters}</Link>
       </div>
     </div>
   );
 }
 
-export function BusinessProfileOfferingsSection({ groups, businessName, logoUrl, labels }: Props) {
+export function BusinessProfileOfferingsSection({ groups, businessName, logoUrl, rentalHiddenParams, labels }: Props) {
   if (!groups.length) return null;
 
   return (
@@ -262,29 +295,91 @@ export function BusinessProfileOfferingsSection({ groups, businessName, logoUrl,
       <div className="mt-5 space-y-10">
         {groups.map((group) => {
           const rentalSearch = group.type === "rentals" ? group.rentalSearch : undefined;
+          const filterNames = group.type === "rentals" ? null : FILTER_NAMES[group.type];
+          const emptyCatalog = group.filters?.totalCount === 0;
+          const emptyRental = Boolean(rentalSearch && group.items.length === 0);
           return (
-            <section key={group.type} aria-labelledby={`business-offerings-heading-${group.type}`}>
+            <section key={group.type} id={group.type} aria-labelledby={`business-offerings-heading-${group.type}`} className="scroll-mt-6">
               <h3 id={`business-offerings-heading-${group.type}`} className="mb-4 text-lg font-bold text-zinc-900">{labels[TYPE_LABEL[group.type]]}</h3>
-              {rentalSearch && <RentalSearchForm search={rentalSearch} labels={labels} />}
-              {group.type === "rentals" && rentalSearch && group.items.length === 0 ? (
-                <RentalEmptyState search={rentalSearch} labels={labels} />
-              ) : (
+              {group.filters && (
                 <>
-                  <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
-                    {group.items.map((item) => <OfferingCard key={item.id} item={item} businessName={businessName} logoUrl={logoUrl} labels={labels} />)}
-                  </div>
-                  {rentalSearch && rentalSearch.totalPages > 1 && (
-                    <nav aria-label={labels.rentals} className="mt-6 flex flex-wrap items-center justify-between gap-3">
-                      {rentalSearch.previousHref ? (
-                        <Link href={rentalSearch.previousHref} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2">{labels.previousPage}</Link>
-                      ) : <span />}
-                      <span className="text-sm text-zinc-600">{labels.pageOf.replace("{page}", String(rentalSearch.filters.page)).replace("{pages}", String(rentalSearch.totalPages))}</span>
-                      {rentalSearch.nextHref ? (
-                        <Link href={rentalSearch.nextHref} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2">{labels.nextPage}</Link>
-                      ) : <span />}
-                    </nav>
-                  )}
+                  <form method="get" action={group.filters.action} className="mb-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {group.filters.hiddenParams.map((param, index) => <input key={`${param.name}-${index}`} type="hidden" name={param.name} value={param.value} />)}
+                    <input type="hidden" name="_catalog_section" value={group.type} />
+                    <label htmlFor={`${group.type}-query`} className="flex min-w-0 flex-col gap-1 text-[15px] font-semibold text-foreground">
+                      {group.type === "services" ? labels.serviceSearchLabel : labels.searchLabel}
+                      <input
+                        id={`${group.type}-query`}
+                        type="search"
+                        name={filterNames?.q}
+                        defaultValue={group.filters.q}
+                        maxLength={80}
+                        className="min-h-11 w-full rounded-xl border border-input bg-background px-3 text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                    </label>
+                    {group.type === "services" && (
+                      <label htmlFor="services-city" className="flex min-w-0 flex-col gap-1 text-[15px] font-semibold text-foreground">
+                        {labels.cityFilter}
+                        <select id="services-city" name="svc_city" defaultValue={group.filters.city} className="min-h-11 w-full rounded-xl border border-input bg-background px-3 text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                          <option value="">{labels.allCities}</option>
+                          {group.filters.cities.map((city) => <option key={city} value={city}>{city}</option>)}
+                        </select>
+                      </label>
+                    )}
+                    {(group.type === "products" || group.type === "menu") && (
+                      <label htmlFor={`${group.type}-category`} className="flex min-w-0 flex-col gap-1 text-[15px] font-semibold text-foreground">
+                        {labels.categoryFilter}
+                        <select id={`${group.type}-category`} name={group.type === "products" ? FILTER_NAMES.products.category : FILTER_NAMES.menu.category} defaultValue={group.filters.category} className="min-h-11 w-full rounded-xl border border-input bg-background px-3 text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                          <option value="">{labels.allCategories}</option>
+                          {group.filters.categories.map((category) => <option key={category} value={category}>{category}</option>)}
+                        </select>
+                      </label>
+                    )}
+                    <div className="flex flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-3">
+                      <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">{labels.applyFilters}</button>
+                      <a href={group.filters.resetHref} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-4 text-sm font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">{labels.resetFilters}</a>
+                    </div>
+                  </form>
+                  <p aria-live="polite" aria-atomic="true" className="mb-4 text-sm text-zinc-600">{resultCountLabel(group.filters, labels)}</p>
                 </>
+              )}
+              {rentalSearch && <RentalSearchForm search={rentalSearch} labels={labels} hiddenParams={rentalHiddenParams} />}
+              {emptyRental && rentalSearch && <RentalEmptyState search={rentalSearch} labels={labels} hiddenParams={rentalHiddenParams} />}
+              {emptyCatalog && group.filters && (
+                <div className="space-y-3 py-4">
+                  <p className="text-sm text-zinc-700">{labels.noResults}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <a href={`#${group.type}-query`} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-4 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">{labels.changeFilters}</a>
+                    <a href={group.filters.resetHref} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-4 text-sm font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">{labels.resetFilters}</a>
+                  </div>
+                </div>
+              )}
+              {!emptyCatalog && !emptyRental && (
+                <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
+                  {group.items.map((item) => <OfferingCard key={item.id} item={item} businessName={businessName} logoUrl={logoUrl} labels={labels} />)}
+                </div>
+              )}
+              {group.filters && group.filters.totalPages > 1 && (
+                <nav aria-label={labels[TYPE_LABEL[group.type]]} className="mt-5 flex flex-wrap items-center justify-between gap-3">
+                  {group.filters.previousHref ? (
+                    <a href={group.filters.previousHref} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2">{labels.previousPage}</a>
+                  ) : <span />}
+                  <span aria-live="polite" className="text-sm text-zinc-600">{pageLabel(group.filters, labels)}</span>
+                  {group.filters.nextHref ? (
+                    <a href={group.filters.nextHref} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2">{labels.nextPage}</a>
+                  ) : <span />}
+                </nav>
+              )}
+              {rentalSearch && rentalSearch.totalPages > 1 && (
+                <nav aria-label={labels.rentals} className="mt-6 flex flex-wrap items-center justify-between gap-3">
+                  {rentalSearch.previousHref ? (
+                    <Link href={appendCatalogParamsToHref(rentalSearch.previousHref, rentalHiddenParams, "rentals")} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2">{labels.previousPage}</Link>
+                  ) : <span />}
+                  <span className="text-sm text-zinc-600">{labels.pageOf.replace("{page}", String(rentalSearch.filters.page)).replace("{pages}", String(rentalSearch.totalPages))}</span>
+                  {rentalSearch.nextHref ? (
+                    <Link href={appendCatalogParamsToHref(rentalSearch.nextHref, rentalHiddenParams, "rentals")} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-700 focus-visible:ring-offset-2">{labels.nextPage}</Link>
+                  ) : <span />}
+                </nav>
               )}
             </section>
           );

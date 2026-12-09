@@ -15,6 +15,8 @@ import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { buildBusinessProfileActions, getBusinessShareImage, validateBusinessTags } from "@/lib/business-profile-rules.mjs";
 import { formatBusinessTime, getBusinessDayKey, getBusinessOpeningStatus, isValidBusinessTimezone, parseBusinessGallery, parseBusinessOpeningHours, parseBusinessSocialLinks } from "@/lib/business-profile-details.mjs";
+import { resolveRentalVehicleLocation } from "@/lib/rental-public-vehicles.mjs";
+import { getCatalogHiddenParams } from "@/lib/catalog-search-rules.mjs";
 import { safeImageSrc } from "@/lib/image-url";
 import { compactJsonLd, jsonLdScriptValue } from "@/lib/structured-data";
 import { getSiteUrl } from "@/lib/site-url";
@@ -87,7 +89,6 @@ async function getBusinessBySlug(slug: string) {
     website: typeof business.website === "string" ? business.website : null,
     phone: typeof business.phone === "string" ? business.phone : null,
     email: typeof business.email === "string" ? business.email : null,
-    address: typeof business.address === "string" ? business.address : null,
     city: typeof business.city === "string" ? business.city : null,
     state: typeof business.state === "string" ? business.state : null,
     country: typeof business.country === "string" ? business.country : null,
@@ -138,7 +139,7 @@ export async function getBusinessProfileMetadata(slug: string): Promise<Metadata
 }
 
 export async function BusinessProfilePage({ params, searchParams }: Params) {
-  const [{ slug }, rentalSearchParams] = await Promise.all([params, searchParams]);
+  const [{ slug }, catalogSearchParams] = await Promise.all([params, searchParams]);
   const result = await getBusinessBySlug(slug);
   if (!result || ((result.isRestricted || result.isFlagged) && !result.isAuthorized)) notFound();
 
@@ -150,7 +151,8 @@ export async function BusinessProfilePage({ params, searchParams }: Params) {
     thu: t("hours.days.thu"), fri: t("hours.days.fri"), sat: t("hours.days.sat"), sun: t("hours.days.sun"),
   };
   const directoryHref = locale === "en" ? "/businesses" : "/" + locale + "/businesses";
-  const actions = buildBusinessProfileActions(business);
+  const businessCity = resolveRentalVehicleLocation(null, null, business);
+  const actions = buildBusinessProfileActions({ ...business, address: null, city: businessCity, state: null, country: null });
   const offerings = await getBusinessProfileOfferings({
     businessId: result.businessId,
     businessSlug: business.slug,
@@ -159,8 +161,9 @@ export async function BusinessProfilePage({ params, searchParams }: Params) {
     contactActions: actions,
     enquiryMessage: (name) => t("offerings.enquireMessage", { name }),
     businessLocation: { city: business.city, state: business.state, country: business.country },
+    searchParams: catalogSearchParams,
+    catalogPath: `${locale === "en" ? "" : `/${locale}`}/businesses/${encodeURIComponent(business.slug)}`,
     businessTimezone: business.timezone,
-    searchParams: rentalSearchParams,
   });
   const websiteAction = actions.find((action) => action.kind === "website");
   const shareImage = getBusinessShareImage(business.hero_image, business.logo);
@@ -183,9 +186,6 @@ export async function BusinessProfilePage({ params, searchParams }: Params) {
   const today = validTimezone ? getBusinessDayKey(new Date(), business.timezone) : null;
   const gallery = business.gallery ?? [];
   const socialLinks = business.social_links ?? {};
-  const fullAddress = [business.address, business.city, business.state, business.country]
-    .filter((part) => typeof part === "string" && part.trim())
-    .join(", ");
   const jsonLd = compactJsonLd({
     "@context": "https://schema.org",
     "@type": "LocalBusiness",
@@ -195,18 +195,15 @@ export async function BusinessProfilePage({ params, searchParams }: Params) {
     telephone: business.phone || undefined,
     email: business.email || undefined,
     url: websiteAction?.href || getSiteUrl() + "/businesses/" + business.slug,
-    address: {
+    address: businessCity ? {
       "@type": "PostalAddress",
-      streetAddress: business.address || undefined,
-      addressLocality: business.city || undefined,
-      addressRegion: business.state || undefined,
-      addressCountry: business.country || undefined,
-    },
+      addressLocality: businessCity,
+    } : undefined,
   });
   const directionsAction = actions.find((action) => action.kind === "directions");
   const hasContactDetails = Boolean(business.phone || business.email);
   const hasOwner = Boolean(ownerProfile?.display_name);
-  const hasContactSection = hasContactDetails || Boolean(fullAddress) || hasOwner;
+  const hasContactSection = hasContactDetails || Boolean(businessCity) || hasOwner;
   const hasProfileContent = Boolean(business.description.trim() || (openingHours && Object.keys(openingHours).length > 0) || gallery.length || Object.keys(socialLinks).length);
   const hasAsideContent = hasContactSection;
 
@@ -316,6 +313,7 @@ export async function BusinessProfilePage({ params, searchParams }: Params) {
           groups={offerings}
           businessName={business.name}
           logoUrl={logo}
+          rentalHiddenParams={getCatalogHiddenParams(catalogSearchParams, "rentals")}
           labels={{
             title: t("offerings.title"),
             products: t("offerings.products"),
@@ -341,10 +339,21 @@ export async function BusinessProfilePage({ params, searchParams }: Params) {
             location: t("location"),
             categoryFilter: t("offerings.categoryFilter"),
             allCategories: t("offerings.allCategories"),
-            makeFilter: t("offerings.makeFilter"),
-            allMakes: t("offerings.allMakes"),
+            searchLabel: t("offerings.searchLabel"),
+            rentalSearchLabel: t("offerings.rentalSearchLabel"),
+            serviceSearchLabel: t("offerings.serviceSearchLabel"),
             cityFilter: t("offerings.cityFilter"),
             allCities: t("offerings.allCities"),
+            applyFilters: t("offerings.applyFilters"),
+            resetFilters: t("offerings.resetFilters"),
+            changeFilters: t("offerings.changeFilters"),
+            noResults: t("offerings.noResults"),
+            resultCount: t.raw("offerings.resultCount") as string,
+            pageOf: t.raw("offerings.pageOf") as string,
+            previousPage: t("offerings.previousPage"),
+            nextPage: t("offerings.nextPage"),
+            makeFilter: t("offerings.makeFilter"),
+            allMakes: t("offerings.allMakes"),
             startDate: t("offerings.startDate"),
             endDate: t("offerings.endDate"),
             transmissionFilter: t("offerings.transmissionFilter"),
@@ -356,18 +365,14 @@ export async function BusinessProfilePage({ params, searchParams }: Params) {
             fourPassengers: t("offerings.fourPassengers"),
             fivePassengers: t("offerings.fivePassengers"),
             sevenPassengers: t("offerings.sevenPassengers"),
-            searchLabel: t("offerings.searchLabel"),
-            applyFilters: t("offerings.applyFilters"),
-            resetFilters: t("offerings.resetFilters"),
-            changeFilters: t("offerings.changeFilters"),
+            rentalApplyFilters: t("offerings.rentalApplyFilters"),
+            rentalResetFilters: t("offerings.rentalResetFilters"),
+            rentalChangeFilters: t("offerings.rentalChangeFilters"),
             emptyResults: t("offerings.emptyResults"),
-            resultCount: t.raw("offerings.resultCount") as string,
+            rentalResultCount: t.raw("offerings.rentalResultCount") as string,
             first48Shown: t.raw("offerings.first48Shown") as string,
             availabilityConfirmed: t("offerings.availabilityConfirmed"),
             invalidDates: t("offerings.invalidDates"),
-            previousPage: t("offerings.previousPage"),
-            nextPage: t("offerings.nextPage"),
-            pageOf: t.raw("offerings.pageOf") as string,
           }}
         />
 
@@ -426,10 +431,10 @@ export async function BusinessProfilePage({ params, searchParams }: Params) {
               </section>
             )}
 
-            {fullAddress && directionsAction?.href && (
+            {businessCity && directionsAction?.href && (
               <section aria-labelledby="business-location-heading" className={hasContactSection ? "mt-8 border-t border-zinc-200 pt-6" : ""}>
                 <h2 id="business-location-heading" className="text-lg font-bold text-zinc-950">{t("location")}</h2>
-                <p className="mt-3 text-base leading-6 text-zinc-700">{fullAddress}</p>
+                <p className="mt-3 text-base leading-6 text-zinc-700">{businessCity}</p>
                 <a href={directionsAction.href} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl border border-zinc-300 px-4 text-sm font-bold text-zinc-800 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 focus-visible:ring-offset-2">
                   {t("getDirections")}
                 </a>
