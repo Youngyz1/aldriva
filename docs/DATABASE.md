@@ -222,6 +222,9 @@ The following tables are planned for future phases (DO NOT create before respect
 | 311 | `migration_311_homepage_hero_requester_media.sql` | `migration_311_homepage_hero_requester_media_rollback.sql` | `20261206010000_migration_311_homepage_hero_requester_media.sql` | **Draft only; not applied.** Adds requester-owned processed media/title, accepted/published states, and a pending-request cap. Supabase forward mirror SHA-256 verified identical. |
 | 312 | migration_312_business_profile_fields.sql | migration_312_business_profile_fields_rollback.sql | 20261206020000_migration_312_business_profile_fields.sql | Draft only; not applied. Adds business hero image, alt text, and tags constrained to eight unique values of up to 30 characters. Existing RLS and grants are unchanged; the Supabase forward mirror is byte-identical. Live remote-ref fetch was unavailable during drafting. |
 | 317 | `migration_317_multi_photo_foundation.sql` | yes (fail-closed) | `20261208000000_migration_317_multi_photo_foundation.sql` | **Draft only; not applied.** Adds `vehicle_categories.photo_urls`, `menu_items.image_urls`, and `services.image_urls`; validates up to eight unique trimmed HTTPS URLs; backfills only valid legacy covers. Existing cover columns, RLS, and grants are unchanged. Local all-ref/worktree scan found 316 highest; live origin fetch failed. |
+| 318 | `migration_318_rental_pay_at_pickup.sql` | yes | `20261209000000_migration_318_rental_pay_at_pickup.sql` | Owner reports applied on staging (per register history). |
+| 319 | `migration_319_item_photo_details_location_booking_lookup.sql` | yes (fail-closed) | `20261209010000_migration_319_item_photo_details_location_booking_lookup.sql` | Authored/mirrored on staging. |
+| 320 | `migration_320_pos_busy_registers.sql` | yes (fail-closed) | `20261209020000_migration_320_pos_busy_registers.sql` | **Drafted, not applied.** Read-only `pos_list_busy_registers` (ids only, branch-aware, authenticated-only). Apply by hand to staging; picker busy-badge code depends on it. |
 
 **Catch-up note (updated 2026-12-06):** this table was last maintained through 219; rows 220-280 remain unbackfilled here (see `docs/HANDOFF.md` §6). Rows 307-311 are listed above. Migration 311 is a draft only and was not applied. The 2026-12-06 all-ref/worktree scan found 310 as latest before this assignment; 312 is next after a fresh scan.
 
@@ -272,4 +275,5 @@ Migration 315 adds `fundraisers.currency` with a USD default and a format CHECK,
 | 313 | `migration_313_business_profile_hours_gallery_social.sql` | yes | `20261207000000_migration_313_business_profile_hours_gallery_social.sql` | UNKNOWN |
 | 314 | `migration_314_bachs_claim_job_by_id.sql` | yes | `20261207010000_migration_314_bachs_claim_job_by_id.sql` | No — draft per `docs/HANDOFF.md` |
 | 315 | `migration_315_fundraiser_currency.sql` | yes | `20261207020000_migration_315_fundraiser_currency.sql` | No — draft |
+
 
