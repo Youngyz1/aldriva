@@ -2021,7 +2021,15 @@
       "timeZonePlaceholder": "Search time zones, for example Africa/Lagos",
       "timeZoneInvalid": "Choose a valid IANA time zone from the list.",
       "timeZoneDatabaseError": "The database rejected this time zone. Choose another IANA time zone.",
-      "days": { "mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday", "fri": "Friday", "sat": "Saturday", "sun": "Sunday" },
+      "days": {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday"
+      },
       "closed": "Closed",
       "open24": "Open 24 hours",
       "open24Help": "Saved as 00:00–23:59.",
@@ -2074,7 +2082,14 @@
       "title": "Social links",
       "help": "Add secure profile links. Only supported platform URLs will be saved.",
       "invalid": "Use an HTTPS profile link on the matching platform host.",
-      "platforms": { "facebook": "Facebook", "instagram": "Instagram", "x": "X", "tiktok": "TikTok", "youtube": "YouTube", "linkedin": "LinkedIn" }
+      "platforms": {
+        "facebook": "Facebook",
+        "instagram": "Instagram",
+        "x": "X",
+        "tiktok": "TikTok",
+        "youtube": "YouTube",
+        "linkedin": "LinkedIn"
+      }
     },
     "tagErrors": {
       "invalid": "Check the tag list and try again.",
@@ -2825,7 +2840,10 @@
     "receiptMethodCash": "Cash",
     "receiptMethodCard": "Card",
     "receiptMethodOther": "Other",
-    "receiptNotCompleted": "Not a completed sale"
+    "receiptNotCompleted": "Not a completed sale",
+    "saleReceiptLoading": "Preparing the receipt…",
+    "saleReceiptLoadError": "We could not load the receipt. You can still start a new sale.",
+    "saleReceiptRetry": "Try again"
   },
   "Workforce": {
     "wfTitle": "Workforce",
@@ -3264,6 +3282,23 @@
     "invalidTitle": "Enter an English title of 180 characters or fewer.",
     "invalidImage": "Choose a supported image no larger than 10 MB.",
     "publishFailed": "Could not publish this manual card. Try again."
+  },
+  "Receipt": {
+    "printButton": "PRINT",
+    "printAria": "Print receipt",
+    "hintPress": "Press print",
+    "hintPrinting": "Printing…",
+    "hintTear": "Pull to tear it off",
+    "paperAria": "Receipt. Pull it, or press Enter, to tear it off.",
+    "soundOn": "Turn sound on",
+    "soundOff": "Turn sound off",
+    "tearButton": "TEAR",
+    "thankYou": "THANK YOU",
+    "launcherButton": "Receipt",
+    "dockTitle": "Your receipt",
+    "close": "Close",
+    "downloading": "Your receipt is downloading.",
+    "downloadFailed": "We could not download the receipt. Try again."
   },
   "RentalBooking": {
     "backToProfile": "Back to business profile",
