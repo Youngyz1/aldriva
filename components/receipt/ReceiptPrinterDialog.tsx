@@ -46,7 +46,7 @@ export function ReceiptPrinterDialog({ open, onClose, content, onTear, onTorn, f
             <IconX size={18} aria-hidden="true" />
           </button>
 
-          <div className="[&_[aria-live=polite]]:!text-white">
+          <div>
             <AnimatedReceiptPrinter
               content={content}
               labels={labels}

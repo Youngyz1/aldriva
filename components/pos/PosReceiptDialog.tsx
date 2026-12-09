@@ -45,7 +45,7 @@ export function PosReceiptDialog({ businessId, saleId, open, onClose, changeDue 
             <IconX size={18} aria-hidden="true" />
           </button>
 
-          <div className="[&_[aria-live=polite]]:!text-white [&_[aria-live=polite]]:rounded-full [&_[aria-live=polite]]:bg-black/60 [&_[aria-live=polite]]:px-3 [&_[aria-live=polite]]:py-1">
+          <div>
             <PosSaleReceiptPrinter businessId={businessId} saleId={saleId} onDone={onClose} />
           </div>
         </div>

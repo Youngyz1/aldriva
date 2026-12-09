@@ -1,7 +1,7 @@
 export const STAGE_W = 440;
 export const MAX_UNIT_PX = 1.15;
 export const STAGE_TOP_MARGIN = 24;
-export const HINT_AREA_H = 36; // fixed space above printer for hint
+export const HINT_AREA_H = 12; // small top margin; hint is announced via sr-only
 export const PRINTER_H = 240;
 export const SLOT_OFFSET_FROM_PRINTER_TOP = 240; // slot at the printer's bottom edge
 
