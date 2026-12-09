@@ -1,7 +1,7 @@
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { safeImageSrc } from "@/lib/image-url";
 import { listPublicRentalVehicles, type PublicRentalVehicle } from "@/lib/actions/rental-public";
-import { formatRentalVehicleTitle } from "@/lib/rental-public-vehicles.mjs";
+import { formatRentalVehicleTitle, resolveRentalVehicleLocation } from "@/lib/rental-public-vehicles.mjs";
 import type { RentalPhotoDetails } from "@/lib/rental-photo-details.mjs";
 import { formatMoney } from "@/lib/money";
 import {
@@ -54,15 +54,6 @@ function isMissingSchema(error: unknown): boolean {
 
 function cleanText(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
-}
-
-function formatBusinessProfileLocation(value: { address?: unknown; city?: unknown; state?: unknown; country?: unknown } | null | undefined): string | null {
-  const parts: string[] = [];
-  for (const raw of [value?.address, value?.city, value?.state, value?.country]) {
-    const part = cleanText(raw);
-    if (part && !parts.some((existing) => existing.toLocaleLowerCase() === part.toLocaleLowerCase())) parts.push(part);
-  }
-  return parts.join(", ") || null;
 }
 
 function firstProductImage(value: unknown): string | null {
@@ -365,7 +356,7 @@ async function getRentals(organizerId: string, businessId: string, options: {
         ...offering,
         photoUrls: vehicle.photoUrls,
         photoDetails: vehicle.photoDetails,
-        location: vehicle.location || formatBusinessProfileLocation(options.businessLocation),
+        location: vehicle.location || resolveRentalVehicleLocation(null, null, options.businessLocation),
       }] : [];
     });
   } catch {

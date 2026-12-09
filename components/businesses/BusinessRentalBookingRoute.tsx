@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
 import type { RentalSettings } from "@/lib/actions/rental-settings";
 import { listPublicRentalBranches, listPublicRentalCategories, listPublicRentalVehicles, type PublicRentalCategory, type PublicRentalVehicle } from "@/lib/actions/rental-public";
+import { resolveRentalVehicleLocation } from "@/lib/rental-public-vehicles.mjs";
 import { BookingFormBlock, type RentalBookingFormLabels } from "@/components/site/blocks/rental/BookingFormBlock";
 import type { VehicleCategoryPreviewLabels } from "@/components/site/blocks/rental/VehicleCategoryPreview";
 import type { StorefrontRentalConfig } from "@/components/site/blocks/rental/types";
@@ -205,16 +206,6 @@ function makePreviewLabels(t: (key: string, values?: Record<string, string | num
   };
 }
 
-function formatBusinessLocation(value: { address?: unknown; city?: unknown; state?: unknown; country?: unknown }): string | null {
-  const parts: string[] = [];
-  for (const raw of [value.address, value.city, value.state, value.country]) {
-    if (typeof raw !== "string" || !raw.trim()) continue;
-    const part = raw.trim();
-    if (!parts.some((existing) => existing.toLocaleLowerCase() === part.toLocaleLowerCase())) parts.push(part);
-  }
-  return parts.join(", ") || null;
-}
-
 async function BusinessRentalBookingContent({
   slug,
   categoryId,
@@ -272,7 +263,7 @@ async function BusinessRentalBookingContent({
     isRentalBusiness ? listPublicRentalBranches(business.id) : Promise.resolve([]),
   ]);
   const categories = filterBusinessRentalCategories(publicCategories, business.id);
-  const businessLocation = formatBusinessLocation(business);
+  const businessLocation = resolveRentalVehicleLocation(null, null, business);
   const vehiclesWithLocation = publicVehicles.map((vehicle) => ({
     ...vehicle,
     location: vehicle.location || businessLocation,

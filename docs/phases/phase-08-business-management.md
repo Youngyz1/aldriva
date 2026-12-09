@@ -2,6 +2,12 @@
 
 ---
 
+## R3a city-only locations and fleet card copy (2026-12-09)
+
+- Public rental location display uses only the first available vehicle, branch, or business city; it falls back to region/state, then country. The profile fallback shares the formatter, while booking lookup retains full branch addresses.
+- Fleet card availability wording and short dates are localized EN/FR. Plate and availability information use separate rows with non-wrapping plate text and wrapping, high-contrast availability text. Booking/status logic is unchanged.
+- Related tests and ESLint pass; targeted TypeScript passes. Browser review at the requested widths remains unverified.
+
 ## Rental photos, location, and lookup label (Part 3, 2026-12-09)
 
 - Vehicle and category photos now persist optional per-photo label, description, and alt text within the migration 319 limits. Shared multi-photo editing prunes removed-photo details; vehicle saves synchronize the gallery, detail map, and legacy cover. Actions revalidate HTTPS, allowed hosts, uniqueness, count, details, and vehicle location.

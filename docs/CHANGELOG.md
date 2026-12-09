@@ -12,6 +12,11 @@
 
 # Aldriva - Platform Changelog & Evolution History
 
+## [2026-12-09] - R3a city-only rental locations and fleet card copy
+
+- Restricted public rental location lines to city, then region/state, then country from vehicle → branch → business; profile fallback now uses the same safe formatter. Booking lookup continues to show full branch addresses.
+- Localized fleet availability text and active-locale short dates in EN/FR. Split plates and availability into separate rows with truncation for long plates and wrapping high-contrast availability text. No booking/status logic changed.
+
 ## [2026-12-09] - Rental photo details, vehicle location, and lookup label
 
 - Added per-photo label, description, and alt text for rental vehicles and categories, including server validation and detail pruning when photos are removed. Vehicle edits synchronize the ordered photo list and legacy cover.

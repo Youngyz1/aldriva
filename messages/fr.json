@@ -2357,6 +2357,13 @@
       "coordinatesIncomplete": "Saisissez la latitude et la longitude, ou laissez les deux champs vides."
     }
   },
+  "FleetDirectory": {
+    "availability": {
+      "availableNow": "Disponible maintenant",
+      "availableFrom": "Disponible à partir du {date}",
+      "bookedFrom": "Disponible maintenant · réservé à partir du {date}"
+    }
+  },
   "rentalHandover": {
     "earlyPickupReasonLabel": "Raison du retrait anticipé",
     "earlyPickupReasonPlaceholder": "Expliquez pourquoi le retrait a lieu en avance",

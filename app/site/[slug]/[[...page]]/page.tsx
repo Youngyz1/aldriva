@@ -73,6 +73,7 @@ import { MobileTabBar } from "@/components/site/v2/MobileTabBar";
 import { DraftPreviewBanner } from "@/components/site/DraftPreviewBanner";
 import type { StorefrontRentalConfig } from "@/components/site/blocks/rental/types";
 import { listPublicRentalCategories, listPublicRentalBranches, listPublicRentalVehicles } from "@/lib/actions/rental-public";
+import { resolveRentalVehicleLocation } from "@/lib/rental-public-vehicles.mjs";
 import { getRentalSettings } from "@/lib/actions/rental-settings";
 import { TABLE_CONTEXT_COOKIE, type TableContextPayload } from "@/lib/table-qr";
 import { safeImageSrc } from "@/lib/image-url";
@@ -487,16 +488,6 @@ export async function resolveWebsiteAndPage(
   };
 }
 
-function formatLinkedBusinessLocation(value: { address?: unknown; city?: unknown; state?: unknown; country?: unknown } | null): string | null {
-  const parts: string[] = [];
-  for (const raw of [value?.address, value?.city, value?.state, value?.country]) {
-    if (typeof raw !== "string" || !raw.trim()) continue;
-    const part = raw.trim();
-    if (!parts.some((existing) => existing.toLocaleLowerCase() === part.toLocaleLowerCase())) parts.push(part);
-  }
-  return parts.join(", ") || null;
-}
-
 // ---------------------------------------------------------------------------
 // Dynamic SEO Metadata Generation
 // ---------------------------------------------------------------------------
@@ -809,7 +800,7 @@ export default async function TenantWebsitePublicPage({ params, searchParams }: 
       listPublicRentalBranches(bizId),
       getRentalSettings(orgId, bizId),
     ]);
-    const businessLocation = formatLinkedBusinessLocation(linkedBusiness);
+    const businessLocation = resolveRentalVehicleLocation(null, null, linkedBusiness);
     const rentalVehiclesWithLocation = rentalVehicles.map((vehicle) => ({
       ...vehicle,
       location: vehicle.location || businessLocation,

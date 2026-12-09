@@ -1,5 +1,11 @@
 # Aldriva - Current Implementation State & Living Status
 
+## 2026-12-09 — R3a city-only locations and fleet card copy
+
+- Public rental locations now display only city, then region/state, then country, using vehicle → branch → business fallback. Business-profile fallback uses the same formatter; street addresses and labels stay off the public location line. Booking lookup continues to show full pickup and return branch addresses.
+- Fleet cards use EN/FR availability messages and active-locale short dates. Plates are on a separate non-wrapping row; availability is darker, readable text below it. Status and booking derivation are unchanged.
+- Related rental tests and ESLint pass. Targeted TypeScript and the responsive class structure were checked; a signed-in browser visual review remains unavailable here.
+
 ## 2026-12-09 — Rental photo details, vehicle location, and lookup label
 
 - Rental category and vehicle photos now use per-photo label, description, and alt text with schema limits; server actions validate photo lists/details and keep details keys within the saved URLs. Vehicle saves synchronize `photo_urls` and legacy `photo_url`.
