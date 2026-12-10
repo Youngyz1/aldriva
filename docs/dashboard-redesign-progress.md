@@ -35,7 +35,7 @@ Branch: `feature/dashboard-redesign`
 - [x] `fleet/page.tsx` (`fleet/new/page.tsx`, `fleet/categories/page.tsx`, `fleet/[vehicleId]/page.tsx` pending)
 - [x] `services/page.tsx` (`services/new/page.tsx`, `services/[serviceId]/page.tsx` pending)
 - [x] `products/page.tsx`
-- [ ] `inventory/page.tsx`, `inventory/locations/page.tsx`, `inventory/[itemId]/page.tsx`
+- [x] `inventory/page.tsx` (and `InventoryClient.tsx`; sub-routes pending)
 - [ ] `pos/page.tsx`, `pos/register/[registerId]/page.tsx`, `pos/shifts/page.tsx`, `pos/shifts/[shiftId]/page.tsx`, `pos/settings/page.tsx`, `pos/import/page.tsx`
 - [x] `events/page.tsx`
 - [x] `fundraisers/page.tsx`
