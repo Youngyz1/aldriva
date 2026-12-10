@@ -126,7 +126,7 @@ export function PosClosedShiftsList({
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0 space-y-1 text-sm">
                     <p className="font-medium text-zinc-900">{row.registerName} <span className="text-zinc-500">({row.registerCode})</span></p>
-                    <p className="text-zinc-600">{t("shiftsCashierLabel")}</p>
+                    <p className="text-zinc-600">{row.cashierName ?? t("shiftsCashierLabel")}</p>
                     <p className="text-zinc-700">
                       <span className="text-zinc-500">{t("shiftsOpenedAt")}:</span> {row.openedAt}
                     </p>
