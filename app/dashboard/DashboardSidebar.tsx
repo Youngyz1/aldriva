@@ -43,17 +43,22 @@ export default async function DashboardSidebar() {
         canPos = false;
         canRoles = false;
       }
+      // Keep every personal link (own data). Hide only business/creator tools the
+      // staff-only user cannot use. Server guards remain authoritative.
       const items: { label: string; href: string; icon: string; exact?: boolean }[] = [
         { label: t('title'), href: "/dashboard", icon: "LayoutDashboard", exact: true },
+        { label: t('myDonations'), href: "/dashboard/donations", icon: "Heart" },
+        { label: t('myTickets'), href: "/events/my-tickets", icon: "CalendarCheck" },
+        { label: t('messages'), href: "/dashboard/messages", icon: "Mail" },
       ];
       if (canPos) items.push({ label: fr ? "Caisse (POS)" : "POS", href: `/dashboard/businesses/${businessId}/pos`, icon: "Store" });
       // Staff area is reachable by any active staff member (server guard: assertCanAccessBusinessStaffArea).
       items.push({ label: fr ? "Personnel" : "Staff", href: `/dashboard/businesses/${businessId}/staff`, icon: "UserCog" });
       // "My profile" (own record, read-only) - server guard: assertCanAccessBusinessStaffArea + RLS self-read.
       items.push({ label: fr ? "Mon profil" : "My profile", href: `/dashboard/businesses/${businessId}/my-profile`, icon: "User" });
-      // "My assignments" (own record, read-only) - server guard: assertCanAccessBusinessStaffArea + RLS.
+      // "My assignments" (own record) - server guard: assertCanAccessBusinessStaffArea + RLS.
       items.push({ label: fr ? "Mes affectations" : "My assignments", href: `/dashboard/businesses/${businessId}/my-assignments`, icon: "ClipboardList" });
-      if (canRoles) items.push({ label: fr ? "R�les" : "Roles", href: `/dashboard/businesses/${businessId}/roles`, icon: "Shield" });
+      if (canRoles) items.push({ label: fr ? "Rôles" : "Roles", href: `/dashboard/businesses/${businessId}/roles`, icon: "Shield" });
       items.push({ label: t('settings'), href: "/dashboard/settings", icon: "Settings" });
       staffOnlyNav = items;
     }
