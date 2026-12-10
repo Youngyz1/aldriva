@@ -1,13 +1,29 @@
 "use client";
 
 import { GoogleAnalytics } from "@next/third-parties/google";
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { isKitchenPrivatePath } from "@/lib/kitchen/worker-validation";
+import { COOKIE_CONSENT_EVENT, getCookieConsent } from "@/components/CookieConsent";
 
 export function PrivacySafeGoogleAnalytics({ gaId }: { gaId?: string }) {
   const pathname = usePathname();
   const privateKitchenRoute = isKitchenPrivatePath(pathname);
+  const [hasConsent, setHasConsent] = useState(false);
+
+  useLayoutEffect(() => {
+    const syncConsent = () => {
+      setHasConsent(getCookieConsent() === "accepted");
+    };
+    syncConsent();
+
+    window.addEventListener(COOKIE_CONSENT_EVENT, syncConsent);
+    window.addEventListener("storage", syncConsent);
+    return () => {
+      window.removeEventListener(COOKIE_CONSENT_EVENT, syncConsent);
+      window.removeEventListener("storage", syncConsent);
+    };
+  }, []);
 
   useLayoutEffect(() => {
     if (!gaId) return;
@@ -15,7 +31,8 @@ export function PrivacySafeGoogleAnalytics({ gaId }: { gaId?: string }) {
     const disableKey = `ga-disable-${gaId}`;
     const setRoutePermission = (url?: string | URL | null) => {
       const targetPath = url == null ? window.location.pathname : new URL(String(url), window.location.href).pathname;
-      target[disableKey] = isKitchenPrivatePath(targetPath);
+      const consentGranted = getCookieConsent() === "accepted";
+      target[disableKey] = isKitchenPrivatePath(targetPath) || !consentGranted;
     };
 
     // GA reads this before sending automatic page views. Guard the history
@@ -42,8 +59,8 @@ export function PrivacySafeGoogleAnalytics({ gaId }: { gaId?: string }) {
       if (history.replaceState === wrappedReplaceState) history.replaceState = originalReplaceState;
       window.removeEventListener("popstate", onPopState, true);
     };
-  }, [gaId]);
+  }, [gaId, hasConsent]);
 
-  if (!gaId || privateKitchenRoute) return null;
+  if (!gaId || privateKitchenRoute || !hasConsent) return null;
   return <GoogleAnalytics gaId={gaId} />;
 }

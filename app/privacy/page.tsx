@@ -1,5 +1,6 @@
 /* eslint-disable react/no-unescaped-entities */
 import type { Metadata } from "next";
+import { getLocale } from "next-intl/server";
 import { getSiteUrl } from "@/lib/site-url";
 import Link from "next/link";
 
@@ -55,7 +56,9 @@ function slugify(value: string) {
     .replace(/(^-|-$)/g, "");
 }
 
-export default function PrivacyPage() {
+export default async function PrivacyPage() {
+  const locale = await getLocale();
+  const isFr = locale === "fr";
   return (
     <main className="min-h-screen bg-white text-zinc-950">
       <section className="border-b border-zinc-200 bg-zinc-50 px-4 py-10 sm:px-6">
@@ -93,11 +96,22 @@ export default function PrivacyPage() {
                 Terms and policies
               </p>
               <h1 className="mt-3 text-4xl font-black leading-tight sm:text-5xl">
-                Aldriva Privacy Policy
+                {isFr ? "Politique de confidentialité Aldriva" : "Aldriva Privacy Policy"}
               </h1>
               <p className="mt-4 text-base font-semibold text-zinc-500">
-                Last Updated: June 3, 2026
+                {isFr ? "Dernière mise à jour : 10 décembre 2026" : "Last Updated: December 10, 2026"}
               </p>
+              {isFr && (
+                <div className="mt-6 rounded-xl border border-orange-200 bg-orange-50 p-5 text-sm leading-7 text-zinc-800">
+                  <p className="font-bold text-zinc-950">Résumé en français (état actuel en ligne) :</p>
+                  <ul className="mt-2 list-disc space-y-1.5 pl-5">
+                    <li>Aldriva collecte uniquement les données nécessaires à la création de compte, aux réservations, aux achats de billets, aux dons, aux paiements et à la sécurité.</li>
+                    <li>Les cookies et le stockage local essentiels servent à l’authentification, au paiement et à la mémorisation de votre choix de consentement (<code>Aldriva-cookie-consent</code>).</li>
+                    <li>Google Analytics est facultatif et se charge uniquement après avoir cliqué sur « Accepter » dans la bannière de cookies (jamais avant un choix ni après un refus, ni sur les écrans privés de cuisine).</li>
+                    <li>Pour exercer vos droits (accès, correction, suppression), contactez <a className="font-bold text-orange-700 underline" href="mailto:support@aldriva.com">support@aldriva.com</a>.</li>
+                  </ul>
+                </div>
+              )}
               <p className="mt-6 text-lg leading-8 text-zinc-700">
                 This Privacy Policy explains how Aldriva collects, uses, discloses,
                 transfers, stores, and protects personal information when people use our
@@ -290,14 +304,18 @@ export default function PrivacyPage() {
 
               <section id="cookies-pixel-tags-web-storage-and-similar-technologies">
                 <h2 className="text-2xl font-black text-zinc-950">
-                  9. Cookies, Pixel Tags, Web Storage And Similar Technologies.
+                  {isFr
+                    ? "9. Cookies, stockage web et mesures d’audience."
+                    : "9. Cookies, Pixel Tags, Web Storage And Similar Technologies."}
                 </h2>
                 <p className="mt-3">
-                  We may use cookies, pixels, local storage, web storage, SDKs, and similar
-                  technologies to remember preferences, keep users signed in, measure traffic,
-                  understand product usage, improve security, and support advertising or
-                  analytics. You can usually control cookies through your browser settings, but
-                  some features may not work properly if cookies are disabled.
+                  {isFr
+                    ? "Nous utilisons des cookies essentiels et le stockage local du navigateur pour maintenir votre session ouverte, sécuriser les paiements et mémoriser votre choix de consentement. Google Analytics se charge uniquement si vous cliquez sur « Accepter » dans notre bannière de cookies ; rien ne se charge avant votre choix ou après un refus. Voir notre "
+                    : "We use essential cookies and browser local storage to keep users signed in, process checkout safely, remember preferences, and store your cookie consent decision. Optional analytics (Google Analytics) loads only after you click Accept on our cookie banner—nothing loads before you make a choice or after you click Decline, and it is disabled on private kitchen routes. See our "}
+                  <Link href="/cookies" className="font-bold text-orange-600 hover:underline">
+                    {isFr ? "Politique de cookies" : "Cookie Policy"}
+                  </Link>
+                  .
                 </p>
               </section>
 

@@ -10,6 +10,7 @@ import { isKitchenPrivatePath } from "@/lib/kitchen/worker-validation";
 import { isGuestScannerPath } from "@/components/ChromeGate";
 
 const CONSENT_KEY = "Aldriva-cookie-consent";
+export const COOKIE_CONSENT_EVENT = "aldriva-cookie-consent-change";
 
 export default function CookieConsent() {
   const t = useTranslations("Common");
@@ -40,6 +41,7 @@ export default function CookieConsent() {
 
   function dismiss(choice: "accepted" | "declined") {
     window.localStorage.setItem(CONSENT_KEY, choice);
+    window.dispatchEvent(new CustomEvent(COOKIE_CONSENT_EVENT, { detail: choice }));
     setIsVisible(false);
   }
 
