@@ -40,6 +40,7 @@ import { StatCard } from "@/components/dashboard/overview/StatCard";
 import { SalesAnalyticsSection } from "@/components/dashboard/overview/SalesAnalyticsSection";
 import { Overview } from "@/components/dashboard/overview/Overview";
 import { RentalOverview, type RentalCurrencyAmount, type RentalCurrencyMetric, type RentalDailySeries, type RentalQueueItem } from "@/components/dashboard/overview/RentalOverview";
+import { ServiceOverview, type ServiceBusiestHour, type ServiceUpcomingAppointment } from "@/components/dashboard/overview/ServiceOverview";
 import { QuickActions } from "@/components/dashboard/overview/QuickActions";
 import { CapabilityOverviewSections } from "@/components/dashboard/overview/CapabilityOverviewSections";
 import { formatPeriodRangeLabel, parsePeriodSearchParams, resolvePeriodRange, type PeriodRange } from "@/lib/dashboard/date-range";
@@ -142,7 +143,7 @@ export default async function OrgOverviewPage({
   ] = await Promise.all([
     supabase
       .from("organizers")
-      .select("id, name, slug, follower_offset, events_offset, average_rating, review_count")
+      .select("id, name, slug, user_id, follower_offset, events_offset, average_rating, review_count")
       .eq("id", organizerId)
       .maybeSingle(),
     supabase
@@ -1533,6 +1534,219 @@ export default async function OrgOverviewPage({
         </div>
       </OverviewShell>
     );
+  }
+
+  const hasServiceCapability = (capabilities as readonly string[]).some((c) =>
+    ["SERVICES", "BOOKINGS", "APPOINTMENTS"].includes(c)
+  );
+  let hasAppointmentBookings = false;
+  if (primaryBusiness && !hasFleetCapability) {
+    try {
+      const { count: apptCount } = await supabase
+        .from("reservations")
+        .select("id", { count: "exact", head: true })
+        .eq("organizer_id", organizerId)
+        .eq("booking_type", "appointment")
+        .limit(1);
+      hasAppointmentBookings = (apptCount ?? 0) > 0;
+    } catch {}
+  }
+
+  if (primaryBusiness && (hasServiceCapability || serviceCountTotal > 0 || hasAppointmentBookings)) {
+    let todaysAppointments = 0;
+    let waitingConfirmation = 0;
+    let completedCount = 0;
+    let noShowCount = 0;
+    let unpricedServicesCount = 0;
+    const dayIndex = new Map(salesAnalyticsDays.map((d, i) => [d, i]));
+    const bookingsByDay = Array(7).fill(0) as number[];
+    const hourCounts = new Map<number, number>();
+    let upcomingAppointments: ServiceUpcomingAppointment[] = [];
+
+    const dateTimeFormatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: siteTimezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      hourCycle: "h23",
+    });
+
+    try {
+      const [{ data: apptRows }, { count: unpricedCount }, { count: productsCount }, posAccessRes] =
+        await Promise.all([
+          supabase
+            .from("reservations")
+            .select("id, customer_name, starts_at, status, booking_details")
+            .eq("organizer_id", organizerId)
+            .eq("booking_type", "appointment")
+            .order("starts_at", { ascending: true })
+            .limit(500),
+          supabase
+            .from("services")
+            .select("id", { count: "exact", head: true })
+            .eq("organizer_id", organizerId)
+            .is("price", null),
+          org.user_id
+            ? supabase
+                .from("products")
+                .select("id", { count: "exact", head: true })
+                .eq("owner_id", org.user_id)
+            : Promise.resolve({ count: 0 }),
+          import("@/lib/staff/pos-access-server")
+            .then((m) => m.getPosAccess(primaryBusiness.id))
+            .catch(() => ({ canView: false })),
+        ]);
+
+      unpricedServicesCount = unpricedCount ?? 0;
+      const nowMs = now.getTime();
+      const upcomingList: ServiceUpcomingAppointment[] = [];
+
+      for (const row of apptRows ?? []) {
+        const status = String((row as { status?: string | null }).status ?? "");
+        const startsAt = String((row as { starts_at?: string | null }).starts_at ?? "");
+        if (status === "pending") waitingConfirmation += 1;
+        if (status === "completed") completedCount += 1;
+        if (status === "no_show") noShowCount += 1;
+
+        if (startsAt) {
+          if (status !== "cancelled" && status !== "declined" && isTodayInTimezone(startsAt, siteTimezone, now)) {
+            todaysAppointments += 1;
+          }
+          const dt = new Date(startsAt);
+          if (Number.isFinite(dt.getTime())) {
+            const parts = Object.fromEntries(
+              dateTimeFormatter.formatToParts(dt).map((p) => [p.type, p.value])
+            );
+            const localDate = `${parts.year}-${parts.month}-${parts.day}`;
+            const idx = dayIndex.get(localDate);
+            if (idx !== undefined && status !== "cancelled" && status !== "declined") {
+              bookingsByDay[idx] += 1;
+            }
+            const hr = Number(parts.hour) % 24;
+            if (status !== "cancelled" && status !== "declined") {
+              hourCounts.set(hr, (hourCounts.get(hr) ?? 0) + 1);
+            }
+            if ((status === "pending" || status === "confirmed") && dt.getTime() >= nowMs && upcomingList.length < 6) {
+              const details = (row as { booking_details?: unknown }).booking_details as
+                | { service_title?: unknown; service_type?: unknown }
+                | null
+                | undefined;
+              upcomingList.push({
+                id: String((row as { id: string }).id),
+                customerName: String((row as { customer_name?: string | null }).customer_name ?? "Guest"),
+                serviceTitle:
+                  (typeof details?.service_title === "string" && details.service_title) ||
+                  (typeof details?.service_type === "string" && details.service_type) ||
+                  null,
+                startsAt,
+                status,
+              });
+            }
+          }
+        }
+      }
+
+      upcomingAppointments = upcomingList;
+
+      const busiestHours: ServiceBusiestHour[] = Array.from(hourCounts.entries())
+        .map(([hour, count]) => ({ hour, count }))
+        .sort((a, b) => b.count - a.count || a.hour - b.hour)
+        .slice(0, 6);
+
+      const serviceAttentionItems: AttentionItem[] = [];
+      if (waitingConfirmation > 0) {
+        serviceAttentionItems.push({
+          id: "pending-bookings",
+          kind: "pending_reservations",
+          priority: "high",
+          count: waitingConfirmation,
+          title: tOverview("serviceOverview.attentionPendingBookings", { count: waitingConfirmation }),
+          description: tOverview("serviceOverview.attentionPendingBookingsDesc"),
+          actionLabel: tOverview("serviceOverview.reviewBookings"),
+          href: `/dashboard/org/${organizerId}/bookings`,
+        });
+      }
+      if (unpricedServicesCount > 0) {
+        serviceAttentionItems.push({
+          id: "unpriced-services",
+          kind: "setup_incomplete",
+          priority: "medium",
+          count: unpricedServicesCount,
+          title: tOverview("serviceOverview.attentionUnpricedServices", { count: unpricedServicesCount }),
+          description: tOverview("serviceOverview.attentionUnpricedServicesDesc"),
+          actionLabel: tOverview("serviceOverview.reviewServices"),
+          href: `/dashboard/org/${organizerId}/services`,
+        });
+      }
+      serviceAttentionItems.push(
+        ...attentionItems.filter(
+          (item) => !["pending_orders", "overdue_orders", "pending_reservations"].includes(item.kind)
+        )
+      );
+
+      const hasShopOrPos = (productsCount ?? 0) > 0 || Boolean(posAccessRes?.canView);
+      const showSalesSection =
+        hasShopOrPos && Boolean((foodSalesMetrics?.length ?? 0) > 0 || (foodOrderMetrics?.current ?? 0) > 0);
+      const hasReviewsFeature = (capabilities as readonly string[]).includes("REVIEWS");
+
+      return (
+        <OverviewShell
+          workspaceName={org.name}
+          wide
+          header={
+            <EntityHeader
+              name={primaryBusiness.name}
+              pageTitle={tOverview("title")}
+              statusBadge={foodStatusLabel}
+              statusTone={foodStatusTone}
+              currentPeriod={periodRange.kind}
+              timezone={siteTimezone}
+              from={periodValue.from}
+              to={periodValue.to}
+              refreshLabel={tOverview("serviceOverview.refreshOverview")}
+              primaryAction={
+                canManage
+                  ? {
+                      href: `/dashboard/org/${organizerId}/services/new`,
+                      label: tOverview("serviceOverview.newService"),
+                    }
+                  : undefined
+              }
+            />
+          }
+        >
+          <div className="pb-6">
+            <ServiceOverview
+              organizerId={organizerId}
+              timezone={siteTimezone}
+              attentionItems={serviceAttentionItems}
+              todaysAppointments={todaysAppointments}
+              waitingConfirmation={waitingConfirmation}
+              completedCount={completedCount}
+              noShowCount={noShowCount}
+              days={salesAnalyticsDays}
+              bookingsByDay={bookingsByDay}
+              busiestHours={busiestHours}
+              upcomingAppointments={upcomingAppointments}
+              canManage={canManage}
+              canEditWebsite={canManage}
+              websiteSlug={primaryWebsite?.slug ?? null}
+              websitePublished={primaryWebsite?.status === "published"}
+              hasReviewsFeature={hasReviewsFeature}
+              showSalesSection={showSalesSection}
+              salesByCurrency={(foodSalesMetrics ?? []).map((m) => ({
+                currency: m.currency,
+                current: m.current,
+              }))}
+              salesOrderCount={foodOrderMetrics?.current ?? 0}
+            />
+          </div>
+        </OverviewShell>
+      );
+    } catch (serviceOverviewErr) {
+      console.error("[OrgOverviewPage] Non-fatal service overview fetch failure:", serviceOverviewErr);
+    }
   }
 
   return (

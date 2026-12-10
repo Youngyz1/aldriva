@@ -27,7 +27,7 @@ export default async function ServicesPage({ params }: { params: Promise<{ id: s
   const categoriesResult = await listServiceCategories(organizerId);
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
+    <div className="w-full space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">Services</h1>
         {canEdit && (

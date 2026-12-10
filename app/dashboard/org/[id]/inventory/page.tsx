@@ -10,6 +10,8 @@ import { resolveActiveBusiness, getActiveBusinessCookieName } from "@/lib/active
 import { assertCanAccessBusinessStaffArea } from "@/lib/entity-authz";
 import { listInventory } from "@/lib/actions/inventory";
 import InventoryClient from "./InventoryClient";
+import { OrgSalesTabs } from "@/components/dashboard/OrgSalesTabs";
+import { getPosAccess } from "@/lib/staff/pos-access-server";
 
 export default async function OrgInventoryPage({
   params,
@@ -83,8 +85,22 @@ export default async function OrgInventoryPage({
     manageableLocationIds = checks.filter((id): id is string => id !== null);
   }
 
+  const [{ data: org }, posAccess] = await Promise.all([
+    admin.from("organizers").select("user_id").eq("id", organizerId).maybeSingle(),
+    getPosAccess(activeBusiness.id).catch(() => ({ canView: false })),
+  ]);
+  const { count: productCount } = org?.user_id
+    ? await admin.from("products").select("id", { count: "exact", head: true }).eq("owner_id", org.user_id)
+    : { count: 0 };
+
   return (
     <div className="space-y-4">
+      <OrgSalesTabs
+        organizerId={organizerId}
+        showShop={(productCount ?? 0) > 0}
+        showPos={posAccess.canView}
+        showInventory
+      />
       <div className="flex justify-end">
         <Link
           href={`/dashboard/org/${organizerId}/inventory/locations?business=${activeBusiness.id}`}

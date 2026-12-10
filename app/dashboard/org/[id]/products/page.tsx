@@ -6,6 +6,11 @@ import { IconPackage as Package, IconPlus as Plus, IconTicket } from "@tabler/ic
 import { checkTenantAccess } from "@/lib/entity-auth";
 import { listStorePromoCodes } from "@/lib/actions/promo-codes";
 import { PromoCodesManager } from "@/components/dashboard/store/PromoCodesManager";
+import { OrgSalesTabs } from "@/components/dashboard/OrgSalesTabs";
+import { getPosAccess } from "@/lib/staff/pos-access-server";
+import { isOrganizerDashboardBusiness } from "@/lib/organizer-dashboard-classifier";
+import { resolveActiveBusiness, getActiveBusinessCookieName } from "@/lib/active-business";
+import { cookies } from "next/headers";
 
 export default async function OrgProductsPage({
   params,
@@ -72,9 +77,28 @@ export default async function OrgProductsPage({
   }
 
   const isPromosTab = tab === "promos";
+  let showPos = false;
+  let showInventory = false;
+  try {
+    const { data: businesses } = await supabase
+      .from("businesses")
+      .select("id, name, slug, status, industry, category, business_type, offerings, logo, country, created_at")
+      .eq("organizer_id", id);
+    const eligible = (businesses ?? []).filter(isOrganizerDashboardBusiness);
+    const cookieStore = await cookies();
+    const activeBusiness = resolveActiveBusiness(eligible, {
+      cookieBusinessId: cookieStore.get(getActiveBusinessCookieName(id))?.value ?? null,
+    });
+    if (activeBusiness) {
+      showInventory = true;
+      const posAccess = await getPosAccess(activeBusiness.id);
+      showPos = posAccess.canView;
+    }
+  } catch {}
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
+    <div className="w-full space-y-6">
+      <OrgSalesTabs organizerId={id} showShop showPos={showPos} showInventory={showInventory} />
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-primary">Store Management</p>
