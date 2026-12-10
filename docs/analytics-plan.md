@@ -31,8 +31,8 @@
 1. **Admin View (`/admin/analytics`)**
    - Platform totals plus per-organizer/entity visitor, source, click, and performance breakdown. Gated by `requireAdmin()`.
 2. **Business, Event & Fundraiser Views**
-   - **Organization / Business** (`/dashboard/org/[id]/analytics` & `/dashboard/businesses/[id]/analytics`): own website/profile visits and type-appropriate performance only. Gated by `checkTenantAccess` / `assertCanManageBusiness`.
-   - **Event** (`/dashboard/events/[id]/analytics`): own event/invitation page visits, funnel, tickets, and check-ins. Gated by `assertCanManageEvent`.
+   - **Organization / Business** (`/dashboard/org/[id]/analytics` & `/dashboard/businesses/[id]/analytics`): own website/profile visits and type-appropriate performance only, with **Workforce** kept as its own tab (`Performance` | `Visitors` | `Workforce`). Gated by `checkTenantAccess` / `assertCanManageBusiness`.
+   - **Event** (`/dashboard/events/[id]/analytics`, added to the Event sidebar for `owner` and `event_manager` — never `ticket_scanner`): own event/invitation page visits, funnel, tickets, and check-ins. Gated by `assertCanManageEvent`.
    - **Fundraiser** (`/dashboard/fundraisers/[id]/analytics`): own campaign visits, share clicks, funnel, and currency-grouped donations. Gated by `assertCanManageFundraiser`.
 3. **Personal Dashboard View (`/dashboard/analytics`)**
    - Signed-in user's own events, fundraisers, articles, products, and accessible organizers only — never summing different currencies or different organizers.
@@ -59,15 +59,25 @@
 ### Tracked Signals
 - **Visits (page views)**, **sources** (`referrer` host + `?src=` / `utm_*` tags including WhatsApp `wa`, Facebook `fb`, Instagram `ig`, copy `copy`, QR `qr`), **country & city** (from Vercel geo headers at ingest time, never storing IPs), **device** (`mobile`, `tablet`, `desktop`), **popular pages**, **button clicks** (`event_name`), **hour of day** (`0–23`), and **funnel drop-off steps** (`page_view` → `cta_click` → `checkout_start` → `completed`).
 
-### What "Unique Visitors" Really Means & How We Avoid Double Counting
+### What "Daily Visitors" Really Means & How We Avoid Double Counting
 - Because we do not use tracking cookies, each visitor gets a **server-side daily hash**: `HMAC-SHA256(daily_salt, ip + "|" + device_family)`, and the IP is discarded immediately.
-- **Why you cannot add daily/page/source uniques together:** If one person visits 3 pages on Monday and returns Tuesday, summing daily/page counts would count them 3–4 times as "unique".
+- Because visitor IDs change every day, a person returning on another day counts again. Multi-day visitor figures are therefore called **"daily visitors"** (never "true 7-day unique visitors").
+- **Why you cannot add page/source/city counts together:** If one person visits 3 pages on Monday, summing page rows would count them 3 times on Monday.
 - **Our rule**:
-  1. **Within the last 30 days (live + raw `analytics_events`)**: Compute true `COUNT(DISTINCT visitor_hash)` for the selected filter (e.g. "7-day unique visitors", "unique visitors to this page", "unique visitors from WhatsApp"). Never sum per-day or per-page unique counts.
-  2. **Beyond 30 days (from `analytics_daily_rollups`)**: Once raw rows expire at 30 days, show **Visits** (exact) and label any multi-day rollup visitor count honestly as **"Daily unique visits"** (or store entity-level daily uniques separately from page/source rows) so users are never misled by inflated totals.
+  1. **Separate entity daily visitor total**: Save each business/event/fundraiser's daily visitor total (`COUNT(DISTINCT visitor_hash)` for that entity on that local day) in its own entity-level daily summary table/row — **separate** from the page, source, and city breakdown rows.
+  2. **Honest labeling**: Single-day entity cards show **Visitors today**; multi-day ranges show **Daily visitors** (sum of daily visitors across the days in range).
 
-### Showing Today's Figures Immediately (Without Waiting for Nightly Rollup)
-- Dashboard queries read **completed days (`day < today`) from `analytics_daily_rollups`** and **union/combine them with today's live rows (`occurred_at >= start_of_today`) from `analytics_events`**. Today's visits, clicks, and conversions appear within seconds.
+### Showing Untotalled Days Immediately & Safe Purge
+- Dashboard queries read **completed, totalled days from `analytics_daily_rollups`** and **read raw `analytics_events` for any day not yet totalled** (whether today or a missed/delayed previous day).
+- The daily cron job deletes raw `analytics_events` older than 30 days **only after** verifying their totals for that day have been saved in `analytics_daily_rollups`.
+
+### Server-Side Owner Resolution & Local Time Zone
+- **Never trust an owner ID sent by the browser**: `/api/analytics/collect` resolves `entity_type`, `entity_id`, and `organizer_id` strictly on the server from the request's `host` and `path`:
+  - **Custom domains & subdomains**: Look up `host` in `tenant_websites` (custom domain / subdomain mapping) to resolve `organizer_id`.
+  - **Platform paths**: Resolve slug/id on the server (`/site/[slug]` → `tenant_websites.tenant_id`; `/businesses/[slug]` → `businesses.organizer_id`; `/events/[slug]` → `events.organizer_id`; `/fundraisers/[slug]` → `fundraisers.organizer_id`; `/invitation/[token]` → `event_invitations` → `events.organizer_id`; `/articles/[slug]` → `articles.owner_id`; `/products/[slug]` → `products.owner_id`).
+  - **New pages**: Handled automatically by the same central server resolver.
+  - **No known owner**: Platform pages with no owner (homepage, `/events`, `/privacy`, `/cookies`) count in **platform totals only** (`organizer_id = null`).
+- **Local time zone**: `day` and `hour_of_day` (0–23) are computed using the business/website's local time zone (`resolveWebsiteTimezone` / `DEFAULT_SITE_TIMEZONE`), matching Overview.
 
 ---
 
@@ -102,10 +112,13 @@ Live staging row completeness is **not verified**; assessment is from repository
    - Indexes: `(organizer_id, occurred_at DESC)`, `(entity_type, entity_id, occurred_at DESC)`, `(occurred_at)`.
 
 2. **`analytics_daily_rollups` (long-term totals — keeps city, hour, button name & drop-off steps)**
-   - `day` (date), `organizer_id` (uuid nullable), `entity_type` (text), `entity_id` (uuid nullable), `path` (text), `event_type` (text), `event_name` (text), `source` (text), `country` (text), `city` (text), `hour_of_day` (smallint), `device_type` (text), `views` (int), `daily_uniques` (int), `clicks` (int).
+   - `day` (date, in business local time zone), `organizer_id` (uuid nullable), `entity_type` (text), `entity_id` (uuid nullable), `path` (text), `event_type` (text), `event_name` (text), `source` (text), `country` (text), `city` (text), `hour_of_day` (smallint), `device_type` (text), `views` (int), `clicks` (int).
    - To keep free-tier storage small, the nightly rollup keeps top cities per entity/day and groups long-tail single-visit cities into `"Other"`.
 
-3. **Access Rules (RLS + Server Guards)**
+3. **`analytics_entity_daily_totals` (separate per-entity daily visitor total)**
+   - `day` (date, in business local time zone), `organizer_id` (uuid nullable), `entity_type` (text), `entity_id` (uuid nullable), `views` (int), `daily_visitors` (int — exact `COUNT(DISTINCT visitor_hash)` for that entity on that day, never summed across page/source/city rows).
+
+4. **Access Rules (RLS + Server Guards)**
    - RLS enabled on both tables; **zero** direct browser `SELECT`/`INSERT`/`UPDATE`/`DELETE` policies.
    - Writes go only through `POST /api/analytics/collect` using `createSupabaseAdmin()` after bot/origin/rate-limit checks.
    - Reads go through server components/loaders gated by `requireAdmin()`, `checkTenantAccess`, `assertCanManageBusiness`, `assertCanManageEvent`, or `assertCanManageFundraiser`.
