@@ -1090,15 +1090,19 @@ export function exportOrganizersCsv(rows: DashboardOrganizerRow[]) {
 
 export function exportDonationsCsv(rows: DashboardDonationRow[]) {
   return toCsv(
-    rows.map((r) => ({
-      donor: r.donor_name,
-      email: r.donor_email,
-      campaign: r.campaign_title,
-      amount: r.amount,
-      currency: r.currency,
-      status: r.status,
-      date: r.created_at,
-    })),
+    rows.map((r) => {
+      const name = (r.donor_name ?? "").trim();
+      const isAnonymous = !name || name.toLowerCase() === 'anonymous';
+      return {
+        donor: isAnonymous ? 'Anonymous' : name,
+        email: isAnonymous ? '' : r.donor_email,
+        campaign: r.campaign_title,
+        amount: r.amount,
+        currency: r.currency,
+        status: r.status,
+        date: r.created_at,
+      };
+    }),
     ['donor', 'email', 'campaign', 'amount', 'currency', 'status', 'date']
   );
 }
