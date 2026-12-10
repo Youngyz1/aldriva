@@ -6,6 +6,7 @@ import { getPosSalesReportOptions } from "@/lib/actions/pos-sales-report-options
 import { isUuid } from "@/lib/pos/input";
 import { businessDateString } from "@/lib/pos/sales-report";
 import { PosSalesReport } from "@/components/pos/PosSalesReport";
+import { PosReportsMigrationNotice } from "@/components/pos/PosReportsMigrationNotice";
 
 /**
  * Organizer mirror of the business POS report. The active business comes from
@@ -35,7 +36,12 @@ export default async function OrgPosReportsPage({
   }
 
   const options = await getPosSalesReportOptions(businessId);
-  if (!options.success) return notFound();
+  if (!options.success) {
+    if (options.messageKey === "pos_reports_migration_missing") {
+      return <PosReportsMigrationNotice />;
+    }
+    return notFound();
+  }
 
   const { data } = options;
 
