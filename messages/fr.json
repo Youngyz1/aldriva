@@ -2645,7 +2645,6 @@
   },
   "Pos": {
     "title": "Point de vente",
-    "intro": "Le point de vente est en cours de préparation pour cette entreprise.",
     "settingsLink": "Paramètres du PDV",
     "importLink": "Importer des produits",
     "backToPos": "Retour au point de vente",

@@ -2645,7 +2645,6 @@
   },
   "Pos": {
     "title": "Point of sale",
-    "intro": "The point of sale is being set up for this business.",
     "settingsLink": "POS settings",
     "importLink": "Import products",
     "backToPos": "Back to point of sale",
