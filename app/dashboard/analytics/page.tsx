@@ -1,89 +1,97 @@
-import { getDashboardContext, supabaseAdmin } from "@/lib/dashboard-context";
-import { redirect } from "next/navigation";
-import { IconChartBar as BarChart2, IconCalendar as Calendar, IconHeart as Heart, IconCurrencyDollar as DollarSign } from "@tabler/icons-react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import {
+  IconArrowRight,
+  IconBuildingStore,
+  IconCalendarEvent,
+  IconHeart,
+} from "@tabler/icons-react";
+import { getDashboardContext, supabaseAdmin } from "@/lib/dashboard-context";
+import { loadPersonalAnalyticsEntities } from "@/lib/analytics/personal";
 
 export default async function AccountAnalyticsPage() {
   const ctx = await getDashboardContext();
   if (!ctx) redirect("/login");
 
-  const { organizerIds } = ctx;
+  const t = await getTranslations("EntityAnalytics");
+  const cards = await loadPersonalAnalyticsEntities(supabaseAdmin, ctx);
 
-  let eventCount = 0;
-  let fundraiserCount = 0;
-  let totalRaised = 0;
-
-  if (organizerIds.length > 0) {
-    const [eventsRes, fundraisersRes] = await Promise.all([
-      supabaseAdmin
-        .from("events")
-        .select("id", { count: "exact", head: true })
-        .in("organizer_id", organizerIds),
-      supabaseAdmin
-        .from("fundraisers")
-        .select("raised")
-        .in("organizer_id", organizerIds)
-        .is("deleted_at", null),
-    ]);
-
-    eventCount = eventsRes.count ?? 0;
-    fundraiserCount = fundraisersRes.data?.length ?? 0;
-    totalRaised = fundraisersRes.data?.reduce((sum, f) => sum + Number(f.raised || 0), 0) || 0;
-  }
+  const iconForKind = (kind: "business" | "event" | "fundraiser") => {
+    if (kind === "business") {
+      return <IconBuildingStore className="w-5 h-5 text-[#ea580c] shrink-0" />;
+    }
+    if (kind === "event") {
+      return <IconCalendarEvent className="w-5 h-5 text-[#ea580c] shrink-0" />;
+    }
+    return <IconHeart className="w-5 h-5 text-[#ea580c] shrink-0" />;
+  };
 
   return (
-    <div className="space-y-6">
-      <header>
-        <p className="text-xs font-black uppercase tracking-wide text-orange-600">Account Dashboard</p>
-        <h1 className="mt-1 text-2xl font-black">Cross-Organization Analytics</h1>
-        <p className="text-sm font-medium text-zinc-500">
-          Aggregated performance stats across all of your organization workspaces.
-        </p>
-      </header>
-
-      {/* Metrics use shared space and dividers instead of decorative cards. */}
-      <div className="grid gap-5 border-y border-zinc-200 py-5 sm:grid-cols-3 sm:divide-x sm:divide-zinc-200">
-        <div className="space-y-2">
-          <Calendar className="h-5 w-5 text-orange-600" aria-hidden="true" />
-          <div>
-            <p className="text-2xl font-black text-zinc-950">{eventCount}</p>
-            <p className="text-xs font-bold text-zinc-500 uppercase tracking-wide">Total Events Hosted</p>
-          </div>
+    <div className="w-full px-4 sm:px-6 lg:px-8 py-5 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">
+            {t("personalTitle")}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t("personalSubtitle")}
+          </p>
         </div>
-
-        <div className="space-y-2 sm:pl-5">
-          <Heart className="h-5 w-5 text-emerald-600" aria-hidden="true" />
-          <div>
-            <p className="text-2xl font-black text-zinc-950">{fundraiserCount}</p>
-            <p className="text-xs font-bold text-zinc-500 uppercase tracking-wide">Total Campaigns Launched</p>
-          </div>
-        </div>
-
-        <div className="space-y-2 sm:pl-5">
-          <DollarSign className="h-5 w-5 text-purple-600" aria-hidden="true" />
-          <div>
-            <p className="text-2xl font-black text-zinc-950">
-              ${totalRaised.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-            </p>
-            <p className="text-xs font-bold text-zinc-500 uppercase tracking-wide">Total Funds Raised</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Open placeholder — centered text needs no card. KPI tiles above are metric entities and keep their boundaries. */}
-      <div className="border-t border-zinc-200 py-10 text-center">
-        <BarChart2 className="mx-auto h-12 w-12 text-zinc-300 mb-4" />
-        <h3 className="text-lg font-black text-zinc-950">Detailed charts are coming soon</h3>
-        <p className="mx-auto mt-2 max-w-sm text-sm text-zinc-500">
-          We are currently building aggregated performance visual charts for tracking page views, ticket buyer demographics, and donation timelines.
-        </p>
         <Link
           href="/dashboard"
-          className="mt-6 inline-block rounded-xl bg-zinc-950 px-5 py-2.5 text-sm font-black text-white hover:bg-orange-600 transition"
+          className="rounded-full border border-zinc-200 dark:border-zinc-800 px-4 py-1.5 text-sm font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors"
         >
-          Back to Overview
+          {t("backToHome")}
         </Link>
       </div>
+
+      {cards.length === 0 ? (
+        <section className="rounded-[22px] border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-8 text-center">
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            {t("personalEmpty")}
+          </p>
+        </section>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {cards.map((item) => (
+            <Link
+              key={`${item.kind}:${item.id}`}
+              href={item.analyticsHref}
+              className="group rounded-[22px] border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-5 flex flex-col justify-between gap-4 hover:border-[#ea580c]/60 transition-colors"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    {iconForKind(item.kind)}
+                    <span className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                      {t(`kinds.${item.kind}`)}
+                    </span>
+                  </div>
+                  {item.status ? (
+                    <span className="rounded-full bg-zinc-100 dark:bg-zinc-900 px-2.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
+                      {item.status}
+                    </span>
+                  ) : null}
+                </div>
+                <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                  {item.title}
+                </h2>
+                {item.subtitle ? (
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                    {item.subtitle}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-zinc-100 dark:border-zinc-800/80 text-xs font-semibold text-[#ea580c]">
+                <span>{t("openAnalytics")}</span>
+                <IconArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+              </div>
+            </Link>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

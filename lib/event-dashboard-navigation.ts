@@ -9,6 +9,7 @@ export type EventSubNavTabId =
   | "seating"
   | "design"
   | "memories"
+  | "analytics"
   | "team"
   | "edit"
   | "ticket-design"
@@ -99,6 +100,11 @@ export function getEventSubNavTabs(
       id: "memories",
       label: "Memories",
       href: `${base}/memories`,
+    });
+    tabs.push({
+      id: "analytics",
+      label: "Analytics",
+      href: `${base}/analytics`,
     });
   }
 

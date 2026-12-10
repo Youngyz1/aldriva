@@ -17,6 +17,7 @@ function iconForTab(id: string): string {
     scan: "QrCode",
     guests: "Users",
     memories: "Camera",
+    analytics: "BarChart3",
     design: "Palette",
     "ticket-design": "Palette",
     "invitation-page": "Globe",

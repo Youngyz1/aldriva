@@ -36,6 +36,7 @@ export default function EventSubNav({
     guests: Mail,
     design: Palette,
     memories: Camera,
+    analytics: BarChart3,
     "ticket-design": Palette,
     "invitation-page": Globe,
     seating: LayoutDashboard,
