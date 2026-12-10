@@ -33,19 +33,19 @@ function QrPanel({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
 
   return (
-    <div className="flex flex-col items-center gap-3 rounded-xl border border-zinc-200 bg-white p-4 shadow-xs sm:flex-row sm:gap-5">
+    <div className="flex flex-col items-center gap-3 rounded-[22px] border border-border bg-card p-5 sm:flex-row sm:gap-5">
       <ExpandableSvgQr
         value={url}
         triggerSize={160}
         openLabel="Tap to enlarge memories QR code"
         title="Memories QR code"
         hint="Hold your QR code toward the scanner. Increase your screen brightness if needed."
-        className="rounded-lg border border-zinc-200"
+        className="rounded-xl border border-border"
       />
       <div className="min-w-0 flex-1 text-center sm:text-left">
-        <p className="text-xs font-black uppercase tracking-wide text-zinc-500">Guest upload link</p>
-        <p className="mt-1 break-all text-xs font-semibold text-zinc-700">{url}</p>
-        <p className="mt-1 text-xs text-zinc-500">
+        <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Guest upload link</p>
+        <p className="mt-1 break-all text-xs font-semibold text-foreground">{url}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
           Print this QR code or share the link — guests open it on their phones, no account needed.
         </p>
         <button
@@ -59,7 +59,7 @@ function QrPanel({ url }: { url: string }) {
               () => {}
             );
           }}
-          className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-bold text-zinc-700 shadow-xs hover:bg-zinc-50"
+          className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-semibold text-foreground hover:bg-muted"
         >
           {copied ? <Check size={14} /> : <Copy size={14} />}
           {copied ? "Copied" : "Copy link"}
@@ -137,7 +137,7 @@ export default function MemoriesClient({
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-xl font-black tracking-tight text-zinc-900">Memories — {eventTitle}</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">Memories — {eventTitle}</h1>
         <p className="text-sm text-zinc-500">
           Guest photos upload privately and appear here for review. Approved photos download as a ZIP.
         </p>
