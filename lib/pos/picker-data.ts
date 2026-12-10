@@ -27,6 +27,7 @@ const EMPTY_PERMISSIONS: PosPermissions = {
   canDiscountOverride: false,
   canPriceOverride: false,
   canCustomItem: false,
+  canCashMovement: false,
   canManage: false,
 };
 

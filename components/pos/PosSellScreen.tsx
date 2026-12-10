@@ -31,6 +31,7 @@ import { PosSaleSuccess } from "@/components/pos/PosSaleSuccess";
 import { PosCustomItemForm } from "@/components/pos/PosCustomItemForm";
 import { PosRecentSales } from "@/components/pos/PosRecentSales";
 import { PosCloseShiftPanel } from "@/components/pos/PosCloseShiftPanel";
+import { PosCashMovementsPanel } from "@/components/pos/PosCashMovementsPanel";
 
 type Props = {
   businessId: string;
@@ -44,6 +45,7 @@ type Props = {
   canCustom: boolean;
   canClose: boolean;
   canManage: boolean;
+  canCashMovement: boolean;
 };
 
 type ErrorState = {
@@ -71,7 +73,7 @@ function makeAttemptKey(): string | null {
   return null;
 }
 
-export function PosSellScreen({ businessId, registerId, shiftId, backHref, settings, initialCatalog, canDiscount, canPriceOverride, canCustom, canClose, canManage }: Props) {
+export function PosSellScreen({ businessId, registerId, shiftId, backHref, settings, initialCatalog, canDiscount, canPriceOverride, canCustom, canClose, canManage, canCashMovement }: Props) {
   const t = useTranslations("Pos");
 
   const [cart, dispatch] = useReducer(cartReducer, undefined, createEmptyCart);
@@ -455,6 +457,15 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
           refreshToken={salesRefresh}
           canVoid={canManage}
           canRefund={canManage}
+        />
+      ) : null}
+
+      {closedResult === null ? (
+        <PosCashMovementsPanel
+          businessId={businessId}
+          shiftId={shiftId}
+          currency={settings.currency}
+          canRecord={canCashMovement || canManage}
         />
       ) : null}
 

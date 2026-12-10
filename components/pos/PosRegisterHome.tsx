@@ -98,6 +98,7 @@ export async function PosRegisterHome({ businessId, registerId, backHref }: Prop
                 canCustom={permissions.canCustomItem && sellData.allowUntrackedItems}
                 canClose={permissions.canShiftClose}
                 canManage={permissions.canManage}
+                canCashMovement={permissions.canCashMovement || permissions.canManage}
               />
             </div>
           );

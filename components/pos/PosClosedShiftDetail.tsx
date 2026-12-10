@@ -99,6 +99,8 @@ export function PosClosedShiftDetail({ businessId, detail, backHref, canRefund }
             <p className="text-zinc-700"><span className="text-zinc-500">{t("shiftsCashOpening")}:</span> {detail.cashStatement.openingFloat}</p>
             <p className="text-zinc-700"><span className="text-zinc-500">{t("shiftsCashSales")}:</span> {detail.cashStatement.cashSales}</p>
             <p className="text-zinc-700"><span className="text-zinc-500">{t("shiftsCashRefunds")}:</span> {detail.cashStatement.cashRefunds}</p>
+            <p className="text-zinc-700"><span className="text-zinc-500">{t("shiftsCashPayIns")}:</span> {detail.cashStatement.cashPayIns}</p>
+            <p className="text-zinc-700"><span className="text-zinc-500">{t("shiftsCashPayOuts")}:</span> {detail.cashStatement.cashPayOuts}</p>
             <p className="text-zinc-700"><span className="text-zinc-500">{t("shiftsCashExpected")}:</span> {detail.cashStatement.expectedCash}</p>
             <p className="text-zinc-700"><span className="text-zinc-500">{t("shiftsCashCounted")}:</span> {detail.cashStatement.countedCash ?? "-"}</p>
             <p className="text-zinc-900">
@@ -114,6 +116,52 @@ export function PosClosedShiftDetail({ businessId, detail, backHref, canRefund }
           </div>
         </section>
       ) : null}
+
+      {detail.refundTotals && detail.refundTotals.length > 0 ? (
+        <section className="space-y-2">
+          <h2 className="text-base font-semibold text-zinc-900">{t("shiftsRefundsByMethod")}</h2>
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className="border-b border-zinc-200 text-left text-zinc-500">
+                  <th className="py-2 pr-4 font-medium">{t("shiftsMethod")}</th>
+                  <th className="py-2 pr-4 font-medium">{t("shiftsCount")}</th>
+                  <th className="py-2 font-medium">{t("shiftsAmount")}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100">
+                {detail.refundTotals.map((m) => (
+                  <tr key={m.method}>
+                    <td className="py-2 pr-4 text-zinc-900">{m.method}</td>
+                    <td className="py-2 pr-4 text-zinc-700">{m.count}</td>
+                    <td className="py-2 text-zinc-900">{m.total}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
+
+      <section className="space-y-2">
+        <h2 className="text-base font-semibold text-zinc-900">{t("cashMovementListTitle")}</h2>
+        {detail.cashMovements.length === 0 ? (
+          <p className="text-sm text-zinc-500">{t("cashMovementEmpty")}</p>
+        ) : (
+          <ul className="divide-y divide-zinc-200 border-y border-zinc-200">
+            {detail.cashMovements.map((m) => (
+              <li key={m.id} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0 space-y-1">
+                  <p className="text-sm font-medium text-zinc-900">{m.type === "pay_in" ? t("cashMovementPayIn") : t("cashMovementPayOut")}</p>
+                  <p className="text-xs text-zinc-500">{m.createdAt}</p>
+                  <p className="text-sm text-zinc-700 break-words">{m.reason}</p>
+                </div>
+                <p className="text-sm font-medium text-zinc-900 sm:shrink-0">{m.amount}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section className="space-y-2">
         <h2 className="text-base font-semibold text-zinc-900">{t("shiftsSalesListTitle")}</h2>
