@@ -37,6 +37,7 @@ export default async function BusinessPosPage({
       loadErrorKey={data.loadErrorKey}
       settingsHref={`/dashboard/businesses/${id}/pos/settings`}
       importHref={`/dashboard/businesses/${id}/pos/import`}
+      reportsHref={`/dashboard/businesses/${id}/pos/reports`}
       registerBasePath={`/dashboard/businesses/${id}/pos/register`}
       registerQuery=""
       managerOpenShifts={data.managerOpenShifts}
