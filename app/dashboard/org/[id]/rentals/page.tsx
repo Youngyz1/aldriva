@@ -356,38 +356,38 @@ export default async function RentalsPage({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-zinc-900 sm:text-2xl">
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">
             Rentals
           </h1>
-          <p className="mt-1 text-xs text-zinc-500 sm:text-sm">
+          <p className="mt-1 text-sm text-muted-foreground">
             Manage bookings, track vehicles, and handle customer handovers.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Link
             href={`/dashboard/org/${organizerId}/rentals/settings`}
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-zinc-200 bg-white text-xs font-bold text-zinc-700 hover:bg-zinc-50 transition"
+            className="inline-flex min-h-[44px] items-center gap-1.5 px-4 rounded-full border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition"
           >
-            <Settings className="h-4 w-4 text-zinc-400" />
+            <Settings className="h-4 w-4 text-muted-foreground" />
             Settings
           </Link>
           <Link
             href={`/dashboard/org/${organizerId}/fleet`}
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-zinc-200 bg-white text-xs font-bold text-zinc-700 hover:bg-zinc-50 transition"
+            className="inline-flex min-h-[44px] items-center gap-1.5 px-4 rounded-full border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition"
           >
-            <Car className="h-4 w-4 text-zinc-400" />
+            <Car className="h-4 w-4 text-muted-foreground" />
             Fleet
           </Link>
         </div>
       </div>
 
       {/* KPI strip */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <StatCard label="Pending" value={pendingCount} format="count" hint="Pending + Confirmed" />
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-5">
+        <StatCard label="Pending" value={pendingCount} format="count" hint="Pending + Confirmed" tone="orange" />
         <StatCard label="Active" value={activeCount} format="count" hint="Currently out on rental" />
         <StatCard label="Pickups Today" value={todayPickupsCount} format="count" hint="Confirmed, starting today" />
         <StatCard label="Returns Today" value={todayReturnsCount} format="count" hint="Active, ending today" />
@@ -397,12 +397,13 @@ export default async function RentalsPage({
             value={overdueCount}
             format="count"
             hint="Active rentals past return time"
+            tone="dark"
           />
         </div>
       </div>
 
       {overdueCount > 0 && (
-        <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div className="flex items-center gap-2 rounded-[22px] border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>
             <strong>{overdueCount}</strong> overdue rental{overdueCount !== 1 ? "s" : ""} — vehicles past return time.
@@ -412,12 +413,12 @@ export default async function RentalsPage({
 
       {/* Booking list */}
       {bookings.length === 0 && categories.length === 0 ? (
-        <div className="rounded-xl border border-zinc-200 bg-white p-8 text-center space-y-3">
-          <CalendarClock className="mx-auto h-10 w-10 text-zinc-200" />
-          <p className="text-sm font-semibold text-zinc-500">No bookings yet</p>
-          <p className="text-xs text-zinc-400">
+        <div className="rounded-[22px] border border-dashed border-border bg-card/60 p-8 sm:p-12 text-center space-y-3">
+          <CalendarClock className="mx-auto h-10 w-10 text-muted-foreground/50" />
+          <p className="text-sm font-semibold text-foreground">No bookings yet</p>
+          <p className="text-xs text-muted-foreground">
             Add vehicles and categories in{" "}
-            <Link href={`/dashboard/org/${organizerId}/fleet`} className="text-brand-700 underline">Fleet</Link>{" "}
+            <Link href={`/dashboard/org/${organizerId}/fleet`} className="text-primary underline">Fleet</Link>{" "}
             first, then create your first booking.
           </p>
         </div>

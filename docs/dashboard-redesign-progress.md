@@ -31,7 +31,7 @@ Branch: `feature/dashboard-redesign`
 - [x] `tables/page.tsx`
 - [x] `promotions/page.tsx`
 - [x] `analytics/page.tsx`
-- [ ] `rentals/page.tsx`, `rentals/[bookingId]/page.tsx`, `rentals/settings/page.tsx`
+- [x] `rentals/page.tsx` (`rentals/[bookingId]/page.tsx`, `rentals/settings/page.tsx` pending)
 - [ ] `fleet/page.tsx`, `fleet/new/page.tsx`, `fleet/categories/page.tsx`, `fleet/[vehicleId]/page.tsx`
 - [ ] `services/page.tsx`, `services/new/page.tsx`, `services/[serviceId]/page.tsx`
 - [ ] `products/page.tsx`
