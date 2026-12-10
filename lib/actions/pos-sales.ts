@@ -127,7 +127,7 @@ export async function getPosSaleReceipt(input: {
   // line_no is the stable printed order (UNIQUE (sale_id, line_no)).
   const { data: itemRows, error: itemsError } = await supabase
     .from("pos_sale_items")
-    .select("item_kind, name_snapshot, quantity::text, unit_price_minor::text, discount_minor::text, net_minor::text, line_total_minor::text, tax_minor::text")
+    .select("item_kind, name_snapshot, quantity::text, unit_price_minor::text, discount_minor::text, gross_minor::text, net_minor::text, line_total_minor::text, tax_minor::text")
     .eq("sale_id", input.saleId)
     .eq("business_id", input.businessId)
     .order("line_no", { ascending: true });
@@ -160,6 +160,7 @@ export async function getPosSaleReceipt(input: {
     quantity: row.quantity,
     unitPriceMinor: row.unit_price_minor,
     discountMinor: row.discount_minor,
+    grossMinor: row.gross_minor,
     netMinor: row.net_minor,
     lineTotalMinor: row.line_total_minor,
     taxMinor: row.tax_minor,
