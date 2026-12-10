@@ -16,7 +16,7 @@ import { getTranslations } from "next-intl/server";
 import { getCurrentUser } from "@/lib/auth";
 import { checkTenantAccess, type EntityRole } from "@/lib/entity-auth";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
-import { getCapabilitiesForBusiness, isFoodBusinessIndustry } from "@/lib/business-taxonomy";
+import { getCapabilitiesForBusiness } from "@/lib/business-taxonomy";
 import { resolveStorefrontFeatures, getBuiltStorefrontFeatures } from "@/lib/storefront-features";
 import { getFlagshipTemplate } from "@/lib/website-template-v2";
 import { getApprovalState } from "@/lib/business-approval";
@@ -37,7 +37,7 @@ import { AttentionCard } from "@/components/dashboard/overview/AttentionCard";
 import { SetupBanner } from "@/components/dashboard/overview/SetupBanner";
 import { StatCard } from "@/components/dashboard/overview/StatCard";
 import { SalesAnalyticsSection } from "@/components/dashboard/overview/SalesAnalyticsSection";
-import { FoodBusinessOverview } from "@/components/dashboard/overview/FoodBusinessOverview";
+import { Overview } from "@/components/dashboard/overview/Overview";
 import { QuickActions } from "@/components/dashboard/overview/QuickActions";
 import { CapabilityOverviewSections } from "@/components/dashboard/overview/CapabilityOverviewSections";
 import { parsePeriodSearchParams, resolvePeriodRange, type PeriodRange } from "@/lib/dashboard/date-range";
@@ -104,6 +104,13 @@ function getPreviousPeriodRange(range: PeriodRange): { from: Date; to: Date; fro
   const to = new Date(range.from.getTime() - 1);
   const from = new Date(to.getTime() - duration + 1);
   return { from, to, fromIso: from.toISOString(), toIso: to.toISOString() };
+}
+
+function getPeriodBucketIndex(timestampMs: number, from: Date, to: Date, bucketCount = 7): number {
+  const startMs = from.getTime();
+  const spanMs = Math.max(1, to.getTime() - startMs + 1);
+  const raw = Math.floor(((timestampMs - startMs) / spanMs) * bucketCount);
+  return Math.min(bucketCount - 1, Math.max(0, raw));
 }
 
 export default async function OrgOverviewPage({
@@ -207,7 +214,6 @@ export default async function OrgOverviewPage({
         primaryBusiness.business_type || ""
       )
     : [];
-  const isFoodBusiness = isFoodBusinessIndustry(primaryBusiness?.industry);
 
   // 3. Approval State
   const approvalState = businesses && businesses.length > 0
@@ -406,7 +412,7 @@ export default async function OrgOverviewPage({
   }
 
   let foodMetricOrderRows: FoodPeriodOrderRow[] | null = null;
-  if (isFoodBusiness && primaryBusiness?.id && hasFoodOrderCapability) {
+  if (primaryBusiness?.id && hasFoodOrderCapability) {
     foodMetricOrderRows = [];
     const pageSize = 500;
     let startRow = 0;
@@ -436,28 +442,39 @@ export default async function OrgOverviewPage({
     }
   }
 
-  let foodSalesMetrics: Array<{ currency: string; current: number; previous: number }> | null = null;
-  let foodAverageMetrics: Array<{ currency: string; current: number; previous: number }> | null = null;
-  let foodOrderMetrics: { current: number; previous: number } | null = null;
+  let foodSalesMetrics: Array<{ currency: string; current: number; previous: number; series: number[] }> | null = null;
+  let foodAverageMetrics: Array<{ currency: string; current: number; previous: number; series: number[] }> | null = null;
+  let foodOrderMetrics: { current: number; previous: number; series: number[] } | null = null;
   if (foodMetricOrderRows) {
+    const bucketCount = 7;
     const aggregateOrders = (from: Date, to: Date) => {
-      const values = new Map<string, { sales: number; count: number }>();
+      const values = new Map<string, { sales: number; count: number; salesBuckets: number[]; countBuckets: number[] }>();
       let count = 0;
+      const countBuckets = Array(bucketCount).fill(0) as number[];
       for (const order of foodMetricOrderRows ?? []) {
         const createdAt = new Date(order.created_at).getTime();
         if (!Number.isFinite(createdAt) || createdAt < from.getTime() || createdAt > to.getTime()) continue;
         if (order.status === "cancelled") continue;
+        const bucket = getPeriodBucketIndex(createdAt, from, to, bucketCount);
         count += 1;
+        countBuckets[bucket] += 1;
         if (order.payment_status === "refunded") continue;
         const currency = String(order.currency || "USD").trim().toUpperCase();
         const amount = Number(order.total_amount ?? 0);
         if (!Number.isFinite(amount)) continue;
-        const value = values.get(currency) ?? { sales: 0, count: 0 };
+        const value = values.get(currency) ?? {
+          sales: 0,
+          count: 0,
+          salesBuckets: Array(bucketCount).fill(0) as number[],
+          countBuckets: Array(bucketCount).fill(0) as number[],
+        };
         value.sales += amount;
         value.count += 1;
+        value.salesBuckets[bucket] += amount;
+        value.countBuckets[bucket] += 1;
         values.set(currency, value);
       }
-      return { values, count };
+      return { values, count, countBuckets };
     };
     const current = aggregateOrders(periodRange.from, periodRange.to);
     const previous = aggregateOrders(previousPeriodRange.from, previousPeriodRange.to);
@@ -469,19 +486,30 @@ export default async function OrgOverviewPage({
       currency,
       current: current.values.get(currency)?.sales ?? 0,
       previous: previous.values.get(currency)?.sales ?? 0,
+      series: current.values.get(currency)?.salesBuckets ?? Array(bucketCount).fill(0) as number[],
     }));
     foodAverageMetrics = currencies
       .filter((currency) => (current.values.get(currency)?.count ?? 0) > 0 || (previous.values.get(currency)?.count ?? 0) > 0)
       .map((currency) => {
         const currentValue = current.values.get(currency);
         const previousValue = previous.values.get(currency);
+        const series = Array.from({ length: bucketCount }, (_, i) => {
+          const c = currentValue?.countBuckets[i] ?? 0;
+          const s = currentValue?.salesBuckets[i] ?? 0;
+          return c > 0 ? s / c : 0;
+        });
         return {
           currency,
-          current: currentValue ? currentValue.sales / currentValue.count : 0,
-          previous: previousValue ? previousValue.sales / previousValue.count : 0,
+          current: currentValue && currentValue.count > 0 ? currentValue.sales / currentValue.count : 0,
+          previous: previousValue && previousValue.count > 0 ? previousValue.sales / previousValue.count : 0,
+          series,
         };
       });
-    foodOrderMetrics = { current: current.count, previous: previous.count };
+    foodOrderMetrics = {
+      current: current.count,
+      previous: previous.count,
+      series: current.countBuckets,
+    };
   }
 
   const salesAnalyticsDays = getRecentLocalDateKeys(now, siteTimezone, 7);
@@ -610,12 +638,16 @@ export default async function OrgOverviewPage({
     reservationsTodayCount > 0 ||
     hasAnyReservationRow;
 
-  let foodReservationMetrics: { current: number; previous: number } | null = null;
-  if (isFoodBusiness && primaryBusiness?.id && hasReservationsModule) {
+  const showOrdersOrReservationsOverview =
+    Boolean(primaryBusiness) && (hasFoodOrderCapability || hasReservationsModule);
+
+  let foodReservationMetrics: { current: number; previous: number; series: number[] } | null = null;
+  if (primaryBusiness?.id && hasReservationsModule) {
     try {
-      const queryReservationCount = (fromIso: string, toIso: string) => supabase
+      const bucketCount = 7;
+      const baseReservationQuery = (fromIso: string, toIso: string, head: boolean) => supabase
         .from("reservations")
-        .select("id", { count: "exact", head: true })
+        .select(head ? "id" : "starts_at", { count: "exact", head })
         .eq("organizer_id", organizerId)
         .eq("business_id", primaryBusiness.id)
         .eq("booking_type", "table")
@@ -623,17 +655,25 @@ export default async function OrgOverviewPage({
         .gte("starts_at", fromIso)
         .lte("starts_at", toIso);
       const [currentReservationResult, previousReservationResult] = await Promise.all([
-        queryReservationCount(periodRange.fromIso, periodRange.toIso),
-        queryReservationCount(previousPeriodRange.fromIso, previousPeriodRange.toIso),
+        baseReservationQuery(periodRange.fromIso, periodRange.toIso, false).limit(1000),
+        baseReservationQuery(previousPeriodRange.fromIso, previousPeriodRange.toIso, true),
       ]);
       if (!currentReservationResult.error && !previousReservationResult.error) {
+        const series = Array(bucketCount).fill(0) as number[];
+        for (const row of currentReservationResult.data ?? []) {
+          const ts = new Date((row as { starts_at?: string }).starts_at ?? "").getTime();
+          if (!Number.isFinite(ts)) continue;
+          const bucket = getPeriodBucketIndex(ts, periodRange.from, periodRange.to, bucketCount);
+          series[bucket] += 1;
+        }
         foodReservationMetrics = {
           current: currentReservationResult.count ?? 0,
           previous: previousReservationResult.count ?? 0,
+          series,
         };
       }
     } catch (reservationMetricError) {
-      console.error("[OrgOverviewPage] Non-fatal food reservation metrics fetch failure:", reservationMetricError);
+      console.error("[OrgOverviewPage] Non-fatal reservation metrics fetch failure:", reservationMetricError);
     }
   }
 
@@ -691,7 +731,7 @@ export default async function OrgOverviewPage({
 
   let followerCount: number | null = null;
   let fundraisersData: Array<{ raised: number | string | null; currency: string | null }> = [];
-  if (!isFoodBusiness) {
+  if (!showOrdersOrReservationsOverview) {
     const [{ count: loadedFollowerCount }, { data: loadedFundraisers }] = await Promise.all([
       supabase.from("organizer_follows").select("*", { count: "exact", head: true }).eq("organizer_id", organizerId),
       supabase.from("fundraisers").select("raised, currency").eq("organizer_id", organizerId).is("deleted_at", null),
@@ -738,7 +778,7 @@ export default async function OrgOverviewPage({
   let ticketsSold = 0;
   let recentEventsList: RecentEventSummary[] = [];
 
-  if (!isFoodBusiness && organizerTypes.hasEvents) {
+  if (!showOrdersOrReservationsOverview && organizerTypes.hasEvents) {
     const { data: orgEvents } = await supabase
       .from("events")
       .select("id, title, slug, event_date, city")
@@ -928,22 +968,26 @@ export default async function OrgOverviewPage({
     ? quickActions.filter((a) => !String((a as { id?: unknown }).id ?? "").startsWith("create_"))
     : quickActions;
 
-  if (isFoodBusiness && primaryBusiness) {
-    const overdueFoodOrders = activeOrdersForFood
-      .map((order) => ({
-        order,
-        result: computeOrderOverdue({
-          status: order.status,
-          created_at: order.created_at,
-          estimated_ready_at: order.estimated_ready_at,
-          fulfilment_type: order.fulfilment_type,
-        }, now),
-      }))
-      .filter((entry) => entry.result.isOverdue);
+  if (showOrdersOrReservationsOverview && primaryBusiness) {
+    const overdueFoodOrders = hasFoodOrderCapability
+      ? activeOrdersForFood
+          .map((order) => ({
+            order,
+            result: computeOrderOverdue({
+              status: order.status,
+              created_at: order.created_at,
+              estimated_ready_at: order.estimated_ready_at,
+              fulfilment_type: order.fulfilment_type,
+            }, now),
+          }))
+          .filter((entry) => entry.result.isOverdue)
+      : [];
     const overdueFoodOrderIds = new Set(overdueFoodOrders.map((entry) => entry.order.id));
-    const waitingFoodOrders = activeOrdersForFood.filter((order) =>
-      order.status === "pending" && !overdueFoodOrderIds.has(order.id)
-    );
+    const waitingFoodOrders = hasFoodOrderCapability
+      ? activeOrdersForFood.filter((order) =>
+          order.status === "pending" && !overdueFoodOrderIds.has(order.id)
+        )
+      : [];
     const foodAttentionItems: AttentionItem[] = [];
     if (overdueFoodOrders.length > 0) {
       const oldestMinutes = overdueFoodOrders.reduce(
@@ -1047,7 +1091,7 @@ export default async function OrgOverviewPage({
         }
       >
         <div className="px-4 pb-8 sm:px-6 lg:px-8">
-          <FoodBusinessOverview
+          <Overview
             organizerId={organizerId}
             businessId={primaryBusiness.id}
             businessName={primaryBusiness.name}
