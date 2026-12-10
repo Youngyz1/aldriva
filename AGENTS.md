@@ -87,6 +87,9 @@ Every agent starting a session MUST execute in order:
 - **Component reuse**: Always check `components/ui/` → `components/dashboard/` → `components/` before creating a new component.
 - **Visual review**: Implementation is not complete when TypeScript compiles. Open in browser. Test at 375px, 768px, 1024px, 1440px.
 
+### F. Analytics Rule
+- Every new public page must be covered by the central visitor tracker, every key CTA button must carry a simple `data-track` label, and every new business module must expose its own small performance adapter (never storing raw IPs, messages, or mixed currencies).
+
 ---
 
 ## Key Documentation References

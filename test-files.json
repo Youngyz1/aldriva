@@ -479,5 +479,6 @@
   "lib/__tests__/item-media.test.cjs",
   "lib/__tests__/pos-void-sale-migration.test.cjs",
   "lib/pos/__tests__/pos-void-input.test.ts",
-  "lib/pos/__tests__/pos-void-ui.test.ts"
+  "lib/pos/__tests__/pos-void-ui.test.ts",
+  "lib/__tests__/business-analytics-shared.test.cjs"
 ]

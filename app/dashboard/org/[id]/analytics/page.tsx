@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -12,6 +13,11 @@ import { getCapabilitiesForBusiness } from "@/lib/business-taxonomy";
 import { resolvePeriodRange } from "@/lib/dashboard/date-range";
 import { resolveSiteTimezone, DEFAULT_SITE_TIMEZONE } from "@/lib/date-timezone";
 import { StatCard } from "@/components/dashboard/overview/StatCard";
+import { BusinessAnalyticsClient } from "@/components/dashboard/analytics/BusinessAnalyticsClient";
+import {
+  loadBusinessAnalyticsData,
+  parseAnalyticsPeriodDays,
+} from "@/lib/analytics/business";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SHIFT_LIMIT = 5000;
@@ -86,7 +92,16 @@ export default async function OrgAnalyticsPage({
   if (!auth.ok) return notFound();
 
   const t = await getTranslations("Workforce");
+  const tAnalytics = await getTranslations("BusinessAnalytics");
   const locale = await getLocale();
+
+  const rawTab = first(sp.tab);
+  const activeTab: "performance" | "workforce" =
+    rawTab === "workforce" ||
+    (rawTab !== "performance" && (first(sp.period) !== null || first(sp.branch) !== null))
+      ? "workforce"
+      : "performance";
+  const businessQuery = first(sp.business) ? `&business=${encodeURIComponent(activeBusiness.id)}` : "";
 
   // ---- Site timezone (same source as the Overview) ----
   const { data: siteRows } = await admin
@@ -101,6 +116,84 @@ export default async function OrgAnalyticsPage({
       ? (firstSite.metadata as Record<string, unknown>)
       : {};
   const tz = resolveSiteTimezone(siteMeta.timezone, DEFAULT_SITE_TIMEZONE);
+
+  if (activeTab === "performance") {
+    const periodDays = parseAnalyticsPeriodDays(first(sp.days));
+    const [{ data: organizerRow }] = await Promise.all([
+      admin
+        .from("organizers")
+        .select("user_id")
+        .eq("id", organizerId)
+        .maybeSingle(),
+    ]);
+
+    const taxCaps = getCapabilitiesForBusiness(
+      activeBusiness.industry || "",
+      activeBusiness.category || "",
+      activeBusiness.business_type || ""
+    ) as readonly string[];
+    const offerings = Array.isArray(activeBusiness.offerings)
+      ? (activeBusiness.offerings as string[])
+      : [];
+
+    const analyticsData = await loadBusinessAnalyticsData(admin, {
+      businessId: activeBusiness.id,
+      organizerId,
+      organizerUserId: organizerRow?.user_id ?? null,
+      capabilities: {
+        foodOrders:
+          offerings.includes("food_orders") ||
+          taxCaps.some((c) => ["ORDERS", "ONLINE_ORDERING", "MENU"].includes(c)),
+        tableReservations:
+          offerings.includes("table_reservations") ||
+          taxCaps.includes("RESERVATIONS"),
+        appointmentBookings:
+          offerings.includes("appointment_bookings") ||
+          taxCaps.includes("APPOINTMENTS"),
+        rental:
+          offerings.includes("rentals") ||
+          taxCaps.some((c) => ["VEHICLES", "VEHICLE_RENTAL"].includes(c)),
+        products:
+          offerings.includes("shop") ||
+          offerings.includes("products") ||
+          taxCaps.includes("PRODUCTS"),
+      },
+      periodDays,
+      timezone: tz,
+      locale,
+    });
+
+    return (
+      <div className="w-full px-4 sm:px-6 lg:px-8 py-5 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">
+              {tAnalytics("title")}
+            </h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {activeBusiness.name}
+            </p>
+          </div>
+          <div className="inline-flex items-center rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-1 gap-1">
+            <Link
+              href={`?tab=performance&days=${periodDays}${businessQuery}`}
+              className="px-4 py-1.5 rounded-full text-sm font-medium bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
+            >
+              {tAnalytics("tabPerformance")}
+            </Link>
+            <Link
+              href={`?tab=workforce${businessQuery}`}
+              className="px-4 py-1.5 rounded-full text-sm font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+            >
+              {tAnalytics("tabWorkforce")}
+            </Link>
+          </div>
+        </div>
+
+        <BusinessAnalyticsClient data={analyticsData} businessQuery={businessQuery} />
+      </div>
+    );
+  }
 
   // ---- Period ----
   const todayIso = new Intl.DateTimeFormat("en-CA", {
@@ -303,15 +396,32 @@ export default async function OrgAnalyticsPage({
   const field = "rounded-[14px] border border-border bg-card px-3.5 py-2 text-sm font-medium text-foreground";
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">{t("anTitle")}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t("anSubtitle")} {dayFmt(from)} - {dayFmt(to)}
-        </p>
+    <div className="w-full px-4 sm:px-6 lg:px-8 py-5 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">{t("anTitle")}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t("anSubtitle")} {dayFmt(from)} - {dayFmt(to)}
+          </p>
+        </div>
+        <div className="inline-flex items-center rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-1 gap-1">
+          <Link
+            href={`?tab=performance${businessQuery}`}
+            className="px-4 py-1.5 rounded-full text-sm font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+          >
+            {tAnalytics("tabPerformance")}
+          </Link>
+          <Link
+            href={`?tab=workforce${businessQuery}`}
+            className="px-4 py-1.5 rounded-full text-sm font-medium bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
+          >
+            {tAnalytics("tabWorkforce")}
+          </Link>
+        </div>
       </div>
 
       <form method="get" className="flex flex-wrap items-end gap-3">
+        <input type="hidden" name="tab" value="workforce" />
         <input type="hidden" name="business" value={activeBusiness.id} />
         <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
           {t("anPeriodLabel")}
