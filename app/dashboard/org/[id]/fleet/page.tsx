@@ -133,14 +133,14 @@ export default async function FleetPage({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-zinc-900 sm:text-2xl">
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">
             Fleet Inventory
           </h1>
-          <p className="mt-1 text-xs text-zinc-500 sm:text-sm">
+          <p className="mt-1 text-sm text-muted-foreground">
             Manage your physical vehicles, status availability, and category rate plans.
           </p>
         </div>
@@ -148,16 +148,16 @@ export default async function FleetPage({
         <div className="flex items-center gap-2">
           <Link
             href={`/dashboard/org/${organizerId}/fleet/categories`}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-bold text-zinc-700 hover:bg-zinc-50 hover:border-zinc-300 focus:outline-none focus:ring-2 focus:ring-brand-600 focus:ring-offset-2"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border bg-card px-4 text-xs font-semibold text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
           >
-            <Tag className="h-4 w-4 text-zinc-500" />
+            <Tag className="h-4 w-4 text-muted-foreground" />
             Categories & Rates ({categories.length})
           </Link>
 
           {canManage && (
             <Link
               href={`/dashboard/org/${organizerId}/fleet/new`}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-orange-700 px-4 text-xs font-bold text-white hover:bg-orange-800 focus:outline-none focus:ring-2 focus:ring-brand-600 focus:ring-offset-2"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
             >
               <Plus className="h-4 w-4" />
               Add Vehicle
@@ -168,14 +168,14 @@ export default async function FleetPage({
 
       {/* Zero State / Onboarding */}
       {totalFleet === 0 ? (
-        <div className="rounded-2xl border border-zinc-200 bg-white p-8 sm:p-12 text-center">
-          <Car className="mx-auto h-12 w-12 text-zinc-300" />
-          <h2 className="mt-4 text-base font-bold text-zinc-900">
+        <div className="rounded-[22px] border border-dashed border-border bg-card/60 p-8 sm:p-12 text-center">
+          <Car className="mx-auto h-12 w-12 text-muted-foreground/50" />
+          <h2 className="mt-4 text-base font-semibold text-foreground">
             {categories.length === 0
               ? "Set up your vehicle categories first"
               : "No vehicles registered in your fleet"}
           </h2>
-          <p className="mx-auto mt-2 max-w-md text-xs text-zinc-500 sm:text-sm">
+          <p className="mx-auto mt-2 max-w-md text-xs text-muted-foreground sm:text-sm">
             {categories.length === 0
               ? "Before adding vehicles, create rate categories (e.g. Economy Sedan, Compact SUV) to configure daily pricing and security deposits."
               : "Register individual vehicle assets with license plates, mileage, and depot branches to start accepting bookings."}
@@ -184,7 +184,7 @@ export default async function FleetPage({
             {categories.length === 0 ? (
               <Link
                 href={`/dashboard/org/${organizerId}/fleet/categories`}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-orange-700 px-5 text-xs font-bold text-white hover:bg-orange-800"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
               >
                 <Plus className="h-4 w-4" />
                 Configure Categories & Rates
@@ -193,7 +193,7 @@ export default async function FleetPage({
               canManage && (
                 <Link
                   href={`/dashboard/org/${organizerId}/fleet/new`}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-orange-700 px-5 text-xs font-bold text-white hover:bg-orange-800"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
                 >
                   <Plus className="h-4 w-4" />
                   Register First Vehicle
@@ -205,22 +205,22 @@ export default async function FleetPage({
       ) : (
         <>
           {/* Quick Metrics Strip */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs">
-              <span className="text-xs font-semibold text-zinc-500">Total Fleet</span>
-              <p className="mt-1 text-2xl font-black text-zinc-900">{totalFleet}</p>
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-4">
+            <div className="rounded-[22px] border border-transparent bg-primary p-4 sm:p-5 text-primary-foreground">
+              <span className="text-xs font-medium text-current/75">Total Fleet</span>
+              <p className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums">{totalFleet}</p>
             </div>
-            <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs">
-              <span className="text-xs font-semibold text-emerald-700">Available</span>
-              <p className="mt-1 text-2xl font-black text-emerald-700">{availableCount}</p>
+            <div className="rounded-[22px] border border-border bg-card p-4 sm:p-5">
+              <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300">Available</span>
+              <p className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-emerald-700 dark:text-emerald-300">{availableCount}</p>
             </div>
-            <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs">
-              <span className="text-xs font-semibold text-blue-700">Out on Rental</span>
-              <p className="mt-1 text-2xl font-black text-blue-700">{rentedCount}</p>
+            <div className="rounded-[22px] border border-border bg-card p-4 sm:p-5">
+              <span className="text-xs font-medium text-blue-700 dark:text-blue-300">Out on Rental</span>
+              <p className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-blue-700 dark:text-blue-300">{rentedCount}</p>
             </div>
-            <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs">
-              <span className="text-xs font-semibold text-amber-700">In Maintenance</span>
-              <p className="mt-1 text-2xl font-black text-amber-700">{maintenanceCount}</p>
+            <div className="rounded-[22px] border border-transparent bg-zinc-950 p-4 sm:p-5 text-white dark:bg-zinc-900">
+              <span className="text-xs font-medium text-amber-300">In Maintenance</span>
+              <p className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-amber-300">{maintenanceCount}</p>
             </div>
           </div>
 
