@@ -154,6 +154,7 @@ export function sumPaymentsByMethod(
 export type CashStatementInput = {
   openingFloatMinor: string;
   cashSalesMinor: string;
+  cashRefundsMinor?: string;
   expectedCashMinor: string;
   countedCashMinor: string | null;
 };
@@ -161,17 +162,20 @@ export type CashStatementInput = {
 export type CashStatement = {
   openingFloat: string;
   cashSales: string;
+  cashRefunds: string;
   expectedCash: string;
   countedCash: string | null;
   expectedMatchesComputed: boolean;
 };
 
 export function cashStatement(input: CashStatementInput, currency: string): CashStatement {
-  const computed = (BigInt(input.openingFloatMinor) + BigInt(input.cashSalesMinor)).toString();
+  const refunds = input.cashRefundsMinor ?? "0";
+  const computed = (BigInt(input.openingFloatMinor) + BigInt(input.cashSalesMinor) - BigInt(refunds)).toString();
   const expectedMatchesComputed = computed === input.expectedCashMinor;
   return {
     openingFloat: formatMinorForDisplay(input.openingFloatMinor, currency) ?? `${input.openingFloatMinor} ${currency}`,
     cashSales: formatMinorForDisplay(input.cashSalesMinor, currency) ?? `${input.cashSalesMinor} ${currency}`,
+    cashRefunds: formatMinorForDisplay(refunds, currency) ?? `${refunds} ${currency}`,
     expectedCash: formatMinorForDisplay(input.expectedCashMinor, currency) ?? `${input.expectedCashMinor} ${currency}`,
     countedCash: input.countedCashMinor === null
       ? null

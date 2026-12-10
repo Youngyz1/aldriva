@@ -14,6 +14,8 @@ export type PosReceiptLabels = {
   fallbackName: string;
   typeLabel: string;
   notCompleted: string;
+  refunded: string;
+  partiallyRefunded: string;
   date: string;
   payment: string;
   subtotal: string;
@@ -121,10 +123,16 @@ export function buildPosReceiptView(data: PosReceiptData, labels: PosReceiptLabe
     rows.push({ label: labels.changeDue, value: money(data.changeDueMinor), mono: true });
   }
 
+  const statusLabel =
+    data.status === "completed" ? null
+    : data.status === "refunded" ? labels.refunded
+    : data.status === "partially_refunded" ? labels.partiallyRefunded
+    : labels.notCompleted;
+
   return {
     typeLabel: labels.typeLabel,
     name: data.businessName ?? labels.fallbackName,
-    statusLabel: data.status === "completed" ? null : labels.notCompleted,
+    statusLabel,
     items,
     rows,
     total: { label: labels.total, value: money(data.totalMinor) },

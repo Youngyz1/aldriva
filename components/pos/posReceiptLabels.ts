@@ -14,6 +14,8 @@ export function usePosReceiptLabels(): PosReceiptLabels {
     fallbackName: t("receiptTitle"),
     typeLabel: t("receiptTitle"),
     notCompleted: t("receiptNotCompleted"),
+    refunded: t("receiptRefunded"),
+    partiallyRefunded: t("receiptPartiallyRefunded"),
     date: t("receiptRowDate"),
     payment: t("receiptRowPayment"),
     subtotal: t("cartSubtotal"),

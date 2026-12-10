@@ -209,3 +209,73 @@ export async function listBusyPosRegisterIds(input: {
   }
   return posOk(out);
 }
+
+export type OpenPosShiftOption = {
+  id: string;
+  registerId: string;
+  registerName: string;
+  registerCode: string;
+  branchId: string | null;
+  openedAt: string;
+};
+
+export async function listOpenPosShiftsForRefund(input: {
+  businessId: string;
+  branchId: string | null;
+}): Promise<PosActionResult<OpenPosShiftOption[]>> {
+  if (!isUuid(input.businessId)) return posFail("invalid_input");
+  if (input.branchId !== null && !isUuid(input.branchId)) return posFail("invalid_input");
+  const auth = await assertCanAccessBusinessStaffArea(input.businessId);
+  if (!auth.ok) return posFail("not_allowed");
+
+  const supabase = await createSupabaseServer();
+  // Manager-only refund flow: verify manage permission for the sale branch.
+  const { data: canManageData, error: canManageError } = await supabase.rpc("pos_can_manage", {
+    p_business_id: input.businessId,
+    p_branch_id: input.branchId,
+  });
+  if (canManageError) {
+    const mapped = mapPosError(canManageError);
+    if (mapped.code === "pos_unknown") logPosError("listOpenPosShiftsForRefund.canManage", canManageError);
+    return { success: false, error: mapped.code, code: mapped.code, messageKey: mapped.messageKey, stockShort: mapped.stockShort };
+  }
+  if (canManageData !== true) return posFail("not_allowed");
+
+  let query = supabase
+    .from("pos_shifts")
+    .select("id, register_id, branch_id, opened_at, pos_registers!inner(name,code)")
+    .eq("business_id", input.businessId)
+    .eq("status", "open")
+    .order("opened_at", { ascending: false })
+    .limit(50);
+  if (input.branchId === null) {
+    query = query.is("branch_id", null);
+  } else {
+    query = query.eq("branch_id", input.branchId);
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    const mapped = mapPosError(error);
+    if (mapped.code === "pos_unknown") logPosError("listOpenPosShiftsForRefund", error);
+    return { success: false, error: mapped.code, code: mapped.code, messageKey: mapped.messageKey, stockShort: mapped.stockShort };
+  }
+
+  const rows = (Array.isArray(data) ? data : []) as Array<Record<string, unknown>>;
+  const out: OpenPosShiftOption[] = [];
+  for (const row of rows) {
+    const id = typeof row.id === "string" ? row.id : null;
+    const registerId = typeof row.register_id === "string" ? row.register_id : null;
+    const openedAt = typeof row.opened_at === "string" ? row.opened_at : null;
+    const branchId = typeof row.branch_id === "string" ? row.branch_id : row.branch_id === null ? null : undefined;
+    const reg = row.pos_registers as Record<string, unknown> | null;
+    const registerName = reg && typeof reg.name === "string" ? reg.name : null;
+    const registerCode = reg && typeof reg.code === "string" ? reg.code : null;
+    if (!id || !registerId || !openedAt || branchId === undefined || !registerName || !registerCode) {
+      console.error("[listOpenPosShiftsForRefund] code=invalid_shape hint=none");
+      return posFail("generic_error");
+    }
+    out.push({ id, registerId, registerName, registerCode, branchId, openedAt });
+  }
+  return posOk(out);
+}

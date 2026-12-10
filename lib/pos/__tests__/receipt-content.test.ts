@@ -16,6 +16,8 @@ const LABELS: PosReceiptLabels = {
   fallbackName: "Receipt",
   typeLabel: "Receipt",
   notCompleted: "Not a completed sale",
+  refunded: "Refunded",
+  partiallyRefunded: "Partially refunded",
   date: "Date",
   payment: "Payment",
   subtotal: "Subtotal",
