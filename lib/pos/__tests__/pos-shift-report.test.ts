@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { cashStatement, isSafeCursorTimestamp, shiftRowView, sumPaymentsByMethod } from "../shift-report.ts";
+import { cashStatement, isSafeCursorTimestamp, resolveShiftCashierName, shiftRowView, sumPaymentsByMethod } from "../shift-report.ts";
 
 const baseRaw = {
   id: "s1",
@@ -17,6 +17,7 @@ const baseRaw = {
   differenceReason: "Drawer short",
   openedAt: "2026-12-09T10:00:00Z",
   closedAt: "2026-12-09T18:30:00Z",
+  cashierName: null,
 };
 
 test("shiftRowView formats a closed shift with difference and reason", () => {
@@ -206,4 +207,69 @@ test("isSafeCursorTimestamp rejects unsafe or malformed timestamps", () => {
   assert.equal(isSafeCursorTimestamp("2026-12-09T10:00:00"), false); // missing tz
   assert.equal(isSafeCursorTimestamp("2026-12-09T10:00:00Z;drop table"), false);
   assert.equal(isSafeCursorTimestamp(""), false);
+});
+test("shiftRowView includes cashierName for managers and keeps base fields", () => {
+  const row = shiftRowView({ ...baseRaw, cashierName: "Jane Cashier" }, true);
+  assert.equal(row.cashierName, "Jane Cashier");
+  assert.equal(row.registerName, "Front");
+});
+
+test("shiftRowView keeps cashierName null when not resolved (fallback handled by UI)", () => {
+  const row = shiftRowView({ ...baseRaw, cashierName: null }, false);
+  assert.equal(row.cashierName, null);
+  assert.equal(Object.hasOwn(row, "openingFloat"), false);
+});
+
+test("resolveShiftCashierName returns null when viewer cannot manage the branch", () => {
+  const name = resolveShiftCashierName({
+    canManage: false,
+    staffMemberId: "staff-1",
+    cashierUserId: "user-1",
+    lookup: {
+      byStaffMemberId: new Map([["staff-1", "Jane Cashier"]]),
+      byAuthUserId: new Map([["user-1", "Jane Auth"]]),
+    },
+  });
+  assert.equal(name, null);
+});
+
+test("resolveShiftCashierName prefers staff_member_id match over auth_user_id", () => {
+  const name = resolveShiftCashierName({
+    canManage: true,
+    staffMemberId: "staff-1",
+    cashierUserId: "user-1",
+    lookup: {
+      byStaffMemberId: new Map([["staff-1", "Jane Staff"]]),
+      byAuthUserId: new Map([["user-1", "Jane Auth"]]),
+    },
+  });
+  assert.equal(name, "Jane Staff");
+});
+
+test("resolveShiftCashierName falls back to auth_user_id when staff_member_id has no name", () => {
+  const name = resolveShiftCashierName({
+    canManage: true,
+    staffMemberId: "staff-1",
+    cashierUserId: "user-1",
+    lookup: {
+      byStaffMemberId: new Map(),
+      byAuthUserId: new Map([["user-1", "Jane Auth"]]),
+    },
+  });
+  assert.equal(name, "Jane Auth");
+});
+
+test("resolveShiftCashierName returns null when lookup misses or name is empty", () => {
+  assert.equal(resolveShiftCashierName({
+    canManage: true,
+    staffMemberId: "staff-1",
+    cashierUserId: "user-1",
+    lookup: { byStaffMemberId: new Map([["staff-1", "   "]]), byAuthUserId: new Map([["user-1", ""]]) },
+  }), null);
+  assert.equal(resolveShiftCashierName({
+    canManage: true,
+    staffMemberId: null,
+    cashierUserId: "user-1",
+    lookup: { byStaffMemberId: new Map(), byAuthUserId: new Map() },
+  }), null);
 });
