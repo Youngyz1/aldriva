@@ -23,6 +23,13 @@ export function resolveScanMatch(items: PosCatalogItem[], scannedCode: string): 
   return { kind: "none" };
 }
 
-export function isCashierOnlyLanding(input: { canViewPos: boolean; canViewRoles: boolean }): boolean {
-  return input.canViewPos && !input.canViewRoles;
+export type StaffLandingInput = {
+  activeRoleNames: string[];
+  hasWaitingRentalAssignment: boolean;
+};
+
+// Cashier-only POS landing: sole active role is Cashier and no rental assignment waiting.
+export function isCashierOnlyPosLanding(input: StaffLandingInput): boolean {
+  const names = input.activeRoleNames.map((n) => n.trim().toLowerCase()).filter((n) => n.length > 0);
+  return names.length === 1 && names[0] === "cashier" && !input.hasWaitingRentalAssignment;
 }

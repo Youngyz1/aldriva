@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { resolveScanMatch, isCashierOnlyLanding } from "../scan-match.ts";
+import { resolveScanMatch, isCashierOnlyPosLanding } from "../scan-match.ts";
+import { cartReducer, createEmptyCart } from "../cart.ts";
 import type { PosCatalogItem } from "../types.ts";
 
 function item(partial: Partial<PosCatalogItem> & { itemId: string; name: string }): PosCatalogItem {
@@ -50,9 +51,29 @@ test("resolveScanMatch ignores empty code", () => {
   assert.deepEqual(resolveScanMatch(items, "  "), { kind: "none" });
 });
 
-test("isCashierOnlyLanding is true only for POS access without roles view", () => {
-  assert.equal(isCashierOnlyLanding({ canViewPos: true, canViewRoles: false }), true);
-  assert.equal(isCashierOnlyLanding({ canViewPos: true, canViewRoles: true }), false);
-  assert.equal(isCashierOnlyLanding({ canViewPos: false, canViewRoles: false }), false);
-  assert.equal(isCashierOnlyLanding({ canViewPos: false, canViewRoles: true }), false);
+test("isCashierOnlyPosLanding redirects only for sole Cashier role with no waiting rental assignment", () => {
+  // cashier-only, no waiting assignment
+  assert.equal(isCashierOnlyPosLanding({ activeRoleNames: ["Cashier"], hasWaitingRentalAssignment: false }), true);
+  // multi-role
+  assert.equal(isCashierOnlyPosLanding({ activeRoleNames: ["Cashier", "Manager"], hasWaitingRentalAssignment: false }), false);
+  // non-cashier staff with pos.view (role is not Cashier)
+  assert.equal(isCashierOnlyPosLanding({ activeRoleNames: ["Server"], hasWaitingRentalAssignment: false }), false);
+  // cashier-only but has waiting rental assignment
+  assert.equal(isCashierOnlyPosLanding({ activeRoleNames: ["Cashier"], hasWaitingRentalAssignment: true }), false);
+  // no roles
+  assert.equal(isCashierOnlyPosLanding({ activeRoleNames: [], hasWaitingRentalAssignment: false }), false);
+});
+
+test("two quick scans of the same and of different items both reach the cart", () => {
+  const a = item({ itemId: "a", name: "A", barcode: "111", priceMinor: "100" });
+  const b = item({ itemId: "b", name: "B", barcode: "222", priceMinor: "200" });
+  let cart = createEmptyCart();
+  // two quick scans of the same item
+  cart = cartReducer(cart, { type: "ADD_ITEM", item: a });
+  cart = cartReducer(cart, { type: "ADD_ITEM", item: a });
+  // scan of a different item
+  cart = cartReducer(cart, { type: "ADD_ITEM", item: b });
+  assert.equal(cart.lines.length, 2);
+  assert.equal(cart.lines.find((l) => l.itemId === "a")?.quantity, "2");
+  assert.equal(cart.lines.find((l) => l.itemId === "b")?.quantity, "1");
 });
