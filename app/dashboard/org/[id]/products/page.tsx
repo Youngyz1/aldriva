@@ -74,18 +74,18 @@ export default async function OrgProductsPage({
   const isPromosTab = tab === "promos";
 
   return (
-    <div className="space-y-6">
+    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-xs font-black uppercase tracking-wide text-orange-600">Store Management</p>
-          <h1 className="mt-1 text-2xl font-black text-zinc-900">
+          <p className="text-xs font-semibold uppercase tracking-wider text-primary">Store Management</p>
+          <h1 className="mt-1 text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">
             {isPromosTab ? "Store Promo Codes" : "Products"}
           </h1>
         </div>
         {!isPromosTab && canManage && (
           <Link
             href="/dashboard/products/new"
-            className="flex items-center gap-2 rounded-xl bg-orange-700 px-4 py-2.5 text-sm font-black text-white transition hover:bg-orange-800"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
           >
             <Plus className="h-4 w-4" /> New Product
           </Link>
@@ -93,29 +93,29 @@ export default async function OrgProductsPage({
       </div>
 
       {/* Tabs navigation */}
-      <div className="flex border-b border-zinc-200">
+      <div className="flex gap-2 border-b border-border pb-3">
         <Link
           href={`/dashboard/org/${id}/products`}
-          className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-bold transition ${
+          className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition ${
             !isPromosTab
-              ? "border-orange-600 text-orange-700"
-              : "border-transparent text-zinc-500 hover:border-zinc-300 hover:text-zinc-700"
+              ? "bg-foreground text-background"
+              : "bg-muted text-muted-foreground hover:text-foreground"
           }`}
         >
           <Package className="h-4 w-4" />
           <span>Products</span>
           {(products ?? []).length > 0 && (
-            <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-semibold text-zinc-600">
+            <span className="rounded-full bg-background/20 px-2 py-0.5 text-xs font-semibold">
               {(products ?? []).length}
             </span>
           )}
         </Link>
         <Link
           href={`/dashboard/org/${id}/products?tab=promos`}
-          className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-bold transition ${
+          className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition ${
             isPromosTab
-              ? "border-orange-600 text-orange-700"
-              : "border-transparent text-zinc-500 hover:border-zinc-300 hover:text-zinc-700"
+              ? "bg-foreground text-background"
+              : "bg-muted text-muted-foreground hover:text-foreground"
           }`}
         >
           <IconTicket className="h-4 w-4" />
@@ -132,57 +132,57 @@ export default async function OrgProductsPage({
           currency={currency}
         />
       ) : (products ?? []).length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-12 text-center">
-          <Package className="mb-3 h-10 w-10 text-zinc-300" />
-          <p className="font-black text-zinc-900">No products yet</p>
-          <p className="mt-1 text-sm text-zinc-500">Add merchandise, digital goods, or subscriptions.</p>
+        <div className="rounded-[22px] border border-dashed border-border bg-card/60 flex flex-col items-center justify-center py-14 text-center">
+          <Package className="mb-3 h-10 w-10 text-muted-foreground/50" />
+          <p className="font-semibold text-foreground">No products yet</p>
+          <p className="mt-1 text-sm text-muted-foreground">Add merchandise, digital goods, or subscriptions.</p>
           {canManage && (
             <Link
               href="/dashboard/products/new"
-              className="mt-4 rounded-xl bg-orange-700 px-4 py-2.5 text-sm font-black text-white hover:bg-orange-800"
+              className="mt-4 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
             >
               Add Product
             </Link>
           )}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
+        <div className="overflow-x-auto rounded-[22px] border border-border bg-card">
           <table className="w-full min-w-[640px] text-sm">
-            <thead className="border-b border-zinc-200 bg-zinc-50">
+            <thead className="border-b border-border bg-muted/40">
               <tr>
-                <th className="px-5 py-3 text-left text-xs font-black uppercase tracking-wide text-zinc-500">
+                <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Product
                 </th>
-                <th className="px-5 py-3 text-left text-xs font-black uppercase tracking-wide text-zinc-500">
+                <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Type
                 </th>
-                <th className="px-5 py-3 text-left text-xs font-black uppercase tracking-wide text-zinc-500">
+                <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Stock
                 </th>
-                <th className="px-5 py-3 text-left text-xs font-black uppercase tracking-wide text-zinc-500">
+                <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Status
                 </th>
                 <th className="px-5 py-3"></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-100">
+            <tbody className="divide-y divide-border">
               {(products ?? []).map((p) => (
-                <tr key={p.id} className="hover:bg-zinc-50">
-                  <td className="px-5 py-4 font-bold text-zinc-900">{p.name}</td>
-                  <td className="px-5 py-4 capitalize text-zinc-600">
+                <tr key={p.id} className="hover:bg-muted/40">
+                  <td className="px-5 py-4 font-semibold text-foreground">{p.name}</td>
+                  <td className="px-5 py-4 capitalize text-muted-foreground">
                     {p.price_type?.replace("_", " ")}
                   </td>
-                  <td className="px-5 py-4 text-zinc-600">
+                  <td className="px-5 py-4 text-muted-foreground tabular-nums">
                     {p.stock_quantity === null ? "Unlimited" : p.stock_quantity}
                   </td>
                   <td className="px-5 py-4">
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                         p.status === "active"
-                          ? "bg-emerald-100 text-emerald-700"
+                          ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                           : p.status === "out_of_stock"
-                          ? "bg-yellow-100 text-yellow-700"
-                          : "bg-zinc-100 text-zinc-600"
+                          ? "bg-yellow-100 text-yellow-700 dark:bg-yellow-950/60 dark:text-yellow-300"
+                          : "bg-muted text-muted-foreground"
                       }`}
                     >
                       {p.status}
@@ -191,7 +191,7 @@ export default async function OrgProductsPage({
                   <td className="px-5 py-4 text-right">
                     <Link
                       href={`/dashboard/products/${p.id}/edit`}
-                      className="text-xs font-bold text-orange-600 hover:underline"
+                      className="text-xs font-semibold text-primary hover:underline"
                     >
                       Edit
                     </Link>
