@@ -25,6 +25,7 @@ type Props = {
   loadErrorKey: string | null;
   settingsHref: string;
   importHref: string;
+  reportsHref: string;
   registerBasePath: string;
   registerQuery: string;
   managerOpenShifts?: OpenPosShiftManagerRow[];
@@ -42,6 +43,7 @@ export function PosRegisterPicker({
   loadErrorKey,
   settingsHref,
   importHref,
+  reportsHref,
   registerBasePath,
   registerQuery,
   managerOpenShifts = [],
@@ -100,6 +102,14 @@ export function PosRegisterPicker({
         >
           {t("shiftsClosedLink")}
         </Link>
+        {permissions.canReports ? (
+          <Link
+            href={reportsHref}
+            className="inline-flex items-center rounded-xl border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-50"
+          >
+            {t("reportsLink")}
+          </Link>
+        ) : null}
         {permissions.canManage ? (
           <>
             <Link
