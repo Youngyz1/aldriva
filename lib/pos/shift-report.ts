@@ -155,6 +155,8 @@ export type CashStatementInput = {
   openingFloatMinor: string;
   cashSalesMinor: string;
   cashRefundsMinor?: string;
+  cashPayInsMinor?: string;
+  cashPayOutsMinor?: string;
   expectedCashMinor: string;
   countedCashMinor: string | null;
 };
@@ -163,6 +165,8 @@ export type CashStatement = {
   openingFloat: string;
   cashSales: string;
   cashRefunds: string;
+  cashPayIns: string;
+  cashPayOuts: string;
   expectedCash: string;
   countedCash: string | null;
   expectedMatchesComputed: boolean;
@@ -170,12 +174,16 @@ export type CashStatement = {
 
 export function cashStatement(input: CashStatementInput, currency: string): CashStatement {
   const refunds = input.cashRefundsMinor ?? "0";
-  const computed = (BigInt(input.openingFloatMinor) + BigInt(input.cashSalesMinor) - BigInt(refunds)).toString();
+  const payIns = input.cashPayInsMinor ?? "0";
+  const payOuts = input.cashPayOutsMinor ?? "0";
+  const computed = (BigInt(input.openingFloatMinor) + BigInt(input.cashSalesMinor) - BigInt(refunds) + BigInt(payIns) - BigInt(payOuts)).toString();
   const expectedMatchesComputed = computed === input.expectedCashMinor;
   return {
     openingFloat: formatMinorForDisplay(input.openingFloatMinor, currency) ?? `${input.openingFloatMinor} ${currency}`,
     cashSales: formatMinorForDisplay(input.cashSalesMinor, currency) ?? `${input.cashSalesMinor} ${currency}`,
     cashRefunds: formatMinorForDisplay(refunds, currency) ?? `${refunds} ${currency}`,
+    cashPayIns: formatMinorForDisplay(payIns, currency) ?? `${payIns} ${currency}`,
+    cashPayOuts: formatMinorForDisplay(payOuts, currency) ?? `${payOuts} ${currency}`,
     expectedCash: formatMinorForDisplay(input.expectedCashMinor, currency) ?? `${input.expectedCashMinor} ${currency}`,
     countedCash: input.countedCashMinor === null
       ? null

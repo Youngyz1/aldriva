@@ -197,6 +197,21 @@ export type ClosedShiftSaleRow = {
   status: string;
 };
 
+export type RefundMethodTotal = {
+  method: string;
+  count: number;
+  totalMinor: string;
+  total: string;
+};
+
+export type CashMovementRow = {
+  id: string;
+  type: "pay_in" | "pay_out";
+  amount: string;
+  reason: string;
+  createdAt: string;
+};
+
 export type ClosedShiftDetail = {
   shift: ClosedShiftListRow;
   includeCash: boolean;
@@ -206,6 +221,12 @@ export type ClosedShiftDetail = {
   paymentTotals: PaymentTotals | null;
   cashRefundsMinor: string | null;
   cashRefunds: string | null;
+  cashPayInsMinor: string | null;
+  cashPayIns: string | null;
+  cashPayOutsMinor: string | null;
+  cashPayOuts: string | null;
+  refundTotals: RefundMethodTotal[] | null;
+  cashMovements: CashMovementRow[];
   cashStatement: CashStatement | null;
   partial: boolean;
   sales: ClosedShiftSaleRow[];
@@ -301,6 +322,23 @@ export async function getClosedPosShiftDetail(input: {
 
   // Money breakdown only for managers.
   if (!includeCash) {
+    // Non-manager: list own movements is allowed by RLS, but this screen is manager report.
+    // Still return movements if RLS allows (cashier sees own).
+    const movementRowsOut: CashMovementRow[] = [];
+    const { data: mvRows } = await supabase
+      .from("pos_cash_movements")
+      .select("id,type,amount_minor::text,reason,created_at")
+      .eq("business_id", input.businessId)
+      .eq("shift_id", input.shiftId)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    for (const row of (Array.isArray(mvRows) ? mvRows : []) as Array<Record<string, unknown>>) {
+      const id = asText(row.id); const type = row.type === "pay_in" || row.type === "pay_out" ? row.type : null;
+      const amountMinor = asText(row.amount_minor); const reason = asText(row.reason); const createdAt = asText(row.created_at);
+      if (id && type && amountMinor && reason && createdAt) {
+        movementRowsOut.push({ id, type, amount: formatMinorForDisplay(amountMinor, raw.currency) ?? `${amountMinor} ${raw.currency}`, reason, createdAt: formatReceiptDate(createdAt) ?? createdAt });
+      }
+    }
     return posOk({
       shift,
       includeCash: false,
@@ -310,6 +348,12 @@ export async function getClosedPosShiftDetail(input: {
       paymentTotals: null,
       cashRefundsMinor: null,
       cashRefunds: null,
+      cashPayInsMinor: null,
+      cashPayIns: null,
+      cashPayOutsMinor: null,
+      cashPayOuts: null,
+      refundTotals: null,
+      cashMovements: movementRowsOut,
       cashStatement: null,
       partial: false,
       sales,
@@ -400,34 +444,76 @@ export async function getClosedPosShiftDetail(input: {
     }
   }
 
-  // Cash refunds paid from this shift (includes refunds of older sales). Separate from sales totals.
+  // Refunds paid from this shift by method (includes refunds of older sales). Separate from sales totals.
   let cashRefundsMinor = "0";
+  const refundTotals: RefundMethodTotal[] = [];
   const { data: refundRows, error: refundError } = await supabase
     .from("pos_refunds")
-    .select("amount_minor::text")
+    .select("method,amount_minor::text")
     .eq("business_id", input.businessId)
-    .eq("shift_id", input.shiftId)
-    .eq("method", "cash");
+    .eq("shift_id", input.shiftId);
   if (refundError) {
     // Pre-migration-322 environments may not have pos_refunds; treat as zero refunds.
-    if ((refundError as { code?: string }).code === "42P01") {
-      cashRefundsMinor = "0";
-    } else {
+    if ((refundError as { code?: string }).code !== "42P01") {
       const mapped = mapPosError(refundError);
       if (mapped.code === "pos_unknown") logPosError("getClosedPosShiftDetail.refunds", refundError);
       return { success: false, error: mapped.code, code: mapped.code, messageKey: mapped.messageKey, stockShort: mapped.stockShort };
     }
   } else {
-    let cashRefundsTotal = BigInt(0);
+    const byMethod = new Map<string, { count: number; total: bigint }>();
     for (const row of (Array.isArray(refundRows) ? refundRows : []) as Array<Record<string, unknown>>) {
+      const method = asText(row.method);
       const amountMinor = asText(row.amount_minor);
-      if (!amountMinor || !/^\d+$/.test(amountMinor)) {
+      if (!method || !amountMinor || !/^\d+$/.test(amountMinor)) {
         console.error("[getClosedPosShiftDetail] code=invalid_refund_shape hint=none");
         return posFail("generic_error");
       }
-      cashRefundsTotal += BigInt(amountMinor);
+      const prev = byMethod.get(method);
+      const amt = BigInt(amountMinor);
+      if (prev) { prev.count += 1; prev.total += amt; } else { byMethod.set(method, { count: 1, total: amt }); }
+      if (method === "cash") cashRefundsMinor = (BigInt(cashRefundsMinor) + amt).toString();
     }
-    cashRefundsMinor = cashRefundsTotal.toString();
+    const methods = Array.from(byMethod.keys()).sort((a, b) => {
+      if (a === "cash" && b !== "cash") return -1;
+      if (b === "cash" && a !== "cash") return 1;
+      return a < b ? -1 : a > b ? 1 : 0;
+    });
+    for (const method of methods) {
+      const entry = byMethod.get(method)!;
+      const totalMinor = entry.total.toString();
+      refundTotals.push({ method, count: entry.count, totalMinor, total: formatMinorForDisplay(totalMinor, raw.currency) ?? `${totalMinor} ${raw.currency}` });
+    }
+  }
+
+  // Cash movements (pay ins / pay outs) for this shift.
+  let cashPayInsMinor = "0";
+  let cashPayOutsMinor = "0";
+  const { data: movementRows, error: movementError } = await supabase
+    .from("pos_cash_movements")
+    .select("type,amount_minor::text")
+    .eq("business_id", input.businessId)
+    .eq("shift_id", input.shiftId);
+  if (movementError) {
+    // Pre-migration-323 environments may not have pos_cash_movements; treat as zero.
+    if ((movementError as { code?: string }).code !== "42P01") {
+      const mapped = mapPosError(movementError);
+      if (mapped.code === "pos_unknown") logPosError("getClosedPosShiftDetail.movements", movementError);
+      return { success: false, error: mapped.code, code: mapped.code, messageKey: mapped.messageKey, stockShort: mapped.stockShort };
+    }
+  } else {
+    let ins = BigInt(0);
+    let outs = BigInt(0);
+    for (const row of (Array.isArray(movementRows) ? movementRows : []) as Array<Record<string, unknown>>) {
+      const type = asText(row.type);
+      const amountMinor = asText(row.amount_minor);
+      if ((type !== "pay_in" && type !== "pay_out") || !amountMinor || !/^\d+$/.test(amountMinor)) {
+        console.error("[getClosedPosShiftDetail] code=invalid_movement_shape hint=none");
+        return posFail("generic_error");
+      }
+      if (type === "pay_in") ins += BigInt(amountMinor); else outs += BigInt(amountMinor);
+    }
+    cashPayInsMinor = ins.toString();
+    cashPayOutsMinor = outs.toString();
   }
 
   const statement = raw.expectedCashMinor !== null
@@ -435,10 +521,43 @@ export async function getClosedPosShiftDetail(input: {
         openingFloatMinor: raw.openingFloatMinor,
         cashSalesMinor,
         cashRefundsMinor,
+        cashPayInsMinor,
+        cashPayOutsMinor,
         expectedCashMinor: raw.expectedCashMinor,
         countedCashMinor: raw.countedCashMinor,
       }, raw.currency)
     : null;
+
+  const cashMovements: CashMovementRow[] = [];
+  {
+    const { data: mvRows, error: mvErr } = await supabase
+      .from("pos_cash_movements")
+      .select("id,type,amount_minor::text,reason,created_at")
+      .eq("business_id", input.businessId)
+      .eq("shift_id", input.shiftId)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (mvErr) {
+      if ((mvErr as { code?: string }).code !== "42P01") {
+        const mapped = mapPosError(mvErr);
+        if (mapped.code === "pos_unknown") logPosError("getClosedPosShiftDetail.movements.list", mvErr);
+        return { success: false, error: mapped.code, code: mapped.code, messageKey: mapped.messageKey, stockShort: mapped.stockShort };
+      }
+    } else {
+      for (const row of (Array.isArray(mvRows) ? mvRows : []) as Array<Record<string, unknown>>) {
+        const id = asText(row.id);
+        const type = row.type === "pay_in" || row.type === "pay_out" ? row.type : null;
+        const amountMinor = asText(row.amount_minor);
+        const reason = asText(row.reason);
+        const createdAt = asText(row.created_at);
+        if (!id || !type || !amountMinor || !reason || !createdAt) {
+          console.error("[getClosedPosShiftDetail] code=invalid_movement_shape hint=none");
+          return posFail("generic_error");
+        }
+        cashMovements.push({ id, type, amount: formatMinorForDisplay(amountMinor, raw.currency) ?? `${amountMinor} ${raw.currency}`, reason, createdAt: formatReceiptDate(createdAt) ?? createdAt });
+      }
+    }
+  }
 
   // If partial (cap hit), do not present totals as exact.
   return posOk({
@@ -450,6 +569,12 @@ export async function getClosedPosShiftDetail(input: {
     paymentTotals: partial ? null : totals,
     cashRefundsMinor: partial ? null : cashRefundsMinor,
     cashRefunds: partial ? null : (formatMinorForDisplay(cashRefundsMinor, raw.currency) ?? `${cashRefundsMinor} ${raw.currency}`),
+    cashPayInsMinor: partial ? null : cashPayInsMinor,
+    cashPayIns: partial ? null : (formatMinorForDisplay(cashPayInsMinor, raw.currency) ?? `${cashPayInsMinor} ${raw.currency}`),
+    cashPayOutsMinor: partial ? null : cashPayOutsMinor,
+    cashPayOuts: partial ? null : (formatMinorForDisplay(cashPayOutsMinor, raw.currency) ?? `${cashPayOutsMinor} ${raw.currency}`),
+    refundTotals: partial ? null : refundTotals,
+    cashMovements,
     cashStatement: partial ? null : statement,
     partial,
     sales,

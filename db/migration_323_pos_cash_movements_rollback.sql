@@ -1,0 +1,632 @@
+-- migration_323_pos_cash_movements_rollback.sql
+-- Fail-closed rollback for migration 323 (POS cash movements).
+-- Restores previous pos_close_shift and pos_refund_sale (322) exactly and refuses if any movement exists.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
+
+DO $pre$
+BEGIN
+  IF to_regclass('public.pos_cash_movements') IS NULL THEN
+    RAISE EXCEPTION 'MIGRATION_323_ROLLBACK_PRECONDITION: pos_cash_movements missing';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.pos_cash_movements LIMIT 1) THEN
+    RAISE EXCEPTION 'MIGRATION_323_ROLLBACK_BLOCKED: cash movement rows exist';
+  END IF;
+END
+$pre$;
+
+DROP FUNCTION IF EXISTS public.pos_record_cash_movement(uuid, uuid, text, text, text, text);
+
+DROP TRIGGER IF EXISTS trg_pos_cash_movements_guard ON public.pos_cash_movements;
+DROP FUNCTION IF EXISTS public.pos_cash_movements_guard();
+
+DROP TABLE IF EXISTS public.pos_cash_movements;
+
+DELETE FROM public.staff_role_permissions srp
+USING public.staff_permissions sp
+WHERE srp.permission_id = sp.id
+  AND sp.key = 'pos.cash.movement';
+
+DELETE FROM public.staff_permissions WHERE key = 'pos.cash.movement';
+
+DROP FUNCTION IF EXISTS public.pos_close_shift(uuid, uuid, text, text, text);
+CREATE FUNCTION public.pos_close_shift(
+  p_business_id uuid,
+  p_shift_id uuid,
+  p_counted_cash_minor text,
+  p_difference_reason text,
+  p_idempotency_key text
+) RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+AS $close_shift$
+DECLARE
+  v_shift public.pos_shifts%ROWTYPE;
+  v_existing public.pos_shifts%ROWTYPE;
+  v_own boolean;
+  v_status text;
+  v_counted bigint;
+  v_expected bigint;
+  v_diff bigint;
+  v_reason text;
+  v_cash bigint;
+  v_closed timestamptz;
+BEGIN
+  IF auth.uid() IS NULL OR p_business_id IS NULL OR p_shift_id IS NULL THEN
+    RAISE EXCEPTION 'Not allowed' USING ERRCODE = '42501', HINT = 'pos_forbidden';
+  END IF;
+  IF p_idempotency_key IS NULL OR char_length(p_idempotency_key) NOT BETWEEN 8 AND 100
+     OR (nullif(btrim(p_counted_cash_minor), '') IS NOT NULL
+         AND btrim(p_counted_cash_minor) !~ '^[0-9]{1,15}$') THEN
+    RAISE EXCEPTION 'Invalid close details' USING ERRCODE = '23514', HINT = 'pos_bad_input';
+  END IF;
+  v_counted := nullif(btrim(p_counted_cash_minor), '')::bigint;
+  v_reason := nullif(btrim(coalesce(p_difference_reason, '')), '');
+  IF v_reason IS NOT NULL AND char_length(v_reason) NOT BETWEEN 3 AND 500 THEN
+    RAISE EXCEPTION 'Reason must be 3 to 500 characters' USING ERRCODE = '23514', HINT = 'pos_bad_input';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('pos_close_shift:' || p_business_id::text || ':' || p_idempotency_key, 0));
+
+  SELECT * INTO v_existing FROM public.pos_shifts s
+   WHERE s.business_id = p_business_id AND s.close_idempotency_key = p_idempotency_key;
+  IF FOUND THEN
+    IF v_existing.id = p_shift_id AND v_existing.closed_by = auth.uid() THEN
+      RETURN jsonb_build_object(
+        'id', v_existing.id, 'status', v_existing.status,
+        'expected_cash_minor', v_existing.expected_cash_minor::text,
+        'counted_cash_minor', v_existing.counted_cash_minor::text,
+        'cash_difference_minor', v_existing.cash_difference_minor::text,
+        'closed_at', v_existing.closed_at, 'replayed', true);
+    END IF;
+    RAISE EXCEPTION 'Request key already used' USING ERRCODE = '23505', HINT = 'pos_key_conflict';
+  END IF;
+
+  SELECT * INTO v_shift FROM public.pos_shifts s
+   WHERE s.id = p_shift_id AND s.business_id = p_business_id
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Not allowed' USING ERRCODE = '42501', HINT = 'pos_forbidden';
+  END IF;
+
+  v_own := (v_shift.cashier_user_id = auth.uid());
+  IF v_own THEN
+    IF NOT public.staff_has_permission(p_business_id, 'pos.shift.close', v_shift.branch_id) THEN
+      RAISE EXCEPTION 'Not allowed' USING ERRCODE = '42501', HINT = 'pos_forbidden';
+    END IF;
+  ELSIF NOT (public.pos_can_manage(p_business_id, v_shift.branch_id)
+             OR public.staff_has_permission(p_business_id, 'pos.shift.manage', v_shift.branch_id)) THEN
+    RAISE EXCEPTION 'Not allowed' USING ERRCODE = '42501', HINT = 'pos_forbidden';
+  END IF;
+
+  IF v_shift.status <> 'open' THEN
+    RAISE EXCEPTION 'Shift is not open' USING ERRCODE = '23514', HINT = 'pos_shift_not_open';
+  END IF;
+
+  SELECT coalesce(sum(p.amount_minor), 0)::bigint INTO v_cash
+    FROM public.pos_sale_payments p
+    JOIN public.pos_sales sa ON sa.id = p.sale_id AND sa.business_id = p.business_id
+   WHERE sa.shift_id = v_shift.id AND sa.business_id = p_business_id
+     AND sa.status IN ('completed', 'partially_refunded', 'refunded')
+     AND p.method = 'cash' AND p.status = 'captured';
+  SELECT v_cash - coalesce(sum(r.amount_minor), 0)::bigint INTO v_cash
+    FROM public.pos_refunds r
+   WHERE r.shift_id = v_shift.id AND r.business_id = p_business_id
+     AND r.method = 'cash';
+  v_expected := v_shift.opening_float_minor + v_cash;
+
+  IF v_own THEN
+    v_status := 'closed';
+    IF v_counted IS NULL THEN
+      RAISE EXCEPTION 'The counted cash is required' USING ERRCODE = '23514', HINT = 'pos_count_required';
+    END IF;
+  ELSE
+    v_status := 'force_closed';
+    IF v_reason IS NULL THEN
+      RAISE EXCEPTION 'A reason is required to close another cashier''s shift'
+        USING ERRCODE = '23514', HINT = 'pos_reason_required';
+    END IF;
+  END IF;
+
+  IF v_counted IS NOT NULL THEN
+    v_diff := v_counted - v_expected;
+    IF v_diff <> 0 AND v_reason IS NULL THEN
+      RAISE EXCEPTION 'A reason is required when the count differs' USING ERRCODE = '23514', HINT = 'pos_reason_required';
+    END IF;
+  END IF;
+
+  UPDATE public.pos_shifts
+     SET status = v_status,
+         expected_cash_minor = v_expected,
+         counted_cash_minor = v_counted,
+         cash_difference_minor = v_diff,
+         difference_reason = v_reason,
+         close_idempotency_key = p_idempotency_key,
+         closed_at = now(),
+         closed_by = auth.uid()
+   WHERE id = v_shift.id
+   RETURNING closed_at INTO v_closed;
+
+  PERFORM public.pos_audit_write(
+    p_business_id, 'pos.shift.close', 'pos_shifts', v_shift.id,
+    jsonb_build_object('status', v_status,
+                       'expected_cash_minor', v_expected::text,
+                       'counted_cash_minor', v_counted::text,
+                       'cash_difference_minor', v_diff::text,
+                       'by_owner', v_own)
+  );
+
+  RETURN jsonb_build_object(
+    'id', v_shift.id, 'status', v_status,
+    'expected_cash_minor', v_expected::text,
+    'counted_cash_minor', v_counted::text,
+    'cash_difference_minor', v_diff::text,
+    'closed_at', v_closed, 'replayed', false
+  );
+END
+$close_shift$;
+
+ALTER FUNCTION public.pos_close_shift(uuid, uuid, text, text, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.pos_close_shift(uuid, uuid, text, text, text)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.pos_close_shift(uuid, uuid, text, text, text) TO authenticated;
+
+DROP FUNCTION IF EXISTS public.pos_refund_sale(uuid, uuid, uuid, uuid[], text, text, text);
+CREATE FUNCTION public.pos_refund_sale(
+  p_business_id uuid,
+  p_sale_id uuid,
+  p_shift_id uuid,
+  p_line_ids uuid[],
+  p_method text,
+  p_reason text,
+  p_idempotency_key text
+) RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+AS $refund_sale$
+DECLARE
+  v_uid uuid;
+  v_reason text;
+  v_sale public.pos_sales%ROWTYPE;
+  v_shift public.pos_shifts%ROWTYPE;
+  v_existing public.pos_refunds%ROWTYPE;
+  v_refund_id uuid := gen_random_uuid();
+  v_amount bigint := 0;
+  v_captured bigint := 0;
+  v_refunded bigint := 0;
+  v_requested integer := 0;
+  v_distinct integer := 0;
+  v_line_total integer := 0;
+  v_restock_count integer := 0;
+  v_remaining integer := 0;
+  v_new_status text;
+  r record;
+  v_existing_line_ids uuid[];
+BEGIN
+  v_uid := auth.uid();
+  IF v_uid IS NULL OR p_business_id IS NULL OR p_sale_id IS NULL OR p_shift_id IS NULL THEN
+    RAISE EXCEPTION 'Not allowed' USING ERRCODE = '42501', HINT = 'pos_forbidden';
+  END IF;
+
+  v_reason := btrim(coalesce(p_reason, ''));
+  IF char_length(v_reason) < 3 OR char_length(v_reason) > 500 THEN
+    RAISE EXCEPTION 'A reason is required to refund a sale'
+      USING ERRCODE = '23514', HINT = 'pos_reason_required';
+  END IF;
+  IF p_idempotency_key IS NULL OR char_length(p_idempotency_key) < 8 OR char_length(p_idempotency_key) > 100 THEN
+    RAISE EXCEPTION 'Invalid refund details' USING ERRCODE = '23514', HINT = 'pos_bad_input';
+  END IF;
+  IF p_method IS NULL OR p_method NOT IN ('cash','card_external','card_stripe','bank_transfer','mobile_money','crypto','other') THEN
+    RAISE EXCEPTION 'Invalid refund details' USING ERRCODE = '23514', HINT = 'pos_bad_input';
+  END IF;
+  IF p_line_ids IS NULL OR coalesce(array_length(p_line_ids, 1), 0) < 1 THEN
+    RAISE EXCEPTION 'Refund cannot be completed' USING ERRCODE = '23514', HINT = 'pos_refund_not_allowed';
+  END IF;
+  v_requested := array_length(p_line_ids, 1);
+  SELECT count(DISTINCT x) INTO v_distinct FROM unnest(p_line_ids) AS x;
+  IF v_distinct <> v_requested OR array_position(p_line_ids, NULL) IS NOT NULL THEN
+    RAISE EXCEPTION 'Refund cannot be completed' USING ERRCODE = '23514', HINT = 'pos_refund_not_allowed';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('pos_refund_sale:' || p_business_id::text || ':' || p_idempotency_key, 0));
+
+  SELECT * INTO v_sale
+    FROM public.pos_sales s
+   WHERE s.id = p_sale_id AND s.business_id = p_business_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Not allowed' USING ERRCODE = '42501', HINT = 'pos_forbidden';
+  END IF;
+
+  IF NOT (
+    coalesce(public.staff_has_permission(p_business_id, 'pos.refund', v_sale.branch_id), false)
+    OR coalesce(public.pos_can_manage(p_business_id, v_sale.branch_id), false)
+  ) THEN
+    RAISE EXCEPTION 'Not allowed' USING ERRCODE = '42501', HINT = 'pos_forbidden';
+  END IF;
+
+  -- Lock order: paying shift, then sale, then inventory balances.
+  SELECT * INTO v_shift
+    FROM public.pos_shifts h
+   WHERE h.id = p_shift_id AND h.business_id = p_business_id
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Not allowed' USING ERRCODE = '42501', HINT = 'pos_forbidden';
+  END IF;
+
+  SELECT * INTO v_sale
+    FROM public.pos_sales s
+   WHERE s.id = p_sale_id AND s.business_id = p_business_id
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Not allowed' USING ERRCODE = '42501', HINT = 'pos_forbidden';
+  END IF;
+
+  SELECT * INTO v_existing
+    FROM public.pos_refunds rf
+   WHERE rf.business_id = p_business_id AND rf.idempotency_key = p_idempotency_key;
+  IF FOUND THEN
+    SELECT array_agg(rl.sale_item_id ORDER BY rl.sale_item_id) INTO v_existing_line_ids
+      FROM public.pos_refund_lines rl
+     WHERE rl.refund_id = v_existing.id;
+    IF v_existing.sale_id = p_sale_id
+       AND v_existing.shift_id = p_shift_id
+       AND v_existing.method = p_method
+       AND v_existing.reason = v_reason
+       AND v_existing.amount_minor = (
+         SELECT coalesce(sum(i.line_total_minor), 0)::bigint
+           FROM public.pos_sale_items i
+          WHERE i.sale_id = p_sale_id AND i.business_id = p_business_id AND i.id = ANY(p_line_ids)
+       )
+       AND coalesce(v_existing_line_ids, ARRAY[]::uuid[]) = (
+         SELECT array_agg(x ORDER BY x) FROM (SELECT DISTINCT unnest(p_line_ids) AS x) t
+       ) THEN
+      RETURN jsonb_build_object(
+        'id', v_existing.id, 'sale_id', v_existing.sale_id, 'status', v_sale.status,
+        'amount_minor', v_existing.amount_minor::text, 'replayed', true
+      );
+    END IF;
+    RAISE EXCEPTION 'Request key already used' USING ERRCODE = '23505', HINT = 'pos_key_conflict';
+  END IF;
+
+  IF v_shift.status <> 'open' OR v_shift.branch_id IS DISTINCT FROM v_sale.branch_id THEN
+    RAISE EXCEPTION 'Refund cannot be completed' USING ERRCODE = '23514', HINT = 'pos_refund_not_allowed';
+  END IF;
+  IF v_sale.status NOT IN ('completed', 'partially_refunded') THEN
+    RAISE EXCEPTION 'Refund cannot be completed' USING ERRCODE = '23514', HINT = 'pos_refund_not_allowed';
+  END IF;
+
+  IF p_method = 'cash' THEN
+    -- Drawer cash computed exactly as pos_close_shift does (float + cash sales - cash refunds).
+    SELECT v_shift.opening_float_minor
+         + coalesce(sum(p.amount_minor), 0)::bigint
+         - (
+           SELECT coalesce(sum(rf2.amount_minor), 0)::bigint
+             FROM public.pos_refunds rf2
+            WHERE rf2.shift_id = v_shift.id
+              AND rf2.business_id = p_business_id
+              AND rf2.method = 'cash'
+         )
+      INTO v_captured
+      FROM public.pos_sale_payments p
+      JOIN public.pos_sales sa ON sa.id = p.sale_id AND sa.business_id = p.business_id
+     WHERE sa.shift_id = v_shift.id AND sa.business_id = p_business_id
+       AND sa.status IN ('completed', 'partially_refunded', 'refunded')
+       AND p.method = 'cash' AND p.status = 'captured';
+
+    SELECT coalesce(sum(i.line_total_minor), 0)::bigint INTO v_amount
+      FROM public.pos_sale_items i
+     WHERE i.sale_id = p_sale_id AND i.business_id = p_business_id AND i.id = ANY(p_line_ids);
+    IF v_amount > v_captured THEN
+      RAISE EXCEPTION 'Not enough cash in drawer for this refund'
+        USING ERRCODE = '23514', HINT = 'pos_refund_insufficient_cash';
+    END IF;
+  END IF;
+
+  SELECT count(*) INTO v_line_total
+    FROM public.pos_sale_items i
+   WHERE i.sale_id = p_sale_id AND i.business_id = p_business_id AND i.id = ANY(p_line_ids);
+  IF v_line_total <> v_requested THEN
+    RAISE EXCEPTION 'Refund cannot be completed' USING ERRCODE = '23514', HINT = 'pos_refund_not_allowed';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.pos_refund_lines rl
+     WHERE rl.sale_id = p_sale_id AND rl.business_id = p_business_id
+       AND rl.sale_item_id = ANY(p_line_ids)
+  ) THEN
+    RAISE EXCEPTION 'Refund cannot be completed' USING ERRCODE = '23514', HINT = 'pos_refund_not_allowed';
+  END IF;
+
+  SELECT coalesce(sum(i.line_total_minor), 0)::bigint INTO v_amount
+    FROM public.pos_sale_items i
+   WHERE i.sale_id = p_sale_id AND i.business_id = p_business_id AND i.id = ANY(p_line_ids);
+  IF v_amount <= 0 THEN
+    RAISE EXCEPTION 'Refund cannot be completed' USING ERRCODE = '23514', HINT = 'pos_refund_not_allowed';
+  END IF;
+
+  SELECT coalesce(sum(p.amount_minor), 0)::bigint INTO v_captured
+    FROM public.pos_sale_payments p
+   WHERE p.sale_id = p_sale_id AND p.business_id = p_business_id
+     AND p.method = p_method AND p.status = 'captured';
+  IF v_captured <= 0 THEN
+    RAISE EXCEPTION 'Refund cannot be completed' USING ERRCODE = '23514', HINT = 'pos_refund_not_allowed';
+  END IF;
+
+  SELECT coalesce(sum(rf.amount_minor), 0)::bigint INTO v_refunded
+    FROM public.pos_refunds rf
+   WHERE rf.sale_id = p_sale_id AND rf.business_id = p_business_id
+     AND rf.method = p_method;
+  IF v_refunded + v_amount > v_captured THEN
+    RAISE EXCEPTION 'Refund cannot be completed' USING ERRCODE = '23514', HINT = 'pos_refund_not_allowed';
+  END IF;
+
+  -- Lock inventory balance rows in item-id order for restockable selected lines.
+  FOR r IN
+    SELECT x.inventory_item_id, x.location_id, sum(x.quantity) AS qty
+      FROM public.pos_sale_items x
+     WHERE x.sale_id = p_sale_id
+       AND x.business_id = p_business_id
+       AND x.id = ANY(p_line_ids)
+       AND x.stock_applied = true
+       AND x.stock_anomaly_type IS NULL
+       AND x.is_inventory_tracked = true
+       AND x.inventory_item_id IS NOT NULL
+       AND x.location_id IS NOT NULL
+     GROUP BY x.inventory_item_id, x.location_id
+     ORDER BY x.inventory_item_id
+  LOOP
+    PERFORM b.on_hand
+      FROM public.inventory_balances b
+     WHERE b.item_id = r.inventory_item_id
+       AND b.location_id = r.location_id
+     FOR UPDATE;
+  END LOOP;
+
+  INSERT INTO public.pos_refunds (
+    id, business_id, branch_id, sale_id, shift_id, method, amount_minor, reason, actor_user_id, idempotency_key
+  ) VALUES (
+    v_refund_id, p_business_id, v_sale.branch_id, p_sale_id, p_shift_id, p_method, v_amount, v_reason, v_uid, p_idempotency_key
+  );
+
+  FOR r IN
+    SELECT x.id AS sale_item_id, x.line_no, x.line_total_minor, x.inventory_item_id, x.location_id, x.quantity,
+           (x.stock_applied = true
+            AND x.stock_anomaly_type IS NULL
+            AND x.is_inventory_tracked = true
+            AND x.inventory_item_id IS NOT NULL
+            AND x.location_id IS NOT NULL) AS can_restock
+      FROM public.pos_sale_items x
+     WHERE x.sale_id = p_sale_id
+       AND x.business_id = p_business_id
+       AND x.id = ANY(p_line_ids)
+     ORDER BY x.inventory_item_id, x.line_no
+  LOOP
+    IF r.can_restock THEN
+      PERFORM public.inventory_apply_movement_core(
+        p_business_id,
+        r.inventory_item_id,
+        r.location_id,
+        'returned_in',
+        r.quantity,
+        'POS refund ' || v_sale.receipt_number,
+        NULL,
+        'pos_sale',
+        p_sale_id
+      );
+      v_restock_count := v_restock_count + 1;
+    END IF;
+
+    INSERT INTO public.pos_refund_lines (
+      business_id, refund_id, sale_id, sale_item_id, amount_minor, restocked
+    ) VALUES (
+      p_business_id, v_refund_id, p_sale_id, r.sale_item_id, r.line_total_minor, r.can_restock
+    );
+  END LOOP;
+
+  SELECT count(*) INTO v_remaining
+    FROM public.pos_sale_items i
+   WHERE i.sale_id = p_sale_id AND i.business_id = p_business_id
+     AND NOT EXISTS (
+       SELECT 1 FROM public.pos_refund_lines rl
+        WHERE rl.sale_id = p_sale_id AND rl.sale_item_id = i.id
+     );
+  v_new_status := CASE WHEN v_remaining = 0 THEN 'refunded' ELSE 'partially_refunded' END;
+
+  IF v_new_status IS DISTINCT FROM v_sale.status THEN
+    UPDATE public.pos_sales
+       SET status = v_new_status
+     WHERE id = p_sale_id AND business_id = p_business_id;
+  END IF;
+
+  PERFORM public.pos_audit_write(
+    p_business_id,
+    'pos.sale.refund',
+    'pos_sales',
+    p_sale_id,
+    jsonb_build_object(
+      'refund_id', v_refund_id,
+      'receipt_number', v_sale.receipt_number,
+      'shift_id', p_shift_id,
+      'method', p_method,
+      'amount_minor', v_amount::text,
+      'reason', v_reason,
+      'idempotency_key', p_idempotency_key,
+      'line_count', v_requested,
+      'restocked_lines', v_restock_count,
+      'status', v_new_status
+    )
+  );
+
+  RETURN jsonb_build_object(
+    'id', v_refund_id,
+    'sale_id', p_sale_id,
+    'status', v_new_status,
+    'amount_minor', v_amount::text,
+    'replayed', false
+  );
+END
+$refund_sale$;
+
+ALTER FUNCTION public.pos_refund_sale(uuid, uuid, uuid, uuid[], text, text, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.pos_refund_sale(uuid, uuid, uuid, uuid[], text, text, text)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.pos_refund_sale(uuid, uuid, uuid, uuid[], text, text, text) TO authenticated;
+
+
+DROP FUNCTION IF EXISTS public.pos_ensure_cashier_role(uuid);
+CREATE FUNCTION public.pos_ensure_cashier_role(p_business_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $fn$
+DECLARE
+  v_uid     uuid := auth.uid();
+  v_keys    constant text[] := ARRAY['pos.view','pos.sell','pos.shift.open','pos.shift.close','pos.sales.view_own'];
+  v_role    uuid;
+  v_active  boolean;
+  v_created boolean := false;
+  v_n       integer;
+  v_added   text[];
+  v_extra   text[];
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'A signed-in user is required'
+      USING ERRCODE = '42501', HINT = 'pos_forbidden';
+  END IF;
+
+  -- Unknown business and missing rights give the same answer, so ids cannot be probed.
+  IF NOT EXISTS (SELECT 1 FROM public.businesses b WHERE b.id = p_business_id) THEN
+    RAISE EXCEPTION 'Not allowed to set up POS roles for this business'
+      USING ERRCODE = '42501', HINT = 'pos_forbidden';
+  END IF;
+
+  -- Same people who may create a business role through the table policies.
+  -- Definer rights bypass those policies, so the rule is repeated here on purpose.
+  IF NOT (
+        EXISTS (SELECT 1 FROM public.businesses b WHERE b.id = p_business_id AND b.owner_id = v_uid)
+     OR public.is_entity_member(public.staff_resolve_business_organizer(p_business_id), ARRAY['owner','admin','manager'])
+     OR public.staff_has_permission(p_business_id, 'workforce.roles.manage', NULL)
+     OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = v_uid AND p.role = 'admin' AND p.status = 'active')
+  ) THEN
+    RAISE EXCEPTION 'Not allowed to set up POS roles for this business'
+      USING ERRCODE = '42501', HINT = 'pos_forbidden';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended('pos_ensure_cashier_role:' || p_business_id::text, 0));
+
+  SELECT count(*) INTO v_n FROM public.staff_permissions sp
+   WHERE sp.key = ANY (v_keys) AND sp.is_active;
+  IF v_n <> 5 THEN
+    RAISE EXCEPTION 'The POS cashier permission keys are not all available'
+      USING ERRCODE = 'P0001', HINT = 'pos_permission_missing';
+  END IF;
+
+  INSERT INTO public.staff_roles (business_id, name, description, role_scope, is_active)
+  VALUES (p_business_id, 'Cashier',
+          'Counter cashier: sell, open and close own shift, view own sales. Created by POS setup.',
+          'business', true)
+  ON CONFLICT (business_id, name) DO NOTHING
+  RETURNING id INTO v_role;
+
+  IF v_role IS NOT NULL THEN
+    v_created := true;
+    v_active := true;
+  ELSE
+    SELECT r.id, r.is_active INTO v_role, v_active
+      FROM public.staff_roles r
+     WHERE r.business_id = p_business_id AND r.name = 'Cashier';
+  END IF;
+
+  -- Each insert fires the escalation guard as the caller; a caller without a key is refused
+  -- and the whole call (including a role created above) rolls back.
+  WITH ins AS (
+    INSERT INTO public.staff_role_permissions (role_id, permission_id)
+    SELECT v_role, sp.id
+      FROM public.staff_permissions sp
+     WHERE sp.key = ANY (v_keys) AND sp.is_active
+       AND NOT EXISTS (SELECT 1 FROM public.staff_role_permissions x
+                        WHERE x.role_id = v_role AND x.permission_id = sp.id)
+    ON CONFLICT (role_id, permission_id) DO NOTHING
+    RETURNING permission_id
+  )
+  SELECT coalesce(array_agg(sp.key ORDER BY sp.key), ARRAY[]::text[]) INTO v_added
+    FROM ins JOIN public.staff_permissions sp ON sp.id = ins.permission_id;
+
+  SELECT coalesce(array_agg(sp.key ORDER BY sp.key), ARRAY[]::text[]) INTO v_extra
+    FROM public.staff_role_permissions srp
+    JOIN public.staff_permissions sp ON sp.id = srp.permission_id
+   WHERE srp.role_id = v_role AND NOT (sp.key = ANY (v_keys));
+
+  RETURN jsonb_build_object(
+    'role_id', v_role::text,
+    'created', v_created,
+    'role_active', v_active,
+    'keys_added', to_jsonb(v_added),
+    'extra_keys', to_jsonb(v_extra)
+  );
+END
+$fn$;
+
+ALTER FUNCTION public.pos_ensure_cashier_role(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.pos_ensure_cashier_role(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.pos_ensure_cashier_role(uuid) FROM anon;
+REVOKE ALL ON FUNCTION public.pos_ensure_cashier_role(uuid) FROM service_role;
+GRANT EXECUTE ON FUNCTION public.pos_ensure_cashier_role(uuid) TO authenticated;
+
+DO $post$
+DECLARE
+  v_close_def text;
+  v_refund_def text;
+  v_helper_def text;
+BEGIN
+  IF to_regclass('public.pos_cash_movements') IS NOT NULL THEN
+    RAISE EXCEPTION 'MIGRATION_323_ROLLBACK_POSTCONDITION: pos_cash_movements still exists';
+  END IF;
+  IF to_regprocedure('public.pos_record_cash_movement(uuid,uuid,text,text,text,text)') IS NOT NULL THEN
+    RAISE EXCEPTION 'MIGRATION_323_ROLLBACK_POSTCONDITION: pos_record_cash_movement still exists';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.staff_permissions sp WHERE sp.key = 'pos.cash.movement') THEN
+    RAISE EXCEPTION 'MIGRATION_323_ROLLBACK_POSTCONDITION: pos.cash.movement permission still exists';
+  END IF;
+
+  SELECT pg_get_functiondef('public.pos_close_shift(uuid,uuid,text,text,text)'::regprocedure) INTO v_close_def;
+  IF position('pos_cash_movements' in v_close_def) <> 0 OR position('FROM public.pos_refunds r' in v_close_def) = 0 THEN
+    RAISE EXCEPTION 'MIGRATION_323_ROLLBACK_POSTCONDITION: pos_close_shift not restored to 322';
+  END IF;
+  IF has_function_privilege('anon', 'public.pos_close_shift(uuid,uuid,text,text,text)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.pos_close_shift(uuid,uuid,text,text,text)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.pos_close_shift(uuid,uuid,text,text,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'MIGRATION_323_ROLLBACK_POSTCONDITION: pos_close_shift grants wrong';
+  END IF;
+
+  SELECT pg_get_functiondef('public.pos_refund_sale(uuid,uuid,uuid,uuid[],text,text,text)'::regprocedure) INTO v_refund_def;
+  IF position('pos_cash_movements' in v_refund_def) <> 0 THEN
+    RAISE EXCEPTION 'MIGRATION_323_ROLLBACK_POSTCONDITION: pos_refund_sale not restored to 322';
+  END IF;
+  IF has_function_privilege('anon', 'public.pos_refund_sale(uuid,uuid,uuid,uuid[],text,text,text)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.pos_refund_sale(uuid,uuid,uuid,uuid[],text,text,text)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.pos_refund_sale(uuid,uuid,uuid,uuid[],text,text,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'MIGRATION_323_ROLLBACK_POSTCONDITION: pos_refund_sale grants wrong';
+  END IF;
+
+  SELECT pg_get_functiondef('public.pos_ensure_cashier_role(uuid)'::regprocedure) INTO v_helper_def;
+  IF position('pos.cash.movement' in v_helper_def) <> 0 OR position('v_n <> 5' in v_helper_def) = 0 THEN
+    RAISE EXCEPTION 'MIGRATION_323_ROLLBACK_POSTCONDITION: pos_ensure_cashier_role not restored to 305';
+  END IF;
+  IF has_function_privilege('anon', 'public.pos_ensure_cashier_role(uuid)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.pos_ensure_cashier_role(uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.pos_ensure_cashier_role(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'MIGRATION_323_ROLLBACK_POSTCONDITION: pos_ensure_cashier_role grants wrong';
+  END IF;
+END
+$post$;
+
+COMMIT;
+NOTIFY pgrst, 'reload schema';

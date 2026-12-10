@@ -160,6 +160,36 @@ test("cashStatement defaults cash refunds to zero", () => {
   assert.equal(stmt.expectedMatchesComputed, true);
 });
 
+test("cashStatement includes cash pay ins and pay outs (matches pos_close_shift formula)", () => {
+  const stmt = cashStatement({
+    openingFloatMinor: "10000",
+    cashSalesMinor: "25050",
+    cashRefundsMinor: "5000",
+    cashPayInsMinor: "2000",
+    cashPayOutsMinor: "1000",
+    expectedCashMinor: "31050",
+    countedCashMinor: "31050",
+  }, "NGN");
+  assert.equal(stmt.cashPayIns, "20.00 NGN");
+  assert.equal(stmt.cashPayOuts, "10.00 NGN");
+  assert.equal(stmt.cashRefunds, "50.00 NGN");
+  assert.equal(stmt.expectedCash, "310.50 NGN");
+  assert.equal(stmt.expectedMatchesComputed, true);
+});
+
+test("cashStatement defaults cash pay ins/outs to zero", () => {
+  const stmt = cashStatement({
+    openingFloatMinor: "10000",
+    cashSalesMinor: "25050",
+    cashRefundsMinor: "5000",
+    expectedCashMinor: "30050",
+    countedCashMinor: null,
+  }, "NGN");
+  assert.equal(stmt.cashPayIns, "0.00 NGN");
+  assert.equal(stmt.cashPayOuts, "0.00 NGN");
+  assert.equal(stmt.expectedMatchesComputed, true);
+});
+
 test("isSafeCursorTimestamp accepts valid ISO timestamps", () => {
   assert.equal(isSafeCursorTimestamp("2026-12-09T10:00:00Z"), true);
   assert.equal(isSafeCursorTimestamp("2026-12-09T10:00:00.123Z"), true);

@@ -9,6 +9,7 @@ export type PosPermissions = {
   canDiscountOverride: boolean;
   canPriceOverride: boolean;
   canCustomItem: boolean;
+  canCashMovement: boolean;
   canManage: boolean;
 };
 
