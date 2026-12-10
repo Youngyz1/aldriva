@@ -84,7 +84,7 @@ export function PosPaymentPanel({
     <section className="space-y-4 border-t border-zinc-200 pt-4">
       <div className="space-y-1">
         <h2 className="text-base font-semibold text-zinc-900">{t("payTitle")}</h2>
-        <p className="text-sm text-zinc-600">{t("cartTotal")}: <span className="font-medium text-zinc-900">{totalText}</span></p>
+        <p className="hidden text-sm text-zinc-600 sm:block">{t("cartTotal")}: <span className="font-medium text-zinc-900">{totalText}</span></p>
       </div>
 
       {restoredNotice ? <p className="text-sm text-zinc-600">{restoredNotice}</p> : null}
@@ -176,9 +176,15 @@ export function PosPaymentPanel({
         </Link>
       ) : null}
 
-      <Button type="button" className="h-12 w-full" onClick={onPay} disabled={!canSubmit}>
-        {submitting ? t("payProcessing") : t("payButton")}
-      </Button>
+      <div className="sticky bottom-0 z-20 -mx-4 border-t border-zinc-200 bg-white/95 px-4 py-3 backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0 sm:py-0 sm:backdrop-blur-none">
+        <div className="mb-2 flex items-center justify-between gap-3 sm:hidden">
+          <span className="text-sm font-medium text-zinc-700">{t("cartTotal")}</span>
+          <span className="text-base font-semibold text-zinc-900">{totalText}</span>
+        </div>
+        <Button type="button" className="h-12 min-h-11 w-full" onClick={onPay} disabled={!canSubmit}>
+          {submitting ? t("payProcessing") : t("payButton")}
+        </Button>
+      </div>
     </section>
   );
 }

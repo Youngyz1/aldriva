@@ -132,11 +132,11 @@ export function PosCashMovementDialog({ businessId, shiftId, currency, type, ope
         ) : null}
 
         <div className="flex flex-wrap gap-2 justify-end">
-          <Button type="button" variant="outline" className="h-10" onClick={onClose} disabled={submitting}>
+          <Button type="button" variant="outline" className="h-11 min-h-11" onClick={onClose} disabled={submitting}>
             {success ? t("close") : t("cashMovementCancel")}
           </Button>
           {!success ? (
-            <Button type="button" className="h-10" onClick={() => void handleConfirm()} disabled={!canSubmit}>
+            <Button type="button" className="h-11 min-h-11" onClick={() => void handleConfirm()} disabled={!canSubmit}>
               {submitting ? t("cashMovementProcessing") : t("cashMovementConfirm")}
             </Button>
           ) : null}

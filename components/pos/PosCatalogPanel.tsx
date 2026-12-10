@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,6 +12,7 @@ import { toPosErrorMessageKey } from "@/lib/pos/error-key";
 import { compareQuantityToStock } from "@/lib/pos/cart-math";
 import { formatMinorForDisplay } from "@/lib/pos/open-shift-input";
 import { MAX_CART_LINES } from "@/lib/pos/cart";
+import { resolveScanMatch } from "@/lib/pos/scan-match";
 
 type Props = {
   businessId: string;
@@ -48,6 +49,47 @@ export function PosCatalogPanel({
   const lastFetchedQueryRef = useRef<string>("");
   const lastRefreshTokenRef = useRef(refreshToken);
   const [isPending, startTransition] = useTransition();
+
+  const [scanCode, setScanCode] = useState("");
+  const [scanMessage, setScanMessage] = useState<string | null>(null);
+  const scanQueueRef = useRef(0);
+  const [scanBusy, setScanBusy] = useState(false);
+  const locale = useLocale();
+  const fr = locale === "fr";
+
+  async function handleScanSubmit() {
+    const code = scanCode.trim();
+    if (!code || locked) return;
+    // Clear immediately so fast repeated scans are not lost.
+    setScanCode("");
+    setScanMessage(null);
+    scanQueueRef.current += 1;
+    setScanBusy(true);
+    try {
+      const res = await listPosCatalog({ businessId, registerId, query: code, limit: 50, offset: 0 });
+      if (!res.success) {
+        setScanMessage(fr ? "Impossible de vérifier le code. Réessayez." : "Could not check the code. Try again.");
+        return;
+      }
+      const match = resolveScanMatch(res.data.items, code);
+      if (match.kind === "exact") {
+        onAddItem(match.item);
+        setScanMessage(null);
+      } else if (match.kind === "none") {
+        setScanMessage(fr ? `Aucune correspondance pour « ${code} ».` : `No match for "${code}".`);
+      } else {
+        setScanMessage(fr ? `Plusieurs correspondances pour « ${code} ».` : `Several matches for "${code}".`);
+      }
+    } catch {
+      setScanMessage(fr ? "Impossible de vérifier le code. Réessayez." : "Could not check the code. Try again.");
+    } finally {
+      scanQueueRef.current -= 1;
+      if (scanQueueRef.current <= 0) {
+        scanQueueRef.current = 0;
+        setScanBusy(false);
+      }
+    }
+  }
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
@@ -167,6 +209,29 @@ export function PosCatalogPanel({
     <section className="space-y-4">
       <div className="space-y-2">
         <h2 className="text-base font-semibold text-zinc-900">{t("catalogTitle")}</h2>
+        <Label htmlFor="pos-barcode-scan">{fr ? "Code-barres / UGS" : "Barcode / SKU"}</Label>
+        <Input
+          id="pos-barcode-scan"
+          value={scanCode}
+          onChange={(e) => { setScanCode(e.target.value); setScanMessage(null); }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void handleScanSubmit();
+            }
+          }}
+          maxLength={100}
+          autoComplete="off"
+          className="h-12"
+          placeholder={fr ? "Scanner ou saisir, puis Entrée" : "Scan or type, then press Enter"}
+          disabled={locked}
+          inputMode="text"
+        />
+        {scanBusy ? <p className="text-xs text-zinc-500">{fr ? "Vérification..." : "Checking..."}</p> : null}
+        {scanMessage ? <p className="text-sm text-amber-700" role="status">{scanMessage}</p> : null}
+      </div>
+
+      <div className="space-y-2">
         <Label htmlFor="pos-catalog-search">{t("catalogSearchLabel")}</Label>
         <Input
           id="pos-catalog-search"

@@ -48,10 +48,10 @@ export function PosCashMovementsPanel({ businessId, shiftId, currency, canRecord
         <h2 className="text-base font-semibold text-zinc-900">{t("cashMovementListTitle")}</h2>
         {canRecord ? (
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" className="h-10" onClick={() => setDialogType("pay_in")}>
+            <Button type="button" variant="outline" className="h-11 min-h-11" onClick={() => setDialogType("pay_in")}>
               {t("cashMovementPayIn")}
             </Button>
-            <Button type="button" variant="outline" className="h-10" onClick={() => setDialogType("pay_out")}>
+            <Button type="button" variant="outline" className="h-11 min-h-11" onClick={() => setDialogType("pay_out")}>
               {t("cashMovementPayOut")}
             </Button>
           </div>
