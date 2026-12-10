@@ -13,6 +13,7 @@ const SALE = {
   receipt_number: "R-0007",
   status: "completed",
   currency: "USD",
+  prices_include_tax: false,
   sold_at: "2026-12-07T14:32:09.123Z",
   subtotal_minor: "7500",
   discount_minor: "0",
@@ -30,6 +31,7 @@ const ITEMS = [
     quantity: "1.500",
     unit_price_minor: "5000",
     discount_minor: "0",
+    net_minor: "7500",
     line_total_minor: "7500",
     tax_minor: "0",
   },
@@ -55,7 +57,9 @@ describe("mapReceiptData", () => {
       discountMinor: "0",
       lineTotalMinor: "7500",
       taxMinor: "0",
+      netMinor: "7500",
     });
+    assert.equal(data.pricesIncludeTax, false);
     assert.equal(data.payments[0].method, "cash");
     assert.equal(data.payments[0].tenderedMinor, "10000");
     assert.equal(data.payments[0].changeMinor, "2500");
@@ -68,6 +72,7 @@ describe("mapReceiptData", () => {
         receiptNumber: "R-1",
         status: "completed",
         currency: "EUR",
+        pricesIncludeTax: false,
         soldAt: "2026-12-07T14:32:09.123Z",
         subtotalMinor: "1",
         discountMinor: "0",
@@ -83,6 +88,8 @@ describe("mapReceiptData", () => {
     );
     assert.ok(data);
     assert.equal(data.businessName, null);
+    assert.equal(data.pricesIncludeTax, false);
+    assert.equal(data.items[0].netMinor, "1"); // fallback to lineTotalMinor when net_minor missing
     assert.equal(data.payments[0].tenderedMinor, null);
     assert.equal(data.payments[0].changeMinor, null);
   });
