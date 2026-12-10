@@ -120,10 +120,10 @@ export function BookingsClient({
           </ol>
         </div>
       ) : bookings.length === 0 ? (
-        <div className="rounded-xl border border-zinc-200 bg-white px-8 py-16 text-center">
-          <CalendarDays className="mx-auto h-10 w-10 text-zinc-300" />
-          <p className="mt-3 text-base font-medium text-zinc-800">{t("emptyTitle")}</p>
-          <p className="mt-1 text-sm text-zinc-500">{t("emptyBody")}</p>
+        <div className="rounded-[22px] border border-dashed border-border bg-card/60 px-8 py-16 text-center">
+          <CalendarDays className="mx-auto h-10 w-10 text-muted-foreground/60" />
+          <p className="mt-3 text-base font-medium text-foreground">{t("emptyTitle")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t("emptyBody")}</p>
         </div>
       ) : (
         <div className="space-y-3">
