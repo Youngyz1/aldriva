@@ -41,7 +41,7 @@ export function PosClosedShiftDetail({ businessId, detail, backHref, canRefund }
       </div>
 
       <div className="space-y-1 text-sm">
-        <p className="text-zinc-600">{t("shiftsCashierLabel")}</p>
+        <p className="text-zinc-600">{shift.cashierName ?? t("shiftsCashierLabel")}</p>
         <p className="text-zinc-700"><span className="text-zinc-500">{t("shiftsOpenedAt")}:</span> {shift.openedAt}</p>
         <p className="text-zinc-700"><span className="text-zinc-500">{t("shiftsClosedAt")}:</span> {shift.closedAt}</p>
         <p className="text-zinc-700">
