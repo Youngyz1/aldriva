@@ -178,12 +178,6 @@ export function PosSalesReport({
     URL.revokeObjectURL(url);
   }
 
-  const taxNote = report
-    ? report.pricesIncludeTax
-      ? t("pricesIncludeTax")
-      : t("pricesExcludeTax")
-    : null;
-
   return (
     <div className="space-y-6">
       <div>
@@ -309,7 +303,6 @@ export function PosSalesReport({
               <span className="font-medium">{t("timezone")}:</span> {report.timezone}
               {currency ? ` · ${t("configuredCurrency", { currency })}` : ""}
             </p>
-            {taxNote ? <p className="mt-1 text-sm text-zinc-600">{taxNote}</p> : null}
           </div>
 
           {report.currencyCount > 1 ? (
