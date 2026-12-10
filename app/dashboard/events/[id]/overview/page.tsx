@@ -50,26 +50,29 @@ export default async function EventOverviewPage({ params }: { params: Promise<{ 
   const isInvitation = isInvitationEvent(event as { kind?: string | null });
 
   return (
-    <OverviewShell workspaceName={event.title}>
+    <OverviewShell workspaceName={event.title} wide>
+      <div className="space-y-6 px-4 pb-8 sm:px-6 lg:px-8">
       {/* Compact event header */}
-      <header className="space-y-0.5 pb-2">
-        <h1 className="text-xl font-black tracking-tight text-zinc-950">{event.title}</h1>
-        {subtitle && <p className="text-sm text-zinc-500">{subtitle}</p>}
+      <header className="space-y-1 border-b border-border pb-4">
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">{event.title}</h1>
+        {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
       </header>
 
       {/* KPI stat cards */}
-      <div className="grid gap-3 grid-cols-2">
+      <div className="grid gap-3 sm:gap-4 grid-cols-2">
         <StatCard
           label="Guests"
           value={guestCount ?? 0}
           format="count"
           href={`/dashboard/events/${id}/guests`}
+          tone="orange"
         />
         <StatCard
           label="Tickets"
           value={ticketCount ?? 0}
           format="count"
           href={`/dashboard/events/${id}/checkins`}
+          tone="dark"
         />
       </div>
 
@@ -128,6 +131,7 @@ export default async function EventOverviewPage({ params }: { params: Promise<{ 
           href={`/events/${event.slug}`}
           variant="secondary"
         />
+      </div>
       </div>
     </OverviewShell>
   );
