@@ -76,7 +76,10 @@ function createCookieConsentRuntime(initialPathname, locale = "en") {
   const originalWindow = global.window;
   const originalSetTimeout = global.setTimeout;
   const originalClearTimeout = global.clearTimeout;
-  global.window = { localStorage };
+  global.window = {
+    localStorage,
+    dispatchEvent: () => true,
+  };
   global.setTimeout = (callback, delay = 0) => {
     const id = nextTimerId++;
     timers.set(id, { callback, at: now + delay });
