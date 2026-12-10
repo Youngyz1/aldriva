@@ -83,9 +83,8 @@ export function buildPosReceiptView(data: PosReceiptData, labels: PosReceiptLabe
     name: formatReceiptQuantity(item.quantity) === "1"
       ? item.name
       : `${formatReceiptQuantity(item.quantity)} \u00d7 ${item.name}`,
-    // net_minor is the line amount before sale-level additions: pre-tax for exclusive,
-    // tax-inclusive for inclusive. This keeps lines + discount/tax/total visibly additive.
-    amount: money(item.netMinor),
+    // gross_minor (before discount) so lines sum to subtotal; discount is subtracted once in totals.
+    amount: money(item.grossMinor),
   }));
 
   const rows: PosReceiptView["rows"] = [];
