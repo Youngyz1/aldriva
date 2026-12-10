@@ -2,7 +2,7 @@
 
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { isUuid } from "@/lib/pos/input";
-import { mapPosError, posFail, posOk, type PosActionResult } from "@/lib/pos/errors";
+import { isMissingFunctionError, mapPosError, posFail, posOk, type PosActionResult } from "@/lib/pos/errors";
 import { parseReportOptions, type ReportOptions } from "@/lib/pos/sales-report";
 
 /**
@@ -25,6 +25,7 @@ export async function getPosSalesReportOptions(
   );
 
   if (error) {
+    if (isMissingFunctionError(error)) return posFail("pos_reports_migration_missing");
     const mapped = mapPosError(error);
     if (mapped.code === "pos_unknown") {
       console.error("[getPosSalesReportOptions] code=context_failed hint=none");
