@@ -88,7 +88,6 @@ export function PosRegisterPicker({
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-black">{t("title")}</h1>
-        <p className="mt-1 text-sm text-zinc-600">{t("intro")}</p>
       </div>
 
       {loadError ? (
