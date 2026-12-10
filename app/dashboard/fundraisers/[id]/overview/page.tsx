@@ -173,10 +173,10 @@ export default async function FundraiserOverviewPage({ params }: { params: Promi
         : undefined;
 
   return (
-    <OverviewShell workspaceName={title}>
-      <div className="space-y-6">
+    <OverviewShell workspaceName={title} wide>
+      <div className="space-y-6 px-4 pb-8 sm:px-6 lg:px-8">
         {/* Header */}
-      <div className="rounded-xl border border-zinc-200 bg-white p-5 sm:p-6">
+      <div className="rounded-[22px] border border-border bg-card p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
             <div className="mb-2.5 flex flex-wrap items-center gap-2">
@@ -232,7 +232,7 @@ export default async function FundraiserOverviewPage({ params }: { params: Promi
       </div>
 
       {/* Health + KPIs */}
-      <div className="rounded-xl border border-zinc-200 bg-white">
+      <div className="rounded-[22px] border border-border bg-card">
         <div className="flex items-center justify-between gap-3 border-b border-zinc-100 px-5 py-4">
           <h2 className="text-sm font-semibold text-zinc-900">Campaign Health</h2>
           <StatusBadge status={status} healthScore={healthScore} />
@@ -286,92 +286,92 @@ export default async function FundraiserOverviewPage({ params }: { params: Promi
 
       {/* KPI Grid */}
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-5">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-4">
+          <div className="flex flex-col gap-3 rounded-[22px] border border-transparent bg-primary p-5 text-primary-foreground">
             <div className="flex items-start justify-between gap-2">
-              <span className="text-sm font-medium text-zinc-500">Amount Raised</span>
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-50"><Wallet className="h-4 w-4 text-brand-700" /></div>
+              <span className="text-sm font-medium text-current/80">Amount Raised</span>
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/15"><Wallet className="h-4 w-4 text-white" /></div>
             </div>
-            <span className="text-2xl font-bold tracking-tight text-zinc-900 tabular-nums">{fmtPrimary(statsRaised)}</span>
+            <span className="text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums">{fmtPrimary(statsRaised)}</span>
           </div>
-          <div className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-5">
+          <div className="flex flex-col gap-3 rounded-[22px] border border-border bg-card p-5">
             <div className="flex items-start justify-between gap-2">
-              <span className="text-sm font-medium text-zinc-500">Today&apos;s Donations</span>
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-50"><Heart className="h-4 w-4 text-brand-700" /></div>
+              <span className="text-sm font-medium text-muted-foreground">Today&apos;s Donations</span>
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/10"><Heart className="h-4 w-4 text-primary" /></div>
             </div>
             <div className="flex flex-col gap-0.5">
-              <span className="text-2xl font-bold tracking-tight text-zinc-900 tabular-nums">{fmtPrimary(todayAmount)}</span>
-              <span className="text-xs text-zinc-400">{todayCount} {todayCount === 1 ? "gift" : "gifts"} today</span>
+              <span className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground tabular-nums">{fmtPrimary(todayAmount)}</span>
+              <span className="text-xs text-muted-foreground">{todayCount} {todayCount === 1 ? "gift" : "gifts"} today</span>
             </div>
           </div>
-          <div className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-5">
+          <div className="flex flex-col gap-3 rounded-[22px] border border-border bg-card p-5">
             <div className="flex items-start justify-between gap-2">
-              <span className="text-sm font-medium text-zinc-500">Donors</span>
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-50"><Users className="h-4 w-4 text-violet-600" /></div>
+              <span className="text-sm font-medium text-muted-foreground">Donors</span>
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/10"><Users className="h-4 w-4 text-primary" /></div>
             </div>
             <div className="flex flex-col gap-0.5">
-              <span className="text-2xl font-bold tracking-tight text-zinc-900 tabular-nums">{donorCount.toLocaleString()}</span>
-              <span className="text-xs text-zinc-400">people who gave</span>
+              <span className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground tabular-nums">{donorCount.toLocaleString()}</span>
+              <span className="text-xs text-muted-foreground">people who gave</span>
             </div>
           </div>
-          <div className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-5">
+          <div className="flex flex-col gap-3 rounded-[22px] border border-transparent bg-zinc-950 p-5 text-white dark:bg-zinc-900">
             <div className="flex items-start justify-between gap-2">
-              <span className="text-sm font-medium text-zinc-500">Average Donation</span>
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50"><Receipt className="h-4 w-4 text-sky-600" /></div>
+              <span className="text-sm font-medium text-current/75">Average Donation</span>
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/10"><Receipt className="h-4 w-4 text-brand-300" /></div>
             </div>
-            <span className="text-2xl font-bold tracking-tight text-zinc-900 tabular-nums">{fmtPrimary(averageDonation)}</span>
+            <span className="text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums">{fmtPrimary(averageDonation)}</span>
           </div>
         </div>
         <div>
-          <p className="mb-2 px-0.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">More stats</p>
+          <p className="mb-2 px-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">More stats</p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <div className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-5">
+            <div className="flex flex-col gap-3 rounded-[22px] border border-border bg-card p-5">
               <div className="flex items-start justify-between gap-2">
-                <span className="text-sm font-medium text-zinc-500">Goal</span>
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50"><Target className="h-4 w-4 text-indigo-600" /></div>
+                <span className="text-sm font-medium text-muted-foreground">Goal</span>
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-muted"><Target className="h-4 w-4 text-foreground" /></div>
               </div>
-              <span className="text-2xl font-bold tracking-tight text-zinc-900 tabular-nums">{fmtPrimary(goal)}</span>
+              <span className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">{fmtPrimary(goal)}</span>
             </div>
-            <div className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-5">
+            <div className="flex flex-col gap-3 rounded-[22px] border border-border bg-card p-5">
               <div className="flex items-start justify-between gap-2">
-                <span className="text-sm font-medium text-zinc-500">Remaining</span>
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50"><PiggyBank className="h-4 w-4 text-amber-600" /></div>
+                <span className="text-sm font-medium text-muted-foreground">Remaining</span>
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 dark:bg-amber-950/40"><PiggyBank className="h-4 w-4 text-amber-600 dark:text-amber-300" /></div>
               </div>
-              <span className="text-2xl font-bold tracking-tight text-zinc-900 tabular-nums">{fmtPrimary(remaining)}</span>
+              <span className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">{fmtPrimary(remaining)}</span>
             </div>
-            <div className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-5">
+            <div className="flex flex-col gap-3 rounded-[22px] border border-border bg-card p-5">
               <div className="flex items-start justify-between gap-2">
-                <span className="text-sm font-medium text-zinc-500">Followers</span>
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-50"><Heart className="h-4 w-4 text-rose-500" /></div>
+                <span className="text-sm font-medium text-muted-foreground">Followers</span>
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-50 dark:bg-rose-950/40"><Heart className="h-4 w-4 text-rose-500" /></div>
               </div>
               <div className="flex flex-col gap-0.5">
-                <span className="text-2xl font-bold tracking-tight text-zinc-900 tabular-nums">{followerCount.toLocaleString()}</span>
-                <span className="text-xs text-zinc-400">following your org</span>
+                <span className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">{followerCount.toLocaleString()}</span>
+                <span className="text-xs text-muted-foreground">following your org</span>
               </div>
             </div>
-            <div className="flex flex-col gap-3 rounded-xl border border-dashed border-zinc-200 bg-white p-5">
+            <div className="flex flex-col gap-3 rounded-[22px] border border-dashed border-border bg-card/60 p-5">
               <div className="flex items-start justify-between gap-2">
-                <span className="text-sm font-medium text-zinc-500">Shares</span>
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-50"><Share2 className="h-4 w-4 text-zinc-300" /></div>
+                <span className="text-sm font-medium text-muted-foreground">Shares</span>
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-muted"><Share2 className="h-4 w-4 text-muted-foreground/50" /></div>
               </div>
-              <span className="text-lg font-semibold text-zinc-300">—</span>
-              <span className="text-xs text-zinc-400">Not tracked yet</span>
+              <span className="text-lg font-semibold text-muted-foreground/50">—</span>
+              <span className="text-xs text-muted-foreground">Not tracked yet</span>
             </div>
-            <div className="flex flex-col gap-3 rounded-xl border border-dashed border-zinc-200 bg-white p-5">
+            <div className="flex flex-col gap-3 rounded-[22px] border border-dashed border-border bg-card/60 p-5">
               <div className="flex items-start justify-between gap-2">
-                <span className="text-sm font-medium text-zinc-500">Conversion Rate</span>
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-50"><MousePointerClick className="h-4 w-4 text-zinc-300" /></div>
+                <span className="text-sm font-medium text-muted-foreground">Conversion Rate</span>
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-muted"><MousePointerClick className="h-4 w-4 text-muted-foreground/50" /></div>
               </div>
-              <span className="text-lg font-semibold text-zinc-300">—</span>
-              <span className="text-xs text-zinc-400">Not tracked yet</span>
+              <span className="text-lg font-semibold text-muted-foreground/50">—</span>
+              <span className="text-xs text-muted-foreground">Not tracked yet</span>
             </div>
-            <div className="flex flex-col gap-3 rounded-xl border border-dashed border-zinc-200 bg-white p-5">
+            <div className="flex flex-col gap-3 rounded-[22px] border border-dashed border-border bg-card/60 p-5">
               <div className="flex items-start justify-between gap-2">
-                <span className="text-sm font-medium text-zinc-500">Page Views</span>
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-50"><Eye className="h-4 w-4 text-zinc-300" /></div>
+                <span className="text-sm font-medium text-muted-foreground">Page Views</span>
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-muted"><Eye className="h-4 w-4 text-muted-foreground/50" /></div>
               </div>
-              <span className="text-lg font-semibold text-zinc-300">—</span>
-              <span className="text-xs text-zinc-400">Not tracked yet</span>
+              <span className="text-lg font-semibold text-muted-foreground/50">—</span>
+              <span className="text-xs text-muted-foreground">Not tracked yet</span>
             </div>
           </div>
         </div>
@@ -380,7 +380,7 @@ export default async function FundraiserOverviewPage({ params }: { params: Promi
       {/* Main grid: analytics + rail */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_320px] lg:items-start">
         <FundraiserQuickActions fundraiserId={id} slug={slug} className="lg:col-start-2 lg:row-start-1" />
-        <div className="rounded-xl border border-zinc-200 bg-white lg:col-start-2 lg:row-start-2">
+        <div className="rounded-[22px] border border-border bg-card lg:col-start-2 lg:row-start-2">
           <div className="flex items-center gap-2 border-b border-zinc-100 px-5 py-4">
             <Lightbulb className="h-4 w-4 text-amber-500" />
             <h2 className="text-sm font-semibold text-zinc-900">Fundraising Insights</h2>
@@ -406,8 +406,8 @@ export default async function FundraiserOverviewPage({ params }: { params: Promi
         </div>
         <div className="space-y-6 lg:col-start-1 lg:row-start-1">
           <FundraiserAnalytics dailyDonations={dailyDonations} currency={stats.primaryCurrency} />
-          <div className="rounded-xl border border-zinc-200 bg-white">
-            <div className="flex items-center justify-between gap-2 border-b border-zinc-100 px-5 py-4">
+          <div className="rounded-[22px] border border-border bg-card">
+            <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-4">
               <h2 className="text-sm font-semibold text-zinc-900">Recent Donations</h2>
               <Link href={`/dashboard/fundraisers/${id}/donations`} className="text-xs font-medium text-brand-700 hover:text-brand-800">View all</Link>
             </div>
@@ -432,8 +432,8 @@ export default async function FundraiserOverviewPage({ params }: { params: Promi
               </ul>
             )}
           </div>
-          <div className="rounded-xl border border-zinc-200 bg-white">
-            <div className="flex items-center justify-between gap-2 border-b border-zinc-100 px-5 py-4">
+          <div className="rounded-[22px] border border-border bg-card">
+            <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-4">
               <h2 className="text-sm font-semibold text-zinc-900">Recent Activity</h2>
               <Link href={`/dashboard/fundraisers/${id}/updates`} className="text-xs font-medium text-brand-700 hover:text-brand-800">Updates</Link>
             </div>
@@ -452,7 +452,7 @@ export default async function FundraiserOverviewPage({ params }: { params: Promi
             )}
           </div>
         </div>
-        <div className="rounded-xl border border-zinc-200 bg-white p-5 lg:col-start-2 lg:row-start-3">
+        <div className="rounded-[22px] border border-border bg-card p-5 lg:col-start-2 lg:row-start-3">
           <h2 className="text-sm font-semibold text-zinc-900">Beneficiary</h2>
           {beneficiary ? (
             <div className="mt-3">

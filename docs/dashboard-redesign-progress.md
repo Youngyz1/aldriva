@@ -60,8 +60,8 @@ Branch: `feature/dashboard-redesign`
 - [ ] `app/dashboard/events/[id]/invitation-home/page.tsx`, `invitation-page/page.tsx`, `invitation-design/page.tsx`
 
 ## Phase 5: Fundraiser Dashboard Pages (`app/dashboard/fundraisers/**`)
-- [ ] `app/dashboard/fundraisers/page.tsx` & `new/page.tsx`
-- [ ] `app/dashboard/fundraisers/[id]/overview/page.tsx`
+- [x] `app/dashboard/fundraisers/page.tsx` (`new/page.tsx` pending)
+- [x] `app/dashboard/fundraisers/[id]/overview/page.tsx`
 - [ ] `app/dashboard/fundraisers/[id]/analytics/page.tsx`
 - [ ] `app/dashboard/fundraisers/[id]/donations/page.tsx`
 - [ ] `app/dashboard/fundraisers/[id]/donors/page.tsx`
