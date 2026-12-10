@@ -2,7 +2,25 @@ import { redirect } from "next/navigation";
 import { getDashboardContext, supabaseAdmin } from "@/lib/dashboard-context";
 import { getMyThingsData } from "@/lib/my-things";
 import { createSupabaseServer } from "@/lib/supabase-server";
+import {
+  PersonalHome,
+  type PersonalHomeCurrencyTotal,
+  type PersonalHomeOrganizerRow,
+} from "@/components/dashboard/PersonalHome";
 import { isCashierOnlyPosLanding } from "@/lib/pos/scan-match";
+
+const ORG_TYPE_LABELS: Record<string, string> = {
+  nonprofit: "Nonprofit",
+  business: "Business",
+  church: "Church",
+  school: "School",
+  creator: "Creator",
+  community: "Community",
+  government: "Government",
+  restaurant: "Restaurant",
+  sports_club: "Sports Club",
+  other: "Organization",
+};
 
 export default async function DashboardPage() {
   const ctx = await getDashboardContext();
