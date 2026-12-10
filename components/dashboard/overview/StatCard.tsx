@@ -7,6 +7,7 @@
 
 import Link from "next/link";
 import { formatMoney } from "@/lib/money";
+import { CountUpMetric } from "./CountUpMetric";
 
 export interface StatCardProps {
   label: string;
@@ -35,10 +36,10 @@ export function StatCard({
 }: StatCardProps) {
   if (loading) {
     return (
-      <div className="min-h-[88px] flex flex-col justify-between rounded-xl border border-zinc-200 p-4 bg-white animate-pulse">
-        <div className="h-3 w-20 bg-zinc-200 rounded" />
-        <div className="h-7 w-28 bg-zinc-200 rounded my-1" />
-        <div className="h-3 w-16 bg-zinc-100 rounded" />
+      <div className="min-h-[88px] flex flex-col justify-between rounded-xl border border-border p-4 bg-card animate-pulse">
+        <div className="h-3 w-20 bg-muted rounded" />
+        <div className="h-7 w-28 bg-muted rounded my-1" />
+        <div className="h-3 w-16 bg-muted rounded" />
       </div>
     );
   }
@@ -63,25 +64,27 @@ export function StatCard({
   }
 
   const content = (
-    <div className="min-h-[88px] flex flex-col justify-between rounded-xl border border-zinc-200 p-4 bg-white transition hover:bg-zinc-50/50">
+    <div className="min-h-[88px] flex flex-col justify-between rounded-xl border border-border p-4 bg-card transition-colors hover:bg-muted/50">
       <div className="flex items-center justify-between gap-1">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 truncate">
+        <span className="text-xs font-medium text-muted-foreground truncate">
           {label}
         </span>
         {currenciesExtra > 0 && (
-          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 shrink-0">
+        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground shrink-0">
             +{currenciesExtra} curr
           </span>
         )}
       </div>
 
       <div className="my-0.5">
-        <span className={`font-extrabold tracking-tight text-zinc-950 ${displayValue ? "text-base break-words" : "text-2xl tabular-nums"}`}>
-          {formattedValue}
+        <span className={`font-semibold tracking-tight text-foreground ${displayValue !== undefined ? "text-base break-words" : "text-2xl tabular-nums"}`}>
+          {displayValue !== undefined ? formattedValue : (
+            <CountUpMetric value={value} format={format} currency={currency} />
+          )}
         </span>
       </div>
 
-      <div className="flex items-center justify-between min-h-[16px] text-[12px] text-zinc-500">
+      <div className="flex items-center justify-between min-h-[16px] text-xs text-muted-foreground">
         {delta ? (
           <span
             className={`font-semibold flex items-center gap-0.5 ${
@@ -89,7 +92,7 @@ export function StatCard({
                 ? "text-emerald-700"
                 : delta.direction === "down"
                 ? "text-red-700"
-                : "text-zinc-600"
+                : "text-muted-foreground"
             }`}
           >
             <span>
@@ -98,7 +101,7 @@ export function StatCard({
             <span>{Math.abs(delta.value)}%</span>
           </span>
         ) : hint ? (
-          <span className="text-[11px] text-zinc-500 truncate">{hint}</span>
+          <span className="text-xs text-muted-foreground truncate">{hint}</span>
         ) : (
           <span />
         )}

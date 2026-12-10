@@ -181,11 +181,12 @@ export function validateCustomRange(
 export function formatPeriodRangeLabel(
   from: Date,
   to: Date,
-  timezone: string = DEFAULT_SITE_TIMEZONE
+  timezone: string = DEFAULT_SITE_TIMEZONE,
+  locale = "en-GB"
 ): string {
   const tz = resolveSiteTimezone(timezone);
   const fmt = (d: Date) =>
-    new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: tz }).format(d);
+    new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: tz }).format(d);
   return `${fmt(from)} – ${fmt(to)}`;
 }
 

@@ -206,6 +206,12 @@ export function normalizeIndustry(v: string): Industry {
   return trimmed as Industry;
 }
 
+/** Food-specific dashboards are selected from the persisted industry taxonomy,
+ * never from a display name or an inferred capability alone. */
+export function isFoodBusinessIndustry(industry: string | null | undefined): boolean {
+  return typeof industry === "string" && normalizeIndustry(industry) === "Food & Beverage";
+}
+
 export function isValidIndustry(v: unknown): v is Industry {
   if (typeof v !== "string") return false;
   const norm = normalizeIndustry(v);

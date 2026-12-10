@@ -17,6 +17,7 @@
  */
 
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { createPortal } from "react-dom";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import {
@@ -61,6 +62,8 @@ export function PeriodSelector({
   className = "",
 }: PeriodSelectorProps) {
   const router = useRouter();
+  const t = useTranslations("Overview.period");
+  const locale = useLocale();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -95,15 +98,12 @@ export function PeriodSelector({
     }
   }, [selectedKind, searchParams]);
 
-  const activeOption =
-    PERIOD_OPTIONS.find((o) => o.kind === currentPeriod) || PERIOD_OPTIONS[0];
-
   // Recomputed client-side with the same pure resolver the server uses, so
   // the trigger button always shows the real applied range — never just
   // the kind name — and never silently disagrees with what the page
   // actually rendered for.
   const activeRange = resolvePeriodRange(currentPeriod, timezone, initialFrom, initialTo);
-  const activeRangeLabel = formatPeriodRangeLabel(activeRange.from, activeRange.to, timezone);
+  const activeRangeLabel = formatPeriodRangeLabel(activeRange.from, activeRange.to, timezone, locale);
 
   // Anchor the desktop popover under the trigger; recomputed on open and
   // kept in sync while open since the header above it is sticky.
@@ -176,7 +176,12 @@ export function PeriodSelector({
   function handleApplyCustom() {
     const result = validateCustomRange(customFrom, customTo);
     if (!result.valid) {
-      setCustomError(result.error);
+      const errorText = result.error === "Choose both a start and an end date."
+        ? t("chooseBothDates")
+        : result.error === "Enter valid dates."
+        ? t("validDates")
+        : t("dateOrder");
+      setCustomError(errorText);
       return;
     }
     setCustomError(null);
@@ -185,22 +190,22 @@ export function PeriodSelector({
 
   const panelInner = (
     <>
-      <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
+      <div className="flex items-center justify-between border-b border-border pb-3">
         <div>
-          <h3 className="text-base font-bold text-zinc-900">Select period</h3>
-          <p className="text-xs text-zinc-500 mt-0.5">Times in {timezone}</p>
+          <h3 className="text-base font-bold text-foreground">{t("selectPeriod")}</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">{t("timezone", { timezone })}</p>
         </div>
         <button
           type="button"
           onClick={() => setOpen(false)}
-          aria-label="Close period selector"
-          className="h-8 w-8 flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100"
+          aria-label={t("close")}
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
-      <div className="divide-y divide-zinc-100 mt-2">
+      <div className="mt-2 divide-y divide-border">
         {PERIOD_OPTIONS.map((opt) => {
           const isSelected = selectedKind === opt.kind;
           return (
@@ -208,27 +213,27 @@ export function PeriodSelector({
               key={opt.kind}
               type="button"
               onClick={() => handleSelect(opt.kind)}
-              className="w-full min-h-[48px] flex items-center justify-between py-3 px-2 text-left hover:bg-zinc-50 rounded-lg transition"
+              className="flex min-h-[48px] w-full items-center justify-between rounded-lg px-2 py-3 text-left text-foreground transition hover:bg-muted"
             >
               <span
                 className={`text-sm ${
-                  isSelected ? "font-bold text-brand-700" : "font-medium text-zinc-800"
+                  isSelected ? "font-bold text-primary" : "font-medium text-foreground"
                 }`}
               >
-                {opt.defaultLabel}
+                {t(opt.kind)}
               </span>
-              {isSelected && <Check className="h-4 w-4 text-brand-700 shrink-0" />}
+              {isSelected && <Check className="h-4 w-4 shrink-0 text-primary" />}
             </button>
           );
         })}
       </div>
 
       {selectedKind === "custom" && (
-        <div className="mt-4 pt-4 border-t border-zinc-100 space-y-3">
+        <div className="mt-4 space-y-3 border-t border-border pt-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-1">
-                From
+              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                {t("from")}
               </label>
               <input
                 type="date"
@@ -238,12 +243,12 @@ export function PeriodSelector({
                   setCustomError(null);
                 }}
                 aria-invalid={customError ? "true" : undefined}
-                className={`w-full min-h-[44px] rounded-lg border px-3 py-2 text-xs font-medium text-zinc-900 focus:outline-none focus:ring-2 focus:ring-brand-600 ${customError ? "border-red-300" : "border-zinc-200"}`}
+                className={`min-h-[44px] w-full rounded-lg border bg-background px-3 py-2 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${customError ? "border-destructive" : "border-border"}`}
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-1">
-                To
+              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                {t("to")}
               </label>
               <input
                 type="date"
@@ -253,21 +258,21 @@ export function PeriodSelector({
                   setCustomError(null);
                 }}
                 aria-invalid={customError ? "true" : undefined}
-                className={`w-full min-h-[44px] rounded-lg border px-3 py-2 text-xs font-medium text-zinc-900 focus:outline-none focus:ring-2 focus:ring-brand-600 ${customError ? "border-red-300" : "border-zinc-200"}`}
+                className={`min-h-[44px] w-full rounded-lg border bg-background px-3 py-2 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${customError ? "border-destructive" : "border-border"}`}
               />
             </div>
           </div>
           {customError && (
-            <p role="alert" className="text-xs font-semibold text-red-600">
+            <p role="alert" className="text-xs font-semibold text-destructive">
               {customError}
             </p>
           )}
           <button
             type="button"
             onClick={handleApplyCustom}
-            className="w-full min-h-[44px] rounded-xl bg-brand-700 hover:bg-brand-800 disabled:opacity-50 text-white font-bold text-xs py-2.5 transition"
+            className="min-h-[44px] w-full rounded-xl bg-primary py-2.5 text-xs font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
           >
-            Apply Custom Range
+            {t("applyCustomRange")}
           </button>
         </div>
       )}
@@ -279,7 +284,7 @@ export function PeriodSelector({
   const desktopPopover = anchorRect ? (
     <div
       ref={panelRef}
-      className="fixed z-[60] w-[320px] rounded-2xl border border-zinc-200 bg-white p-5 shadow-xl overflow-y-auto"
+      className="fixed z-[60] w-[320px] overflow-y-auto rounded-2xl border border-border bg-popover p-5 text-popover-foreground shadow-xl"
       style={{
         top: anchorRect.bottom + POPOVER_GAP,
         left: Math.min(
@@ -289,7 +294,7 @@ export function PeriodSelector({
         maxHeight: Math.max(240, window.innerHeight - anchorRect.bottom - POPOVER_GAP - VIEWPORT_MARGIN),
       }}
       role="dialog"
-      aria-label="Select period"
+      aria-label={t("selectPeriod")}
     >
       {panelInner}
     </div>
@@ -306,11 +311,11 @@ export function PeriodSelector({
       />
       <div
         ref={panelRef}
-        className="relative w-full max-w-lg rounded-t-2xl bg-white p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl animate-in slide-in-from-bottom duration-200 max-h-[calc(100vh-5rem)] overflow-y-auto"
+        className="relative max-h-[calc(100vh-5rem)] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-popover p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] text-popover-foreground shadow-xl animate-in slide-in-from-bottom duration-200"
         role="dialog"
-        aria-label="Select period"
+        aria-label={t("selectPeriod")}
       >
-        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-zinc-200" />
+        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-muted" />
         {panelInner}
       </div>
     </div>
@@ -324,16 +329,16 @@ export function PeriodSelector({
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        className={`min-h-[44px] min-w-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-200 bg-white text-xs font-bold text-zinc-800 hover:bg-zinc-50 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 ${className}`}
+        className={`inline-flex min-h-[44px] min-w-[44px] items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground transition hover:bg-muted active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${className}`}
       >
-        <Calendar className="h-3.5 w-3.5 text-zinc-500" />
+        <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
         <span className="flex flex-col items-start leading-tight">
-          <span>{activeOption.defaultLabel}</span>
+          <span>{t(currentPeriod)}</span>
           {currentPeriod !== "today" && (
-            <span className="text-[10px] font-medium text-zinc-500">{activeRangeLabel}</span>
+            <span className="text-[10px] font-medium text-muted-foreground">{activeRangeLabel}</span>
           )}
         </span>
-        <ChevronDown className="h-3.5 w-3.5 text-zinc-400" />
+        <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
       </button>
 
       {mounted && open

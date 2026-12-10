@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { IconCalendar as Calendar, IconHeart as Heart, IconUsers as Users, IconCurrencyDollar as DollarSign, IconTicket as Ticket, IconStar as Star } from "@tabler/icons-react";
 import type { EventMetrics, RecentEventSummary } from "@/lib/overview-types";
+import { CountUpMetric } from "./CountUpMetric";
 
 export interface EventMetricsWidgetProps {
   metrics: EventMetrics;
@@ -19,6 +21,7 @@ export function EventMetricsWidget({
   hasEvents,
   hasFundraisers,
 }: EventMetricsWidgetProps) {
+  const t = useTranslations("Overview");
   const base = `/dashboard/org/${organizerId}`;
 
   return (
@@ -84,9 +87,22 @@ export function EventMetricsWidget({
             <DollarSign className="h-6 w-6" />
           </div>
           <div>
-            <p className="text-2xl font-black text-zinc-950 tabular-nums">
-              ${metrics.totalRaised.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-            </p>
+            {metrics.raisedByCurrency?.length ? (
+              <ul className="grid gap-1">
+                {metrics.raisedByCurrency.map((entry) => (
+                  <li key={entry.currency} className="flex min-w-0 items-baseline justify-between gap-2">
+                    <span className="shrink-0 text-xs text-zinc-500">
+                      {t("raisedCurrency", { currency: entry.currency })}
+                    </span>
+                    <span className="truncate text-lg font-semibold tabular-nums text-zinc-950">
+                      <CountUpMetric value={entry.amount} format="money" currency={entry.currency} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-2xl font-semibold text-zinc-950 tabular-nums">—</p>
+            )}
             <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Total Raised</p>
           </div>
         </Link> : null}

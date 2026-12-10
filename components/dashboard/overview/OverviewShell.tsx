@@ -10,6 +10,7 @@
 
 import React, { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 
 export interface OverviewShellProps {
   workspaceName: string;
@@ -17,6 +18,7 @@ export interface OverviewShellProps {
   children: React.ReactNode;
   className?: string;
   refreshInterval?: number;
+  wide?: boolean;
 }
 
 export function OverviewShell({
@@ -25,10 +27,12 @@ export function OverviewShell({
   children,
   className = "",
   refreshInterval = 60_000,
+  wide = false,
 }: OverviewShellProps) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [minutesAgo, setMinutesAgo] = useState(0);
+  const t = useTranslations("Overview");
 
   // Auto-refresh when tab is visible
   useEffect(() => {
@@ -56,7 +60,7 @@ export function OverviewShell({
   }, [router, refreshInterval]);
 
   return (
-    <div className={`w-full max-w-6xl mx-auto ${className}`}>
+    <div className={`mx-auto w-full ${wide ? "max-w-[1440px]" : "max-w-6xl"} ${className}`}>
       {/* Accessible document outline heading */}
       <h1 className="sr-only">{workspaceName} Overview</h1>
 
@@ -67,8 +71,8 @@ export function OverviewShell({
 
         {/* Refresh status indicator */}
         <div className="pt-4 pb-2 text-center">
-          <p className="text-[11px] font-medium text-zinc-400">
-            {minutesAgo === 0 ? "Updated just now" : `Updated ${minutesAgo}m ago`} · Auto-refreshes every 60s
+          <p className="text-[11px] font-medium text-muted-foreground">
+            {minutesAgo === 0 ? t("updatedJustNow") : t("updatedMinutesAgo", { minutes: minutesAgo })} · {t("autoRefresh")}
           </p>
         </div>
       </div>
