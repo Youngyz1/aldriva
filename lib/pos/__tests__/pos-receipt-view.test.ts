@@ -14,6 +14,8 @@ const LABELS: PosReceiptLabels = {
   fallbackName: "Receipt",
   typeLabel: "Receipt",
   notCompleted: "Not a completed sale",
+  refunded: "Refunded",
+  partiallyRefunded: "Partially refunded",
   date: "Date",
   payment: "Payment",
   subtotal: "Subtotal",
@@ -191,7 +193,11 @@ describe("buildPosReceiptView", () => {
     );
     assert.equal(
       buildPosReceiptView(data({ status: "refunded" }), LABELS).statusLabel,
-      "Not a completed sale",
+      "Refunded",
+    );
+    assert.equal(
+      buildPosReceiptView(data({ status: "partially_refunded" }), LABELS).statusLabel,
+      "Partially refunded",
     );
   });
 

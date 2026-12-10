@@ -2940,7 +2940,29 @@
     "voidConfirm": "Confirm void",
     "voidCancel": "Keep sale",
     "voidProcessing": "Voiding…",
-    "saleVoidedLabel": "Voided"
+    "saleVoidedLabel": "Voided",
+    "refundSale": "Refund sale",
+    "refundDialogTitle": "Refund sale",
+    "refundReasonLabel": "Reason for refund",
+    "refundReasonHelp": "Enter at least 3 characters (max 500).",
+    "refundConfirm": "Confirm refund",
+    "refundCancel": "Cancel",
+    "refundProcessing": "Refunding...",
+    "refundMethodLabel": "Refund method",
+    "refundShiftLabel": "Pay refund from shift",
+    "refundNoOpenShift": "No open shift in this sale’s branch. Open a shift in that branch to refund this sale.",
+    "refundSelectLines": "Select lines to refund",
+    "refundLineAlreadyRefunded": "Already refunded",
+    "refundTotalLabel": "Refund total",
+    "refundAmount": "Refund amount",
+    "saleRefundedLabel": "Refunded",
+    "salePartiallyRefundedLabel": "Partially refunded",
+    "receiptRefunded": "Refunded",
+    "receiptPartiallyRefunded": "Partially refunded",
+    "shiftsCashRefunds": "Cash refunds",
+    "shiftsRefundsPaidFromShift": "Refunds paid from this shift",
+    "refundShiftRegister": "Register",
+    "refundNoLinesSelected": "Select at least one line to refund."
   },
   "Workforce": {
     "wfTitle": "Workforce",
@@ -3299,7 +3321,9 @@
     "pos_bad_tax_label": "The tax label is too long (40 characters maximum).",
     "pos_bad_tax_country": "Enter a 2-letter country code.",
     "pos_currency_locked": "The currency can’t be changed after the first sale or shift.",
-    "pos_void_not_allowed": "This sale can only be voided while its shift is open and the sale is completed."
+    "pos_void_not_allowed": "This sale can only be voided while its shift is open and the sale is completed.",
+    "pos_refund_not_allowed": "This refund can’t be completed. Check the sale, the open shift, and the selected lines.",
+    "pos_refund_insufficient_cash": "There is not enough cash in this drawer for the refund."
   },
   "PosImportErrors": {
     "unknown": "The import could not be completed. Please check the file and try again.",

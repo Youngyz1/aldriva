@@ -2940,7 +2940,29 @@
     "voidConfirm": "Confirmer l’annulation",
     "voidCancel": "Garder la vente",
     "voidProcessing": "Annulation…",
-    "saleVoidedLabel": "Annulée"
+    "saleVoidedLabel": "Annulée",
+    "refundSale": "Rembourser la vente",
+    "refundDialogTitle": "Rembourser la vente",
+    "refundReasonLabel": "Motif du remboursement",
+    "refundReasonHelp": "Saisissez au moins 3 caractères (max. 500).",
+    "refundConfirm": "Confirmer le remboursement",
+    "refundCancel": "Annuler",
+    "refundProcessing": "Remboursement...",
+    "refundMethodLabel": "Mode de remboursement",
+    "refundShiftLabel": "Payer le remboursement depuis le quart",
+    "refundNoOpenShift": "Aucun quart ouvert dans la succursale de cette vente. Ouvrez un quart dans cette succursale pour rembourser cette vente.",
+    "refundSelectLines": "Sélectionner les lignes à rembourser",
+    "refundLineAlreadyRefunded": "Déjà remboursée",
+    "refundTotalLabel": "Total du remboursement",
+    "refundAmount": "Montant du remboursement",
+    "saleRefundedLabel": "Remboursée",
+    "salePartiallyRefundedLabel": "Partiellement remboursée",
+    "receiptRefunded": "Remboursée",
+    "receiptPartiallyRefunded": "Partiellement remboursée",
+    "shiftsCashRefunds": "Remboursements en espèces",
+    "shiftsRefundsPaidFromShift": "Remboursements payés depuis ce quart",
+    "refundShiftRegister": "Caisse",
+    "refundNoLinesSelected": "Sélectionnez au moins une ligne à rembourser."
   },
   "Workforce": {
     "wfTitle": "Effectifs",
@@ -3299,7 +3321,9 @@
     "pos_bad_tax_label": "Le libellé de taxe est trop long (40 caractères maximum).",
     "pos_bad_tax_country": "Saisissez un code pays de 2 lettres.",
     "pos_currency_locked": "La devise ne peut plus être modifiée après la première vente ou le premier quart.",
-    "pos_void_not_allowed": "Cette vente ne peut être annulée que si son quart est ouvert et si la vente est finalisée."
+    "pos_void_not_allowed": "Cette vente ne peut être annulée que si son quart est ouvert et si la vente est finalisée.",
+    "pos_refund_not_allowed": "Ce remboursement ne peut pas être effectué. Vérifiez la vente, le quart ouvert et les lignes sélectionnées.",
+    "pos_refund_insufficient_cash": "Il n’y a pas assez d’argent dans ce tiroir pour le remboursement."
   },
   "PosImportErrors": {
     "unknown": "L’importation n’a pas pu être terminée. Vérifiez le fichier et réessayez.",

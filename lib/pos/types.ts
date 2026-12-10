@@ -120,6 +120,27 @@ export type PosSaleLineInput =
   | { itemId: string; quantity: string; unitPriceMinor?: string; discountMinor?: string }
   | { kind: "custom"; name: string; quantity: string; unitPriceMinor: string };
 
+export type PosRefundLine = {
+  id: string;
+  lineNo: number;
+  kind: string;
+  name: string;
+  quantity: string;
+  lineTotalMinor: string;
+  refunded: boolean;
+};
+
+export type PosRefundSaleData = {
+  saleId: string;
+  receiptNumber: string;
+  status: string;
+  currency: string;
+  branchId: string | null;
+  lines: PosRefundLine[];
+  paymentMethods: string[];
+};
+
+
 export type PosSalePaymentInput =
   | { method: "cash"; tenderedMinor: string }
   | { method: "card_external" };

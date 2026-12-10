@@ -454,6 +454,7 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
           shiftId={shiftId}
           refreshToken={salesRefresh}
           canVoid={canManage}
+          canRefund={canManage}
         />
       ) : null}
 

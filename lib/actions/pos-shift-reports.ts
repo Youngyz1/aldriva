@@ -200,9 +200,12 @@ export type ClosedShiftSaleRow = {
 export type ClosedShiftDetail = {
   shift: ClosedShiftListRow;
   includeCash: boolean;
+  canRefund: boolean;
   salesCount: number;
   grandTotal: string | null;
   paymentTotals: PaymentTotals | null;
+  cashRefundsMinor: string | null;
+  cashRefunds: string | null;
   cashStatement: CashStatement | null;
   partial: boolean;
   sales: ClosedShiftSaleRow[];
@@ -281,13 +284,14 @@ export async function getClosedPosShiftDetail(input: {
     });
   }
 
-  // Completed sales count (exact count, head query).
+  // Sales count for report totals: completed + partially_refunded + refunded (voided excluded).
+  const countedStatuses = ["completed", "partially_refunded", "refunded"] as const;
   const { count: salesCountRaw, error: countError } = await supabase
     .from("pos_sales")
     .select("id", { count: "exact", head: true })
     .eq("business_id", input.businessId)
     .eq("shift_id", input.shiftId)
-    .eq("status", "completed");
+    .in("status", [...countedStatuses]);
   if (countError) {
     const mapped = mapPosError(countError);
     if (mapped.code === "pos_unknown") logPosError("getClosedPosShiftDetail.count", countError);
@@ -300,9 +304,12 @@ export async function getClosedPosShiftDetail(input: {
     return posOk({
       shift,
       includeCash: false,
+      canRefund: false,
       salesCount,
       grandTotal: null,
       paymentTotals: null,
+      cashRefundsMinor: null,
+      cashRefunds: null,
       cashStatement: null,
       partial: false,
       sales,
@@ -310,18 +317,18 @@ export async function getClosedPosShiftDetail(input: {
     });
   }
 
-  // Collect completed sale ids (paged) then payments. Hard cap 2000 rows.
-  const completedSaleIds: string[] = [];
+  // Collect sale ids for counted statuses (paged) then payments. Hard cap 2000 rows.
+  const countedSaleIds: string[] = [];
   let from = 0;
   const pageSize = 500;
   let partial = false;
-  while (completedSaleIds.length < 2000) {
+  while (countedSaleIds.length < 2000) {
     const { data: idRows, error: idError } = await supabase
       .from("pos_sales")
       .select("id")
       .eq("business_id", input.businessId)
       .eq("shift_id", input.shiftId)
-      .eq("status", "completed")
+      .in("status", [...countedStatuses])
       .order("id", { ascending: true })
       .range(from, from + pageSize - 1);
     if (idError) {
@@ -336,33 +343,32 @@ export async function getClosedPosShiftDetail(input: {
         console.error("[getClosedPosShiftDetail] code=invalid_sale_id hint=none");
         return posFail("generic_error");
       }
-      completedSaleIds.push(id);
-      if (completedSaleIds.length >= 2000) break;
+      countedSaleIds.push(id);
+      if (countedSaleIds.length >= 2000) break;
     }
     if (batch.length < pageSize) break;
     from += pageSize;
-    if (completedSaleIds.length >= 2000) {
+    if (countedSaleIds.length >= 2000) {
       partial = true;
       break;
     }
   }
   // detect cap hit when exactly 2000 and there may be more
-  if (!partial && completedSaleIds.length === 2000) {
-    // Check if there is a 2001st.
+  if (!partial && countedSaleIds.length === 2000) {
     const { data: extra, error: extraError } = await supabase
       .from("pos_sales")
       .select("id")
       .eq("business_id", input.businessId)
       .eq("shift_id", input.shiftId)
-      .eq("status", "completed")
+      .in("status", [...countedStatuses])
       .order("id", { ascending: true })
       .range(2000, 2000);
     if (!extraError && Array.isArray(extra) && extra.length > 0) partial = true;
   }
 
   const payments: { method: string; amountMinor: string }[] = [];
-  for (let i = 0; i < completedSaleIds.length; i += 200) {
-    const chunk = completedSaleIds.slice(i, i + 200);
+  for (let i = 0; i < countedSaleIds.length; i += 200) {
+    const chunk = countedSaleIds.slice(i, i + 200);
     const { data: payRows, error: payError } = await supabase
       .from("pos_sale_payments")
       .select("method,amount_minor::text")
@@ -394,10 +400,41 @@ export async function getClosedPosShiftDetail(input: {
     }
   }
 
+  // Cash refunds paid from this shift (includes refunds of older sales). Separate from sales totals.
+  let cashRefundsMinor = "0";
+  const { data: refundRows, error: refundError } = await supabase
+    .from("pos_refunds")
+    .select("amount_minor::text")
+    .eq("business_id", input.businessId)
+    .eq("shift_id", input.shiftId)
+    .eq("method", "cash");
+  if (refundError) {
+    // Pre-migration-322 environments may not have pos_refunds; treat as zero refunds.
+    if ((refundError as { code?: string }).code === "42P01") {
+      cashRefundsMinor = "0";
+    } else {
+      const mapped = mapPosError(refundError);
+      if (mapped.code === "pos_unknown") logPosError("getClosedPosShiftDetail.refunds", refundError);
+      return { success: false, error: mapped.code, code: mapped.code, messageKey: mapped.messageKey, stockShort: mapped.stockShort };
+    }
+  } else {
+    let cashRefundsTotal = BigInt(0);
+    for (const row of (Array.isArray(refundRows) ? refundRows : []) as Array<Record<string, unknown>>) {
+      const amountMinor = asText(row.amount_minor);
+      if (!amountMinor || !/^\d+$/.test(amountMinor)) {
+        console.error("[getClosedPosShiftDetail] code=invalid_refund_shape hint=none");
+        return posFail("generic_error");
+      }
+      cashRefundsTotal += BigInt(amountMinor);
+    }
+    cashRefundsMinor = cashRefundsTotal.toString();
+  }
+
   const statement = raw.expectedCashMinor !== null
     ? cashStatement({
         openingFloatMinor: raw.openingFloatMinor,
         cashSalesMinor,
+        cashRefundsMinor,
         expectedCashMinor: raw.expectedCashMinor,
         countedCashMinor: raw.countedCashMinor,
       }, raw.currency)
@@ -407,9 +444,12 @@ export async function getClosedPosShiftDetail(input: {
   return posOk({
     shift,
     includeCash: true,
+    canRefund: true,
     salesCount,
     grandTotal: partial ? null : totals.grandTotal,
     paymentTotals: partial ? null : totals,
+    cashRefundsMinor: partial ? null : cashRefundsMinor,
+    cashRefunds: partial ? null : (formatMinorForDisplay(cashRefundsMinor, raw.currency) ?? `${cashRefundsMinor} ${raw.currency}`),
     cashStatement: partial ? null : statement,
     partial,
     sales,
