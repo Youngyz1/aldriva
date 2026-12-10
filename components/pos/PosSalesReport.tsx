@@ -38,7 +38,7 @@ function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="border-t border-zinc-200 pt-2">
       <dt className="text-xs font-medium text-zinc-600">{label}</dt>
-      <dd className="mt-1 text-base font-semibold tabular-nums text-zinc-900">{value}</dd>
+      <dd className="mt-1 text-base font-semibold tabular-nums whitespace-nowrap text-zinc-900">{value}</dd>
     </div>
   );
 }
@@ -428,7 +428,7 @@ function CurrencyReport({ block, mixed }: { block: ReportCurrencyBlock; mixed: b
                 <li key={`${item.itemName}-${item.quantity}`} className="flex items-baseline justify-between gap-3 py-2 text-sm">
                   <span className="min-w-0 truncate text-zinc-700">{item.itemName}</span>
                   <span className="shrink-0 tabular-nums text-zinc-900">
-                    {amount(item.netMinor)} <span className="text-zinc-500">× {item.quantity}</span>
+                    <span className="whitespace-nowrap">{amount(item.netMinor)}</span> <span className="text-zinc-500">× {item.quantity}</span>
                   </span>
                 </li>
               ))}
