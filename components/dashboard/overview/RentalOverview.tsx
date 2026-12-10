@@ -24,6 +24,11 @@ import { vehicleLabel } from "@/lib/vehicle-label";
 import type { AttentionItem } from "@/lib/overview-types";
 import { AttentionCard } from "./AttentionCard";
 import { CountUpMetric } from "./CountUpMetric";
+import {
+  OverviewTile,
+  OVERVIEW_TILE_COUNT_CLASS,
+  OVERVIEW_TILE_MONEY_CLASS,
+} from "./OverviewTile";
 import { SetupBanner, type SetupStep } from "./SetupBanner";
 
 export interface RentalCurrencyMetric {
@@ -699,15 +704,14 @@ export function RentalOverview({
       <motion.section {...entranceProps(0.04)} aria-label="Rental key metrics">
         <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
           {/* Tile 1: Revenue (Orange) */}
-          <div className="flex min-h-34 flex-col justify-between rounded-[22px] border border-transparent bg-primary p-4 sm:p-5 text-primary-foreground">
-            <p className="text-sm font-medium leading-snug text-current/80">Revenue</p>
+          <OverviewTile label="Revenue" tone="orange" index={0}>
             <div className="mt-3 space-y-2.5">
               {revenueMetrics.map((entry, idx) => (
                 <div key={entry.currency} className="flex items-end justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                       <span className="text-xs font-medium text-current/75">{entry.currency}</span>
-                      <p className="whitespace-nowrap text-xl sm:text-2xl font-semibold leading-tight tracking-tight tabular-nums">
+                      <p className={OVERVIEW_TILE_MONEY_CLASS}>
                         <CountUpMetric value={entry.current} format="money" currency={entry.currency} />
                       </p>
                     </div>
@@ -723,14 +727,13 @@ export function RentalOverview({
                 </div>
               ))}
             </div>
-          </div>
+          </OverviewTile>
 
           {/* Tile 2: Out on rental */}
-          <div className="flex min-h-34 flex-col justify-between rounded-[22px] border border-border bg-card p-4 sm:p-5 text-card-foreground">
-            <p className="text-sm font-medium leading-snug text-muted-foreground">Out on rental</p>
+          <OverviewTile label="Out on rental" tone="neutral" index={1}>
             <div className="mt-3 flex items-end justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-2xl sm:text-3xl font-semibold leading-none tracking-tight tabular-nums">
+                <p className={OVERVIEW_TILE_COUNT_CLASS}>
                   <CountUpMetric value={outOnRental} format="count" className="tabular-nums" />
                 </p>
                 <p className="mt-2.5 text-xs text-muted-foreground">
@@ -741,36 +744,34 @@ export function RentalOverview({
                 <MiniBars values={outOnRentalSeries} tone="neutral" />
               </div>
             </div>
-          </div>
+          </OverviewTile>
 
           {/* Tile 3: Available vehicles */}
-          <div className="flex min-h-34 flex-col justify-between rounded-[22px] border border-border bg-card p-4 sm:p-5 text-card-foreground">
-            <p className="text-sm font-medium leading-snug text-muted-foreground">Available vehicles</p>
+          <OverviewTile label="Available vehicles" tone="neutral" index={2}>
             <div className="mt-3">
-              <p className="text-2xl sm:text-3xl font-semibold leading-none tracking-tight tabular-nums">
+              <p className={OVERVIEW_TILE_COUNT_CLASS}>
                 <CountUpMetric value={availableNow} format="count" className="tabular-nums" />
               </p>
               <p className="mt-2.5 text-xs text-muted-foreground">
                 {fleetSize} total · {maintenanceCount} maintenance
               </p>
             </div>
-          </div>
+          </OverviewTile>
 
           {/* Tile 4: Outstanding balance (Dark) */}
-          <div className="flex min-h-34 flex-col justify-between rounded-[22px] border border-transparent bg-zinc-950 p-4 sm:p-5 text-white dark:bg-zinc-900">
-            <p className="text-sm font-medium leading-snug text-current/75">Outstanding balance</p>
+          <OverviewTile label="Outstanding balance" tone="dark" index={3}>
             <div className="mt-3 space-y-2">
               {outstandingBalances.map((entry) => (
                 <div key={entry.currency} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                   <span className="text-xs font-medium text-current/75">{entry.currency}</span>
-                  <p className="whitespace-nowrap text-xl sm:text-2xl font-semibold leading-tight tracking-tight tabular-nums">
+                  <p className={OVERVIEW_TILE_MONEY_CLASS}>
                     {formatMoney(entry.amount, entry.currency, locale)}
                   </p>
                 </div>
               ))}
               <p className="pt-1 text-xs text-current/75">Across active bookings</p>
             </div>
-          </div>
+          </OverviewTile>
         </div>
       </motion.section>
 

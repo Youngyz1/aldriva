@@ -19,6 +19,13 @@ import { formatMoney } from "@/lib/money";
 import type { AttentionItem, RecentOrderSummary } from "@/lib/overview-types";
 import { AttentionCard } from "./AttentionCard";
 import { CountUpMetric } from "./CountUpMetric";
+import {
+  OverviewTile,
+  overviewTileMutedClass,
+  OVERVIEW_TILE_COUNT_CLASS,
+  OVERVIEW_TILE_MONEY_CLASS,
+  type OverviewTileTone,
+} from "./OverviewTile";
 import { SalesAnalyticsSection, type SalesSeries } from "./SalesAnalyticsSection";
 
 interface CurrencyMetric {
@@ -60,7 +67,7 @@ export interface OverviewProps {
   recentOrders: RecentOrderSummary[];
 }
 
-type TileTone = "orange" | "dark" | "neutral";
+type TileTone = OverviewTileTone;
 
 function DeltaLabel({
   current,
@@ -241,13 +248,7 @@ function MetricTile({
   chartType?: "spark" | "bars";
   index: number;
 }) {
-  const reduceMotion = useReducedMotion();
-  const tileTone = tone === "orange"
-    ? "border-transparent bg-primary text-primary-foreground"
-    : tone === "dark"
-    ? "border-transparent bg-zinc-950 text-white dark:bg-zinc-900 dark:text-zinc-100"
-    : "border-border bg-card text-card-foreground";
-  const mutedTone = tone === "neutral" ? "text-muted-foreground" : "text-current/75";
+  const mutedTone = overviewTileMutedClass(tone);
 
   const renderChart = (series?: number[]) => {
     if (!series || series.length === 0) return null;
@@ -257,19 +258,13 @@ function MetricTile({
   };
 
   return (
-    <motion.div
-      initial={reduceMotion ? false : { opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={reduceMotion ? { duration: 0 } : { duration: 0.32, delay: index * 0.04 }}
-      className={`flex min-h-34 flex-col justify-between rounded-[22px] border p-4 sm:p-5 ${tileTone}`}
-    >
-      <p className={`text-sm font-medium leading-snug ${mutedTone}`}>{label}</p>
+    <OverviewTile label={label} tone={tone} index={index}>
       {unavailable ? (
-        <p className="mt-3 text-3xl font-semibold tracking-tight">—</p>
+        <p className={`mt-3 ${OVERVIEW_TILE_COUNT_CLASS}`}>—</p>
       ) : count ? (
         <div className="mt-3 flex items-end justify-between gap-2">
           <div className="min-w-0">
-            <p className="text-2xl sm:text-3xl font-semibold leading-none tracking-tight tabular-nums">
+            <p className={OVERVIEW_TILE_COUNT_CLASS}>
               <CountUpMetric value={count.current} format="count" className="tabular-nums" />
             </p>
             <div className="mt-2.5 min-h-5">
@@ -285,7 +280,7 @@ function MetricTile({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                   <span className={`text-xs font-medium ${mutedTone}`}>{entry.currency}</span>
-                  <p className="whitespace-nowrap text-xl sm:text-2xl font-semibold leading-tight tracking-tight tabular-nums">
+                  <p className={OVERVIEW_TILE_MONEY_CLASS}>
                     <CountUpMetric value={entry.current} format="money" currency={entry.currency} />
                   </p>
                 </div>
@@ -298,9 +293,9 @@ function MetricTile({
           ))}
         </div>
       ) : (
-        <p className="mt-3 text-3xl font-semibold tracking-tight">—</p>
+        <p className={`mt-3 ${OVERVIEW_TILE_COUNT_CLASS}`}>—</p>
       )}
-    </motion.div>
+    </OverviewTile>
   );
 }
 

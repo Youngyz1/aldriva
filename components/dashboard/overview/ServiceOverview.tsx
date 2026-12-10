@@ -17,6 +17,7 @@ import { formatMoney } from "@/lib/money";
 import type { AttentionItem } from "@/lib/overview-types";
 import { AttentionCard } from "./AttentionCard";
 import { CountUpMetric } from "./CountUpMetric";
+import { OverviewTile, OVERVIEW_TILE_COUNT_CLASS } from "./OverviewTile";
 
 export interface ServiceUpcomingAppointment {
   id: string;
@@ -142,60 +143,68 @@ export function ServiceOverview({
       )}
 
       {/* 4 KPI Tiles */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Link
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <OverviewTile
+          label={t("todaysAppointments")}
+          tone="orange"
+          index={0}
           href={`/dashboard/org/${organizerId}/bookings`}
-          className="flex items-end justify-between gap-3 rounded-[22px] bg-primary p-5 text-primary-foreground transition hover:opacity-95"
         >
-          <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wider text-primary-foreground/80">
-              {t("todaysAppointments")}
-            </p>
-            <p className="mt-2 text-3xl font-bold tracking-tight tabular-nums">
-              <CountUpMetric value={todaysAppointments} format="count" />
+          <div className="mt-3 flex items-end justify-between gap-2">
+            <div className="min-w-0">
+              <p className={OVERVIEW_TILE_COUNT_CLASS}>
+                <CountUpMetric value={todaysAppointments} format="count" className="tabular-nums" />
+              </p>
+            </div>
+            <div className="hidden shrink-0 sm:block">
+              <MiniSpark values={bookingsByDay} tone="orange" />
+            </div>
+          </div>
+        </OverviewTile>
+
+        <OverviewTile
+          label={t("waitingConfirmation")}
+          tone="dark"
+          index={1}
+          href={`/dashboard/org/${organizerId}/bookings`}
+        >
+          <div className="mt-3 flex items-end justify-between gap-2">
+            <div className="min-w-0">
+              <p className={OVERVIEW_TILE_COUNT_CLASS}>
+                <CountUpMetric value={waitingConfirmation} format="count" className="tabular-nums" />
+              </p>
+            </div>
+            <div className="hidden shrink-0 sm:block">
+              <MiniSpark values={bookingsByDay} tone="dark" />
+            </div>
+          </div>
+        </OverviewTile>
+
+        <OverviewTile
+          label={t("completed")}
+          tone="neutral"
+          index={2}
+          href={`/dashboard/org/${organizerId}/bookings`}
+        >
+          <div className="mt-3">
+            <p className={OVERVIEW_TILE_COUNT_CLASS}>
+              <CountUpMetric value={completedCount} format="count" className="tabular-nums" />
             </p>
           </div>
-          <MiniSpark values={bookingsByDay} tone="orange" />
-        </Link>
+        </OverviewTile>
 
-        <Link
+        <OverviewTile
+          label={t("noShows")}
+          tone="neutral"
+          index={3}
           href={`/dashboard/org/${organizerId}/bookings`}
-          className="flex items-end justify-between gap-3 rounded-[22px] bg-zinc-950 p-5 text-white transition hover:bg-zinc-900 dark:bg-zinc-900 dark:ring-1 dark:ring-border"
         >
-          <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-              {t("waitingConfirmation")}
-            </p>
-            <p className="mt-2 text-3xl font-bold tracking-tight tabular-nums">
-              <CountUpMetric value={waitingConfirmation} format="count" />
+          <div className="mt-3">
+            <p className={OVERVIEW_TILE_COUNT_CLASS}>
+              <CountUpMetric value={noShowCount} format="count" className="tabular-nums" />
             </p>
           </div>
-          <MiniSpark values={bookingsByDay} tone="dark" />
-        </Link>
-
-        <Link
-          href={`/dashboard/org/${organizerId}/bookings`}
-          className="flex flex-col justify-between rounded-[22px] border border-border bg-card p-5 text-card-foreground transition hover:border-primary/40"
-        >
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {t("completed")}
-          </p>
-          <p className="mt-2 text-3xl font-bold tracking-tight tabular-nums">
-            <CountUpMetric value={completedCount} format="count" />
-          </p>
-        </Link>
-
-        <Link
-          href={`/dashboard/org/${organizerId}/bookings`}
-          className="flex flex-col justify-between rounded-[22px] border border-border bg-card p-5 text-card-foreground transition hover:border-primary/40"
-        >
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {t("noShows")}
-          </p>
-          <p className="mt-2 text-3xl font-bold tracking-tight tabular-nums">
-            <CountUpMetric value={noShowCount} format="count" />
-          </p>
-        </Link>
+        </OverviewTile>
       </div>
 
       {/* Bookings by day (7 days) beside Busiest times */}
