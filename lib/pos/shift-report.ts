@@ -32,6 +32,7 @@ export type ShiftReportRaw = {
   differenceReason: string | null;
   openedAt: string;
   closedAt: string;
+  cashierName: string | null;
 };
 
 export type ShiftReportRowBase = {
@@ -43,6 +44,7 @@ export type ShiftReportRowBase = {
   currency: string;
   openedAt: string;
   closedAt: string;
+  cashierName: string | null;
 };
 
 export type ShiftReportRowWithCash = ShiftReportRowBase & {
@@ -77,6 +79,7 @@ export function shiftRowView(raw: ShiftReportRaw, includeCash: boolean): ShiftRe
     currency: raw.currency,
     openedAt: formatReceiptDate(raw.openedAt) ?? raw.openedAt,
     closedAt: formatReceiptDate(raw.closedAt) ?? raw.closedAt,
+    cashierName: raw.cashierName,
   };
   if (!includeCash) return base;
   return {
@@ -171,6 +174,28 @@ export type CashStatement = {
   countedCash: string | null;
   expectedMatchesComputed: boolean;
 };
+
+export type CashierNameLookup = {
+  byStaffMemberId: ReadonlyMap<string, string>;
+  byAuthUserId: ReadonlyMap<string, string>;
+};
+
+export function resolveShiftCashierName(input: {
+  canManage: boolean;
+  staffMemberId: string | null;
+  cashierUserId: string;
+  lookup: CashierNameLookup;
+}): string | null {
+  if (!input.canManage) return null;
+  const staffId = input.staffMemberId;
+  if (staffId) {
+    const byStaff = input.lookup.byStaffMemberId.get(staffId);
+    if (typeof byStaff === "string" && byStaff.trim().length > 0) return byStaff;
+  }
+  const byAuth = input.lookup.byAuthUserId.get(input.cashierUserId);
+  if (typeof byAuth === "string" && byAuth.trim().length > 0) return byAuth;
+  return null;
+}
 
 export function cashStatement(input: CashStatementInput, currency: string): CashStatement {
   const refunds = input.cashRefundsMinor ?? "0";

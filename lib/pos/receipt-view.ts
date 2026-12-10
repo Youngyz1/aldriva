@@ -21,6 +21,7 @@ export type PosReceiptLabels = {
   subtotal: string;
   discount: string;
   tax: string;
+  taxIncluded: string;
   tip: string;
   received: string;
   changeDue: string;
@@ -82,7 +83,8 @@ export function buildPosReceiptView(data: PosReceiptData, labels: PosReceiptLabe
     name: formatReceiptQuantity(item.quantity) === "1"
       ? item.name
       : `${formatReceiptQuantity(item.quantity)} \u00d7 ${item.name}`,
-    amount: money(item.lineTotalMinor),
+    // gross_minor (before discount) so lines sum to subtotal; discount is subtracted once in totals.
+    amount: money(item.grossMinor),
   }));
 
   const rows: PosReceiptView["rows"] = [];
@@ -98,7 +100,11 @@ export function buildPosReceiptView(data: PosReceiptData, labels: PosReceiptLabe
     rows.push({ label: labels.discount, value: money(data.discountMinor), mono: true });
   }
 
-  rows.push({ label: labels.tax, value: money(data.taxMinor), mono: true });
+  rows.push({
+    label: data.pricesIncludeTax ? labels.taxIncluded : labels.tax,
+    value: money(data.taxMinor),
+    mono: true,
+  });
 
   if (data.tipMinor !== "0") {
     rows.push({ label: labels.tip, value: money(data.tipMinor), mono: true });

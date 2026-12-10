@@ -21,6 +21,7 @@ export function usePosReceiptLabels(): PosReceiptLabels {
     subtotal: t("cartSubtotal"),
     discount: t("adjDiscountLabel"),
     tax: t("cartTaxPlain"),
+    taxIncluded: t("cartTaxIncludedPlain"),
     tip: t("receiptRowTip"),
     received: t("payTenderedLabel"),
     changeDue: t("saleChangeDue"),
