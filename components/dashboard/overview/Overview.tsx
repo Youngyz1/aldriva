@@ -65,6 +65,8 @@ export interface OverviewProps {
   orderCount: number;
   analyticsAvailable: boolean;
   recentOrders: RecentOrderSummary[];
+  bucketByWeekday?: boolean;
+  periodKind?: string;
 }
 
 type TileTone = OverviewTileTone;
@@ -81,7 +83,7 @@ function DeltaLabel({
   const t = useTranslations("Overview.foodOverview");
   const locale = useLocale();
 
-  if (!Number.isFinite(previous) || previous <= 0 || !Number.isFinite(current)) {
+  if (!Number.isFinite(previous) || previous <= 0 || !Number.isFinite(current) || current <= 0) {
     return null;
   }
 
@@ -239,6 +241,7 @@ function MetricTile({
   tone = "neutral",
   chartType = "bars",
   index,
+  className,
 }: {
   label: string;
   values?: CurrencyMetric[] | null;
@@ -247,6 +250,7 @@ function MetricTile({
   tone?: TileTone;
   chartType?: "spark" | "bars";
   index: number;
+  className?: string;
 }) {
   const mutedTone = overviewTileMutedClass(tone);
 
@@ -258,7 +262,7 @@ function MetricTile({
   };
 
   return (
-    <OverviewTile label={label} tone={tone} index={index}>
+    <OverviewTile label={label} tone={tone} index={index} className={className}>
       {unavailable ? (
         <p className={`mt-3 ${OVERVIEW_TILE_COUNT_CLASS}`}>—</p>
       ) : count ? (
@@ -522,6 +526,8 @@ export function Overview({
   orderCount,
   analyticsAvailable,
   recentOrders,
+  bucketByWeekday = false,
+  periodKind,
 }: OverviewProps) {
   const t = useTranslations("Overview.foodOverview");
   const reduceMotion = useReducedMotion();
@@ -535,6 +541,13 @@ export function Overview({
   const reviewsHref = "/dashboard/org/" + organizerId + "/reviews";
   const showWebsiteRow = canEditWebsite || (websitePublished && Boolean(websiteSlug));
   const showShortcuts = hasMenuFeature || hasKitchenFeature || showWebsiteRow || hasReviewsFeature;
+  const tileCount = (hasOrdersFeature ? 3 : 0) + (hasReservationsFeature ? 1 : 0);
+  const tilesGridClass =
+    tileCount === 1
+      ? "grid grid-cols-1 gap-3 sm:gap-4"
+      : tileCount === 3
+        ? "grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-3"
+        : "grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4";
 
   return (
     <div className="space-y-6">
@@ -546,7 +559,7 @@ export function Overview({
 
       {(hasOrdersFeature || hasReservationsFeature) && (
         <motion.section {...entranceProps(0.04)} aria-label={t("metrics")}>
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+          <div className={tilesGridClass}>
             {hasOrdersFeature && (
               <MetricTile
                 label={t("sales")}
@@ -571,10 +584,11 @@ export function Overview({
               <MetricTile
                 label={t("averageOrder")}
                 values={averageMetrics}
-                unavailable={!averageMetrics}
+                unavailable={!averageMetrics || averageMetrics.every((v) => v.current === 0)}
                 tone="neutral"
                 chartType="spark"
                 index={2}
+                className={tileCount === 3 ? "col-span-2 xl:col-span-1" : undefined}
               />
             )}
             {hasReservationsFeature && (
@@ -601,6 +615,8 @@ export function Overview({
             orderCount={orderCount}
             timezone={timezone}
             foodOverview
+            bucketByWeekday={bucketByWeekday}
+            periodKind={periodKind}
           />
         ) : (
           <p className="rounded-[22px] border border-border bg-card px-4 py-3 text-sm text-muted-foreground">

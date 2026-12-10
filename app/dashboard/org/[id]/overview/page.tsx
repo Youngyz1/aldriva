@@ -23,7 +23,7 @@ import { getFlagshipTemplate } from "@/lib/website-template-v2";
 import { getApprovalState } from "@/lib/business-approval";
 import { resolveOrderSchedule, resolveTodayHours, hoursBadgeState } from "@/lib/website-hours";
 import { normalizeContent } from "@/lib/website-content";
-import { getStartOfTodayInTimezone, getEndOfTodayInTimezone, isTodayInTimezone, DEFAULT_SITE_TIMEZONE, resolveSiteTimezone } from "@/lib/date-timezone";
+import { getStartOfTodayInTimezone, getEndOfTodayInTimezone, isTodayInTimezone, resolveDeviceOrSavedTimezone, DEVICE_TIMEZONE_COOKIE } from "@/lib/date-timezone";
 import { computeOrderOverdue } from "@/lib/order-overdue";
 import { resolveOverviewModules, shouldShowInvitationAction } from "@/lib/overview-resolver";
 import {
@@ -203,12 +203,26 @@ export default async function OrgOverviewPage({
     }
   }
 
-  // 2. Resolve the site timezone. Country is not a reliable timezone source.
-  let siteTimezone = DEFAULT_SITE_TIMEZONE;
-  if (primaryWebsite?.metadata && typeof primaryWebsite.metadata === "object") {
-    const meta = primaryWebsite.metadata as Record<string, unknown>;
-    siteTimezone = resolveSiteTimezone(meta.timezone, DEFAULT_SITE_TIMEZONE);
+  // 2. Resolve the timezone: the business's own saved zone first
+  // (businesses.timezone, then website metadata), else the viewer's device
+  // zone, else UTC. Never a fixed city.
+  let savedTimezone: unknown = null;
+  if (primaryBusiness?.id) {
+    const { data: tzRow } = await supabase
+      .from("businesses")
+      .select("timezone")
+      .eq("id", primaryBusiness.id)
+      .maybeSingle();
+    savedTimezone = (tzRow as { timezone?: string | null } | null)?.timezone ?? null;
   }
+  const siteMetaForTz =
+    primaryWebsite?.metadata && typeof primaryWebsite.metadata === "object"
+      ? (primaryWebsite.metadata as Record<string, unknown>)
+      : {};
+  const siteTimezone = resolveDeviceOrSavedTimezone(
+    [savedTimezone, siteMetaForTz.timezone],
+    cookieStore.get(DEVICE_TIMEZONE_COOKIE)?.value
+  );
 
   const capabilities = primaryBusiness
     ? getCapabilitiesForBusiness(
@@ -264,7 +278,7 @@ export default async function OrgOverviewPage({
   if (primaryBusiness?.id && supportsSalesAnalytics) {
     salesAnalyticsRows = [];
     const pageSize = 500;
-    const queryStart = new Date(now.getTime() - 10 * 86_400_000).toISOString();
+    const queryStart = new Date(periodRange.from.getTime() - 2 * 86_400_000).toISOString();
     let startRow = 0;
 
     try {
@@ -275,7 +289,7 @@ export default async function OrgOverviewPage({
           .eq("organizer_id", organizerId)
           .eq("business_id", primaryBusiness.id)
           .gte("created_at", queryStart)
-          .lte("created_at", now.toISOString())
+          .lte("created_at", periodRange.toIso)
           .neq("status", "cancelled")
           .order("created_at", { ascending: true })
           .order("id", { ascending: true })
@@ -284,7 +298,7 @@ export default async function OrgOverviewPage({
         if (error) throw error;
         const rows = (data ?? []) as SalesAnalyticsOrderRow[];
         salesAnalyticsRows.push(...rows);
-        if (rows.length < pageSize) break;
+        if (rows.length < pageSize || salesAnalyticsRows.length >= 20000) break;
         startRow += pageSize;
       }
     } catch (salesAnalyticsError) {
@@ -516,15 +530,54 @@ export default async function OrgOverviewPage({
   }
 
   const salesAnalyticsDays = getRecentLocalDateKeys(now, siteTimezone, 7);
+  // Sales charts follow the selected period: Today and 7d are daily,
+  // 30d/90d/month (and long custom ranges) add up by weekday (Mon..Sun).
+  const salesPeriodKind = periodValue.kind;
+  const salesRangeDayCount =
+    Math.round((periodRange.to.getTime() - periodRange.from.getTime()) / 86_400_000) + 1;
+  const salesBucketByWeekday =
+    salesPeriodKind === "30d" ||
+    salesPeriodKind === "90d" ||
+    salesPeriodKind === "month" ||
+    (salesPeriodKind === "custom" && salesRangeDayCount > 14);
+  const salesChartDailyKeys = (() => {
+    const count = Math.min(Math.max(salesRangeDayCount, 1), 366);
+    if (salesPeriodKind === "custom") {
+      const startParts = getDateParts(periodRange.from, siteTimezone);
+      return Array.from({ length: count }, (_, index) => {
+        const d = new Date(Date.UTC(startParts.year, startParts.month - 1, startParts.day + index));
+        return d.toISOString().slice(0, 10);
+      });
+    }
+    return getRecentLocalDateKeys(now, siteTimezone, count);
+  })();
+  const salesChartWeekdayKeys = (() => {
+    const todayParts = getDateParts(now, siteTimezone);
+    const todayUtcMs = Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day);
+    const sinceMonday = (new Date(todayUtcMs).getUTCDay() + 6) % 7;
+    return Array.from({ length: 7 }, (_, index) =>
+      new Date(todayUtcMs - sinceMonday * 86_400_000 + index * 86_400_000).toISOString().slice(0, 10)
+    );
+  })();
+  const salesChartDays = salesBucketByWeekday ? salesChartWeekdayKeys : salesChartDailyKeys;
   let salesAnalyticsData: {
     days: string[];
     salesByCurrency: Array<{ currency: string; values: number[] }>;
     ordersByHour: number[][];
     orderCount: number;
+    bucketByWeekday: boolean;
+    periodKind: string;
   } | null = null;
 
   if (salesAnalyticsRows) {
-    const dayIndex = new Map(salesAnalyticsDays.map((date, index) => [date, index]));
+    const dailyIndex = new Map(salesChartDailyKeys.map((date, index) => [date, index]));
+    const columnCount = salesChartDays.length;
+    const columnOf = (localDate: string): number | undefined => {
+      if (!dailyIndex.has(localDate)) return undefined;
+      if (!salesBucketByWeekday) return dailyIndex.get(localDate);
+      const dow = new Date(`${localDate}T12:00:00Z`).getUTCDay();
+      return (dow + 6) % 7;
+    };
     const dateTimeFormatter = new Intl.DateTimeFormat("en-CA", {
       timeZone: siteTimezone,
       year: "numeric",
@@ -533,7 +586,7 @@ export default async function OrgOverviewPage({
       hour: "2-digit",
       hourCycle: "h23",
     });
-    const hourlyOrders = Array.from({ length: 24 }, () => Array(7).fill(0) as number[]);
+    const hourlyOrders = Array.from({ length: 24 }, () => Array(columnCount).fill(0) as number[]);
     const salesByCurrency = new Map<string, number[]>();
     let orderCount = 0;
 
@@ -544,7 +597,7 @@ export default async function OrgOverviewPage({
         dateTimeFormatter.formatToParts(createdAt).map((part) => [part.type, part.value])
       );
       const localDate = `${parts.year}-${parts.month}-${parts.day}`;
-      const index = dayIndex.get(localDate);
+      const index = columnOf(localDate);
       if (index === undefined) continue;
 
       const hour = Number(parts.hour) % 24;
@@ -553,17 +606,19 @@ export default async function OrgOverviewPage({
 
       if (order.payment_status === "refunded") continue;
       const currency = String(order.currency || "USD").trim().toUpperCase();
-      const values = salesByCurrency.get(currency) ?? Array(7).fill(0) as number[];
+      const values = salesByCurrency.get(currency) ?? (Array(columnCount).fill(0) as number[]);
       values[index] += Number(order.total_amount || 0);
       salesByCurrency.set(currency, values);
     }
 
     salesAnalyticsData = {
-      days: salesAnalyticsDays,
+      days: salesChartDays,
       salesByCurrency: Array.from(salesByCurrency, ([currency, values]) => ({ currency, values }))
         .sort((a, b) => a.currency.localeCompare(b.currency)),
       ordersByHour: hourlyOrders,
       orderCount,
+      bucketByWeekday: salesBucketByWeekday,
+      periodKind: salesPeriodKind,
     };
   }
 
@@ -1112,11 +1167,13 @@ export default async function OrgOverviewPage({
             averageMetrics={foodAverageMetrics}
             orderMetrics={foodOrderMetrics}
             reservationMetrics={foodReservationMetrics}
-            days={salesAnalyticsData?.days ?? salesAnalyticsDays}
+            days={salesAnalyticsData?.days ?? salesChartDays}
             salesByCurrency={salesAnalyticsData?.salesByCurrency ?? []}
-            ordersByHour={salesAnalyticsData?.ordersByHour ?? Array.from({ length: 24 }, () => Array(7).fill(0) as number[])}
+            ordersByHour={salesAnalyticsData?.ordersByHour ?? Array.from({ length: 24 }, () => Array(salesChartDays.length).fill(0) as number[])}
             orderCount={salesAnalyticsData?.orderCount ?? 0}
             analyticsAvailable={salesAnalyticsData !== null}
+            bucketByWeekday={salesAnalyticsData?.bucketByWeekday ?? salesBucketByWeekday}
+            periodKind={salesAnalyticsData?.periodKind ?? salesPeriodKind}
             recentOrders={recentOrders}
           />
         </div>
@@ -1862,11 +1919,24 @@ export default async function OrgOverviewPage({
           }
         }
         if (cards.length === 0) return null;
+        const cardsGridClass =
+          cards.length === 1
+            ? "grid-cols-1"
+            : cards.length === 2
+              ? "grid-cols-2"
+              : cards.length === 3
+                ? "grid-cols-2 xl:grid-cols-3"
+                : "grid-cols-2 xl:grid-cols-4";
         return (
-          <div className={`grid gap-3 sm:gap-4 ${cards.length <= 2 ? "grid-cols-2" : "grid-cols-2 xl:grid-cols-4"}`}>
+          <div className={`grid gap-3 sm:gap-4 ${cardsGridClass}`}>
             {cards.map((card, idx) => {
               const tone = idx === 0 ? "orange" : idx === cards.length - 1 && cards.length >= 3 ? "dark" : "neutral";
-              return <React.Fragment key={card.key ?? idx}>{React.cloneElement(card, { tone })}</React.Fragment>;
+              const spanClass = cards.length === 3 && idx === 2 ? "col-span-2 xl:col-span-1" : undefined;
+              return (
+                <div key={card.key ?? idx} className={spanClass}>
+                  {React.cloneElement(card, { tone })}
+                </div>
+              );
             })}
           </div>
         );
@@ -1880,6 +1950,8 @@ export default async function OrgOverviewPage({
           ordersByHour={salesAnalyticsData.ordersByHour}
           orderCount={salesAnalyticsData.orderCount}
           timezone={siteTimezone}
+          bucketByWeekday={salesAnalyticsData.bucketByWeekday}
+          periodKind={salesAnalyticsData.periodKind}
         />
       )}
 

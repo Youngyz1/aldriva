@@ -123,6 +123,9 @@ export async function loadRentalsAnalytics(
 
   let bookingsCount = 0;
   let previousBookingsCount = 0;
+  let activeInPeriodCount = 0;
+  let pickupsCount = 0;
+  let returnsCount = 0;
   const unpaidMap: Record<string, { amount: number; count: number }> = {};
   const vehicleUsageCounts = new Map<string, number>();
 
@@ -134,20 +137,39 @@ export async function loadRentalsAnalytics(
 
   for (const b of bookings) {
     const status = (b.status || "").toLowerCase();
-    const createdMs = Date.parse(b.created_at);
-    if (Number.isFinite(createdMs)) {
-      if (createdMs >= currentFromMs && createdMs <= currentToMs) {
+    const isCancelledOrDropped = ["cancelled", "expired", "no_show"].includes(status);
+    const startMs = Date.parse(b.starts_at);
+    const endMs = Date.parse(b.ends_at);
+
+    // Count active/confirmed/completed bookings overlapping the period (matches Vehicle usage)
+    if (!isCancelledOrDropped && Number.isFinite(startMs) && Number.isFinite(endMs)) {
+      if (startMs <= currentToMs && endMs >= currentFromMs) {
+        activeInPeriodCount += 1;
         bookingsCount += 1;
-        const dateKey = getDateKeyInTimezone(b.created_at, windows.timezone);
-        const dayBucket = dailyByKey.get(dateKey);
-        if (dayBucket) dayBucket.count += 1;
-      } else if (createdMs >= previousFromMs && createdMs < currentFromMs) {
+        if (b.vehicle_id) {
+          vehicleUsageCounts.set(b.vehicle_id, (vehicleUsageCounts.get(b.vehicle_id) ?? 0) + 1);
+        }
+      } else if (startMs < currentFromMs && endMs >= previousFromMs) {
         previousBookingsCount += 1;
+      }
+
+      if (startMs >= currentFromMs && startMs <= currentToMs) {
+        pickupsCount += 1;
+      }
+      if (endMs >= currentFromMs && endMs <= currentToMs) {
+        returnsCount += 1;
       }
     }
 
+    const createdMs = Date.parse(b.created_at);
+    if (!isCancelledOrDropped && Number.isFinite(createdMs) && createdMs >= currentFromMs && createdMs <= currentToMs) {
+      const dateKey = getDateKeyInTimezone(b.created_at, windows.timezone);
+      const dayBucket = dailyByKey.get(dateKey);
+      if (dayBucket) dayBucket.count += 1;
+    }
+
     // Unpaid balances across active/open/completed non-cancelled bookings
-    if (!["cancelled", "expired", "no_show"].includes(status)) {
+    if (!isCancelledOrDropped) {
       const rentalAmount = Number(b.rental_amount ?? 0);
       const netPaid = netPaidByBooking.get(b.id) ?? 0;
       const balance = Math.max(0, rentalAmount - netPaid);
@@ -157,20 +179,6 @@ export async function loadRentalsAnalytics(
         cur.amount += balance;
         cur.count += 1;
         unpaidMap[currency] = cur;
-      }
-    }
-
-    // Vehicle usage during the current window
-    if (b.vehicle_id && ["confirmed", "active", "completed"].includes(status)) {
-      const startMs = Date.parse(b.starts_at);
-      const endMs = Date.parse(b.ends_at);
-      if (
-        Number.isFinite(startMs) &&
-        Number.isFinite(endMs) &&
-        startMs <= currentToMs &&
-        endMs >= currentFromMs
-      ) {
-        vehicleUsageCounts.set(b.vehicle_id, (vehicleUsageCounts.get(b.vehicle_id) ?? 0) + 1);
       }
     }
   }
@@ -201,6 +209,9 @@ export async function loadRentalsAnalytics(
     earnedByCurrency: mergeCurrencyComparisons(currentEarned, previousEarned),
     bookingsCount,
     previousBookingsCount,
+    activeInPeriodCount,
+    pickupsCount,
+    returnsCount,
     unpaidByCurrency,
     dailySeries,
     vehicleUsage,

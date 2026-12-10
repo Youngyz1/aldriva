@@ -1,4 +1,4 @@
-export type AnalyticsPeriodDays = 7 | 30 | 90;
+export type AnalyticsPeriodDays = 1 | 7 | 30 | 90;
 
 export interface CurrencyComparison {
   currency: string;
@@ -93,6 +93,7 @@ export interface CommerceAnalyticsData {
   posCompletedCount: number;
   previousPosCompletedCount: number;
   posPartiallyRefundedCount: number;
+  posRefundsTableAvailable: boolean;
   posBestItems: RankedMetricItem[];
   dailySeries: DailyMetricPoint[];
   inventoryTrackedCount: number;
@@ -103,6 +104,9 @@ export interface RentalsAnalyticsData {
   earnedByCurrency: CurrencyComparison[];
   bookingsCount: number;
   previousBookingsCount: number;
+  activeInPeriodCount: number;
+  pickupsCount: number;
+  returnsCount: number;
   unpaidByCurrency: Array<{ currency: string; amount: number; bookingCount: number }>;
   dailySeries: DailyMetricPoint[];
   vehicleUsage: RankedMetricItem[];

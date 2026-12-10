@@ -196,6 +196,7 @@ export async function loadCommerceAnalytics(
   let posCompletedCount = 0;
   let previousPosCompletedCount = 0;
   let posPartiallyRefundedCount = 0;
+  let posRefundsTableAvailable = false;
   const currentCompletedSaleIds: Array<{ id: string; currency: string }> = [];
   const posItemStats = new Map<
     string,
@@ -220,12 +221,40 @@ export async function loadCommerceAnalytics(
       hasPosData = true;
     }
 
+    // Subtract exact refund amounts from pos_refunds (migration 322) when available
+    const refundedMinorBySaleId = new Map<string, number>();
+    if (posRows.some((r) => r.status === "partially_refunded")) {
+      const { data: refundRows, error: refundErr } = await admin
+        .from("pos_refunds")
+        .select("sale_id, amount_minor")
+        .eq("business_id", businessId)
+        .limit(5000);
+      if (!refundErr && Array.isArray(refundRows)) {
+        posRefundsTableAvailable = true;
+        for (const rf of refundRows as Array<{ sale_id: string; amount_minor: number | string | null }>) {
+          const minor = Number(rf.amount_minor ?? 0);
+          if (Number.isFinite(minor) && minor > 0) {
+            refundedMinorBySaleId.set(
+              rf.sale_id,
+              (refundedMinorBySaleId.get(rf.sale_id) ?? 0) + minor
+            );
+          }
+        }
+      }
+    }
+
     for (const row of posRows) {
       const ts = row.sold_at || row.created_at;
       const soldMs = Date.parse(ts);
       if (!Number.isFinite(soldMs)) continue;
       const currency = (row.currency || "USD").trim().toUpperCase() || "USD";
-      const amount = minorToMajorAmount(row.total_minor, currency);
+      const grossMinor = Number(row.total_minor ?? 0);
+      const refundMinor =
+        row.status === "partially_refunded" && posRefundsTableAvailable
+          ? refundedMinorBySaleId.get(row.id) ?? 0
+          : 0;
+      const netMinor = Math.max(0, grossMinor - refundMinor);
+      const amount = minorToMajorAmount(netMinor, currency);
 
       if (soldMs >= currentFromMs && soldMs <= currentToMs) {
         posCompletedCount += 1;
@@ -368,6 +397,7 @@ export async function loadCommerceAnalytics(
     posCompletedCount,
     previousPosCompletedCount,
     posPartiallyRefundedCount,
+    posRefundsTableAvailable,
     posBestItems,
     dailySeries,
     inventoryTrackedCount,

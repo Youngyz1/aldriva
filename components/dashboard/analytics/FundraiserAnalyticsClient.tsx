@@ -21,6 +21,7 @@ export function FundraiserAnalyticsClient({ data }: { data: FundraiserAnalyticsD
   const vsLabel = t("vsPrevious");
 
   const periodOptions: Array<{ days: AnalyticsPeriodDays; label: string }> = [
+    { days: 1, label: t("periodToday") },
     { days: 7, label: t("period7d") },
     { days: 30, label: t("period30d") },
     { days: 90, label: t("period90d") },

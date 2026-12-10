@@ -1,8 +1,9 @@
 import { notFound } from "next/navigation";
+import { cookies } from "next/headers";
 import { getLocale } from "next-intl/server";
 import { assertCanManageFundraiser } from "@/lib/entity-authz";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
-import { DEFAULT_SITE_TIMEZONE, resolveSiteTimezone } from "@/lib/date-timezone";
+import { resolveDeviceOrSavedTimezone, DEVICE_TIMEZONE_COOKIE } from "@/lib/date-timezone";
 import { parseAnalyticsPeriodDays } from "@/lib/analytics/business/shared";
 import { loadFundraiserAnalyticsData } from "@/lib/analytics/fundraiser";
 import { FundraiserAnalyticsClient } from "@/components/dashboard/analytics/FundraiserAnalyticsClient";
@@ -32,7 +33,8 @@ export default async function FundraiserAnalyticsPage({
     .maybeSingle();
   if (!fundraiser) return notFound();
 
-  let timezone = DEFAULT_SITE_TIMEZONE;
+  const cookieStore = await cookies();
+  let siteTimezone: unknown = null;
   if (fundraiser.organizer_id) {
     const { data: siteRows } = await admin
       .from("tenant_websites")
@@ -45,8 +47,12 @@ export default async function FundraiserAnalyticsPage({
       firstSite?.metadata && typeof firstSite.metadata === "object"
         ? (firstSite.metadata as Record<string, unknown>)
         : {};
-    timezone = resolveSiteTimezone(meta.timezone, DEFAULT_SITE_TIMEZONE);
+    siteTimezone = meta.timezone;
   }
+  const timezone = resolveDeviceOrSavedTimezone(
+    [siteTimezone],
+    cookieStore.get(DEVICE_TIMEZONE_COOKIE)?.value
+  );
 
   const locale = await getLocale();
   const data = await loadFundraiserAnalyticsData(admin, {

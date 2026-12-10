@@ -68,7 +68,7 @@ export function EntityHeader({
 
   return (
     <div
-      className={`sticky top-14 sm:top-16 z-[var(--z-sticky)] border-b border-border bg-background/95 px-4 py-3 backdrop-blur-xs sm:py-2.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${className}`}
+      className={`sticky top-14 sm:top-16 z-[var(--z-sticky)] border-b border-border bg-background px-4 py-3 sm:py-2.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${className}`}
     >
       <div className="flex min-w-0 items-center gap-2">
         <div className="min-w-0">

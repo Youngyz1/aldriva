@@ -29,7 +29,10 @@ import {
   type RankedMetricItem,
   type WeekdayBucket,
 } from "@/lib/analytics/business/types";
-import { computeDeltaPercent as calcDelta } from "@/lib/analytics/business/shared";
+import {
+  bucketDailySeriesByWeekday,
+  computeDeltaPercent as calcDelta,
+} from "@/lib/analytics/business/shared";
 
 interface BusinessAnalyticsClientProps {
   data: BusinessAnalyticsData;
@@ -38,14 +41,16 @@ interface BusinessAnalyticsClientProps {
 
 function DeltaPill({
   delta,
+  currentValue,
   tone = "neutral",
   vsLabel,
 }: {
   delta: number | null;
+  currentValue?: number;
   tone?: "orange" | "dark" | "neutral";
   vsLabel: string;
 }) {
-  if (delta === null) return null;
+  if (delta === null || currentValue === 0) return null;
   const sign = delta > 0 ? "+" : "";
   const colorClass =
     tone === "orange"
@@ -92,7 +97,12 @@ function CurrencyStack({
           <span className={OVERVIEW_TILE_MONEY_CLASS}>
             {formatMoney(item.current, item.currency, locale)}
           </span>
-          <DeltaPill delta={item.deltaPercent} tone={tone} vsLabel={vsLabel} />
+          <DeltaPill
+            delta={item.deltaPercent}
+            currentValue={item.current}
+            tone={tone}
+            vsLabel={vsLabel}
+          />
         </div>
       ))}
     </div>
@@ -321,10 +331,12 @@ export function BusinessAnalyticsClient({
   const vsLabel = t("vsPrevious");
 
   const periodOptions: Array<{ days: AnalyticsPeriodDays; label: string }> = [
+    { days: 1, label: t("periodToday") },
     { days: 7, label: t("period7d") },
     { days: 30, label: t("period30d") },
     { days: 90, label: t("period90d") },
   ];
+  const groupByWeekday = data.periodDays === 30 || data.periodDays === 90;
 
   const hasAnySection = Boolean(
     data.orders || data.reservations || data.commerce || data.rentals || data.reviews
@@ -392,7 +404,7 @@ export function BusinessAnalyticsClient({
           <p className={OVERVIEW_TILE_COUNT_CLASS}>
             {data.reservations.totalBookings}
           </p>
-          <DeltaPill delta={delta} tone="orange" vsLabel={vsLabel} />
+          <DeltaPill delta={delta} tone="orange" vsLabel={vsLabel} currentValue={data.reservations.totalBookings} />
         </div>
       ),
     });
@@ -433,14 +445,18 @@ export function BusinessAnalyticsClient({
       key: "orders-avg",
       label: t("tiles.averageOrder"),
       tone: "neutral",
-      content: (
-        <CurrencyStack
-          items={data.orders.averageOrderByCurrency}
-          locale={locale}
-          emptyLabel={t("noDataYet")}
-          vsLabel={vsLabel}
-        />
-      ),
+      content:
+        data.orders.paidOrdersCount === 0 ||
+        data.orders.averageOrderByCurrency.length === 0 ? (
+          <p className={OVERVIEW_TILE_COUNT_CLASS}>—</p>
+        ) : (
+          <CurrencyStack
+            items={data.orders.averageOrderByCurrency}
+            locale={locale}
+            emptyLabel="—"
+            vsLabel={vsLabel}
+          />
+        ),
     });
   }
 
@@ -458,7 +474,7 @@ export function BusinessAnalyticsClient({
           <p className={OVERVIEW_TILE_COUNT_CLASS}>
             {data.reservations.totalBookings}
           </p>
-          <DeltaPill delta={delta} vsLabel={vsLabel} />
+          <DeltaPill delta={delta} vsLabel={vsLabel} currentValue={data.reservations.totalBookings} />
         </div>
       ),
     });
@@ -548,6 +564,24 @@ export function BusinessAnalyticsClient({
     topTiles[3].tone = "dark";
   }
 
+  const topTilesGridClass =
+    topTiles.length === 1
+      ? "grid grid-cols-1 gap-4"
+      : topTiles.length === 3
+        ? "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4"
+        : "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4";
+  const commerceVisibleCount = data.commerce
+    ? (data.commerce.hasShop ? 1 : 0) +
+      (data.commerce.posCompletedCount > 0 || data.commerce.posBestItems.length > 0 ? 1 : 0) +
+      (data.commerce.hasInventory ? 1 : 0)
+    : 0;
+  const commerceGridClass =
+    commerceVisibleCount <= 1
+      ? "grid grid-cols-1 gap-4"
+      : commerceVisibleCount === 2
+        ? "grid grid-cols-1 md:grid-cols-2 gap-4"
+        : "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4";
+
   return (
     <div className="space-y-6">
       {/* Period Selector & Timezone Context */}
@@ -585,13 +619,16 @@ export function BusinessAnalyticsClient({
         <>
           {/* Top KPI Tiles */}
           {topTiles.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div className={topTilesGridClass}>
               {topTiles.map((tile, idx) => (
                 <OverviewTile
                   key={tile.key}
                   label={tile.label}
                   tone={tile.tone}
                   index={idx}
+                  className={
+                    topTiles.length === 3 && idx === 2 ? "sm:col-span-2 xl:col-span-1" : undefined
+                  }
                 >
                   {tile.content}
                 </OverviewTile>
@@ -612,9 +649,13 @@ export function BusinessAnalyticsClient({
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 <div className="lg:col-span-2">
                   <DailyBarChart
-                    title={t("ordersChartTitle")}
-                    subtitle={t("ordersChartSubtitle")}
-                    points={data.orders.dailySeries}
+                    title={groupByWeekday ? t("ordersByWeekdayTitle") : t("ordersChartTitle")}
+                    subtitle={groupByWeekday ? t("byWeekdaySubtitle") : t("ordersChartSubtitle")}
+                    points={
+                      groupByWeekday
+                        ? bucketDailySeriesByWeekday(data.orders.dailySeries, locale)
+                        : data.orders.dailySeries
+                    }
                     mode="money"
                     locale={locale}
                     emptyLabel={t("noDataYet")}
@@ -628,7 +669,11 @@ export function BusinessAnalyticsClient({
                 />
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div
+                className={`grid grid-cols-1 gap-4 ${
+                  data.orders.delivery ? "md:grid-cols-3" : "md:grid-cols-2"
+                }`}
+              >
                 <RankedListCard
                   title={t("bestDishes")}
                   items={data.orders.bestDishes}
@@ -782,7 +827,8 @@ export function BusinessAnalyticsClient({
                 </h2>
               </div>
 
-              {data.commerce.posPartiallyRefundedCount > 0 ? (
+              {!data.commerce.posRefundsTableAvailable &&
+              data.commerce.posPartiallyRefundedCount > 0 ? (
                 <p className="text-xs text-amber-700 dark:text-amber-400">
                   {t("posPartialRefundNote", {
                     count: data.commerce.posPartiallyRefundedCount,
@@ -790,7 +836,10 @@ export function BusinessAnalyticsClient({
                 </p>
               ) : null}
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className={commerceGridClass}>
+                {commerceVisibleCount === 0 ? (
+                  <p className="text-sm text-zinc-500 dark:text-zinc-400">{t("noDataYet")}</p>
+                ) : null}
                 {data.commerce.hasShop ? (
                   <RankedListCard
                     title={t("bestProducts")}
@@ -871,12 +920,56 @@ export function BusinessAnalyticsClient({
                 </h2>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                <section className="rounded-[22px] border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    {t("rentalRevenue")}
+                  </p>
+                  <div className="mt-1">
+                    <CurrencyStack
+                      items={data.rentals.earnedByCurrency}
+                      locale={locale}
+                      emptyLabel="—"
+                      vsLabel={vsLabel}
+                    />
+                  </div>
+                </section>
+                <section className="rounded-[22px] border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    {t("rentalBookingsInPeriod")}
+                  </p>
+                  <p className="mt-1 text-2xl font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+                    {data.rentals.bookingsCount}
+                  </p>
+                </section>
+                <section className="rounded-[22px] border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    {t("rentalPickups")}
+                  </p>
+                  <p className="mt-1 text-2xl font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+                    {data.rentals.pickupsCount}
+                  </p>
+                </section>
+                <section className="rounded-[22px] border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    {t("rentalReturns")}
+                  </p>
+                  <p className="mt-1 text-2xl font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+                    {data.rentals.returnsCount}
+                  </p>
+                </section>
+              </div>
+
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 <div className="lg:col-span-2">
                   <DailyBarChart
                     title={t("rentalsChartTitle")}
                     subtitle={t("rentalsChartSubtitle")}
-                    points={data.rentals.dailySeries}
+                    points={
+                      groupByWeekday
+                        ? bucketDailySeriesByWeekday(data.rentals.dailySeries, locale)
+                        : data.rentals.dailySeries
+                    }
                     mode="money"
                     locale={locale}
                     emptyLabel={t("noDataYet")}

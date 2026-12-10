@@ -12,7 +12,7 @@ import {
   resolveSiteTimezone,
 } from "../date-timezone";
 
-export type PeriodKind = "today" | "7d" | "30d" | "month" | "custom";
+export type PeriodKind = "today" | "7d" | "30d" | "90d" | "month" | "custom";
 
 export interface PeriodValue {
   kind: PeriodKind;
@@ -34,6 +34,7 @@ export const PERIOD_OPTIONS: Array<{ kind: PeriodKind; labelKey: string; default
   { kind: "today", labelKey: "Overview.period.today", defaultLabel: "Today" },
   { kind: "7d", labelKey: "Overview.period.7d", defaultLabel: "Last 7 days" },
   { kind: "30d", labelKey: "Overview.period.30d", defaultLabel: "Last 30 days" },
+  { kind: "90d", labelKey: "Overview.period.90d", defaultLabel: "Last 90 days" },
   { kind: "month", labelKey: "Overview.period.month", defaultLabel: "This month" },
   { kind: "custom", labelKey: "Overview.period.custom", defaultLabel: "Custom range" },
 ];
@@ -76,6 +77,18 @@ export function resolvePeriodRange(
         fromIso: from.toISOString(),
         toIso: endOfToday.toISOString(),
         label: "Last 30 days",
+        timezone: tz,
+      };
+    }
+    case "90d": {
+      const from = new Date(startOfToday.getTime() - 89 * 86_400_000);
+      return {
+        kind: "90d",
+        from,
+        to: endOfToday,
+        fromIso: from.toISOString(),
+        toIso: endOfToday.toISOString(),
+        label: "Last 90 days",
         timezone: tz,
       };
     }
@@ -202,7 +215,7 @@ export function parsePeriodSearchParams(
   const rawFrom = typeof searchParams.from === "string" ? searchParams.from : undefined;
   const rawTo = typeof searchParams.to === "string" ? searchParams.to : undefined;
 
-  const validKinds: PeriodKind[] = ["today", "7d", "30d", "month", "custom"];
+  const validKinds: PeriodKind[] = ["today", "7d", "30d", "90d", "month", "custom"];
   const kind = validKinds.includes(rawPeriod as PeriodKind) ? (rawPeriod as PeriodKind) : "today";
 
   return {

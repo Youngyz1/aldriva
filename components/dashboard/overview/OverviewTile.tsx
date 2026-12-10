@@ -21,6 +21,7 @@ export interface OverviewTileProps {
   tone?: OverviewTileTone;
   index?: number;
   href?: string;
+  className?: string;
   children: ReactNode;
 }
 
@@ -33,6 +34,7 @@ export function OverviewTile({
   tone = "neutral",
   index = 0,
   href,
+  className,
   children,
 }: OverviewTileProps) {
   const reduceMotion = useReducedMotion();
@@ -60,7 +62,7 @@ export function OverviewTile({
     </>
   );
 
-  const cls = `flex min-h-34 flex-col justify-between rounded-[22px] border p-4 sm:p-5 ${tileTone} ${hoverClass}`.trim();
+  const cls = `flex min-h-34 flex-col justify-between rounded-[22px] border p-4 sm:p-5 ${tileTone} ${hoverClass} ${className ?? ""}`.trim();
 
   return (
     <motion.div

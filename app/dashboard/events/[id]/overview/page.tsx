@@ -1,8 +1,15 @@
 import { notFound } from "next/navigation";
+import { cookies } from "next/headers";
 import { assertCanManageEvent } from "@/lib/entity-authz";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { getTranslations } from "next-intl/server";
 import { isInvitationEvent } from "@/lib/invitation-events";
+import { resolveDeviceOrSavedTimezone, DEVICE_TIMEZONE_COOKIE } from "@/lib/date-timezone";
+import {
+  parseAnalyticsPeriodDays,
+  getDateKeyInTimezone,
+  getWeekdayFromDateKey,
+} from "@/lib/analytics/business/shared";
 import type { AttentionItem } from "@/lib/overview-types";
 import {
   EventOverviewClient,
@@ -13,25 +20,53 @@ import {
   type EventOverviewReplyItem,
 } from "@/components/events/EventOverviewClient";
 
-function getLast7DaysIso(): string[] {
-  const days: string[] = [];
-  const now = new Date();
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i));
-    days.push(d.toISOString().slice(0, 10));
+function getRecentDateKeysInTimezone(now: Date, timezone: string, count: number): string[] {
+  const todayKey = getDateKeyInTimezone(now, timezone);
+  const [year, month, day] = todayKey.split("-").map(Number);
+  const base = Date.UTC(year, month - 1, day);
+  return Array.from({ length: count }, (_, i) =>
+    new Date(base - (count - 1 - i) * 86_400_000).toISOString().slice(0, 10)
+  );
+}
+
+function bucketByWeekdayIfNeeded(
+  daily: EventOverviewDayPoint[],
+  periodDays: number
+): EventOverviewDayPoint[] {
+  if (periodDays < 30 || daily.length === 0) return daily;
+  const todayKey = daily[daily.length - 1].date;
+  const todayDow = getWeekdayFromDateKey(todayKey) ?? 0;
+  const sinceMonday = (todayDow + 6) % 7;
+  const [y, m, d] = todayKey.split("-").map(Number);
+  const mondayMs = Date.UTC(y, m - 1, d) - sinceMonday * 86_400_000;
+  const weekdayKeys = Array.from({ length: 7 }, (_, i) =>
+    new Date(mondayMs + i * 86_400_000).toISOString().slice(0, 10)
+  );
+  const totals = [0, 0, 0, 0, 0, 0, 0];
+  for (const pt of daily) {
+    const dow = getWeekdayFromDateKey(pt.date);
+    if (dow === null) continue;
+    totals[(dow + 6) % 7] += pt.count;
   }
-  return days;
+  return weekdayKeys.map((date, i) => ({ date, count: totals[i] }));
 }
 
 export default async function EventOverviewPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const { id } = await params;
   const t = await getTranslations("Overview.eventOverview");
   const auth = await assertCanManageEvent(id);
   if (!auth.ok) return notFound();
+
+  const sp = searchParams ? await searchParams : {};
+  const periodDays = parseAnalyticsPeriodDays(
+    typeof sp.days === "string" ? sp.days : undefined
+  );
 
   const admin = createSupabaseAdmin();
   const { data: event } = await admin
@@ -40,6 +75,29 @@ export default async function EventOverviewPage({
     .eq("id", id)
     .maybeSingle();
   if (!event) return notFound();
+
+  // Events have no saved timezone of their own: use the organizer's saved
+  // site timezone when present, else the viewer's device timezone.
+  const cookieStore = await cookies();
+  let savedTimezone: unknown = null;
+  if (event.organizer_id) {
+    const { data: siteRows } = await admin
+      .from("tenant_websites")
+      .select("metadata, created_at")
+      .eq("tenant_id", event.organizer_id);
+    const firstSite = [...(siteRows ?? [])].sort((a, b) =>
+      String(a.created_at ?? "").localeCompare(String(b.created_at ?? ""))
+    )[0];
+    const meta =
+      firstSite?.metadata && typeof firstSite.metadata === "object"
+        ? (firstSite.metadata as Record<string, unknown>)
+        : {};
+    savedTimezone = meta.timezone;
+  }
+  const timezone = resolveDeviceOrSavedTimezone(
+    [savedTimezone],
+    cookieStore.get(DEVICE_TIMEZONE_COOKIE)?.value
+  );
 
   const isInvitation = isInvitationEvent(event as { kind?: string | null });
 
@@ -59,17 +117,17 @@ export default async function EventOverviewPage({
   ]);
 
   const hasInvitationPage = Boolean(invitationPage);
-  const days = getLast7DaysIso();
+  const days = getRecentDateKeysInTimezone(new Date(), timezone, periodDays);
 
-  // Days to go calculation
+  // Days to go calculation (in the resolved timezone)
   let daysToGo: number | null = null;
   let dayState: "upcoming" | "today" | "past" | "none" = "none";
   if (event.event_date) {
-    const now = new Date();
-    const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-    const ev = new Date(event.event_date);
-    const evUtc = Date.UTC(ev.getUTCFullYear(), ev.getUTCMonth(), ev.getUTCDate());
-    const diffDays = Math.round((evUtc - todayUtc) / (1000 * 60 * 60 * 24));
+    const todayKey = getDateKeyInTimezone(new Date(), timezone);
+    const eventKey = getDateKeyInTimezone(event.event_date, timezone);
+    const diffDays = Math.round(
+      (Date.parse(`${eventKey}T12:00:00Z`) - Date.parse(`${todayKey}T12:00:00Z`)) / 86_400_000
+    );
     if (diffDays > 0) {
       dayState = "upcoming";
       daysToGo = diffDays;
@@ -112,13 +170,16 @@ export default async function EventOverviewPage({
     for (const d of days) replyByDay.set(d, 0);
     for (const inv of active) {
       if (inv.rsvp_status && inv.rsvp_status !== "pending" && inv.rsvp_at) {
-        const dayKey = new Date(inv.rsvp_at).toISOString().slice(0, 10);
+        const dayKey = getDateKeyInTimezone(inv.rsvp_at, timezone);
         if (replyByDay.has(dayKey)) {
           replyByDay.set(dayKey, (replyByDay.get(dayKey) ?? 0) + 1);
         }
       }
     }
-    repliesSeries = days.map((date) => ({ date, count: replyByDay.get(date) ?? 0 }));
+    repliesSeries = bucketByWeekdayIfNeeded(
+      days.map((date) => ({ date, count: replyByDay.get(date) ?? 0 })),
+      periodDays
+    );
 
     latestReplies = active
       .filter((i) => i.rsvp_status && i.rsvp_status !== "pending")
@@ -183,13 +244,16 @@ export default async function EventOverviewPage({
     for (const d of days) salesByDay.set(d, 0);
     for (const o of paidOrders) {
       if (o.created_at) {
-        const dayKey = new Date(o.created_at).toISOString().slice(0, 10);
+        const dayKey = getDateKeyInTimezone(o.created_at, timezone);
         if (salesByDay.has(dayKey)) {
           salesByDay.set(dayKey, (salesByDay.get(dayKey) ?? 0) + (o.quantity || 1));
         }
       }
     }
-    salesSeries = days.map((date) => ({ date, count: salesByDay.get(date) ?? 0 }));
+    salesSeries = bucketByWeekdayIfNeeded(
+      days.map((date) => ({ date, count: salesByDay.get(date) ?? 0 })),
+      periodDays
+    );
 
     latestOrders = paidOrders.slice(0, 6).map((o) => ({
       id: o.id,
@@ -342,6 +406,7 @@ export default async function EventOverviewPage({
       salesSeries={salesSeries}
       latestOrders={latestOrders}
       checklist={checklist}
+      periodDays={periodDays}
     />
   );
 }

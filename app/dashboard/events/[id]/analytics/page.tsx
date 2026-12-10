@@ -1,9 +1,10 @@
 import { notFound } from "next/navigation";
+import { cookies } from "next/headers";
 import { getLocale } from "next-intl/server";
 import { assertCanManageEvent } from "@/lib/entity-authz";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { isInvitationEvent } from "@/lib/invitation-events";
-import { DEFAULT_SITE_TIMEZONE, resolveSiteTimezone } from "@/lib/date-timezone";
+import { resolveDeviceOrSavedTimezone, DEVICE_TIMEZONE_COOKIE } from "@/lib/date-timezone";
 import { parseAnalyticsPeriodDays } from "@/lib/analytics/business/shared";
 import { loadEventAnalyticsData } from "@/lib/analytics/event";
 import { EventAnalyticsClient } from "@/components/dashboard/analytics/EventAnalyticsClient";
@@ -33,7 +34,8 @@ export default async function EventAnalyticsPage({
     .maybeSingle();
   if (!event) return notFound();
 
-  let timezone = DEFAULT_SITE_TIMEZONE;
+  const cookieStore = await cookies();
+  let siteTimezone: unknown = null;
   if (event.organizer_id) {
     const { data: siteRows } = await admin
       .from("tenant_websites")
@@ -46,8 +48,12 @@ export default async function EventAnalyticsPage({
       firstSite?.metadata && typeof firstSite.metadata === "object"
         ? (firstSite.metadata as Record<string, unknown>)
         : {};
-    timezone = resolveSiteTimezone(meta.timezone, DEFAULT_SITE_TIMEZONE);
+    siteTimezone = meta.timezone;
   }
+  const timezone = resolveDeviceOrSavedTimezone(
+    [siteTimezone],
+    cookieStore.get(DEVICE_TIMEZONE_COOKIE)?.value
+  );
 
   const locale = await getLocale();
   const data = await loadEventAnalyticsData(admin, {

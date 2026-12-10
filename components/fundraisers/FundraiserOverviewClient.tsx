@@ -57,6 +57,7 @@ export interface FundraiserOverviewProps {
   projectedFinishIso: string | null;
   recentDonations: FundraiserRecentDonation[];
   beneficiary: { name: string; type: string } | null;
+  periodDays?: number;
 }
 
 function StatusBadge({
@@ -130,6 +131,7 @@ export function FundraiserOverviewClient({
   projectedFinishIso,
   recentDonations,
   beneficiary,
+  periodDays = 7,
 }: FundraiserOverviewProps) {
   const t = useTranslations("Overview.fundraiserOverview");
   const locale = useLocale();
@@ -140,8 +142,9 @@ export function FundraiserOverviewClient({
 
   const primaryTotal = totalsPerCurrency[0]?.total ?? 0;
 
-  // Last 14 days for a crisp, readable bar chart with zero cut-off labels
-  const chartDays = dailySeries.slice(-14).map((d) => ({
+  // Series arrives already windowed by the selected period (daily keys, or
+  // weekday totals for 30/90 days).
+  const chartDays = dailySeries.map((d) => ({
     date: d.date,
     value:
       chartTab === "avg_gift"
@@ -298,6 +301,7 @@ export function FundraiserOverviewClient({
               </h2>
               <p className="text-xs text-muted-foreground">
                 {t("chartSubtitle", { currency: primaryCurrency })}
+                {periodDays >= 30 ? ` · ${t("byWeekday")}` : ""}
               </p>
             </div>
             <div className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 p-1">
@@ -324,6 +328,30 @@ export function FundraiserOverviewClient({
                 {t("averageGiftChartTitle")}
               </button>
             </div>
+          </div>
+
+          <div className="mt-3 inline-flex items-center rounded-full border border-border bg-muted/50 p-1 gap-1">
+            {(
+              [
+                { days: 1, label: t("periodToday") },
+                { days: 7, label: t("period7d") },
+                { days: 30, label: t("period30d") },
+                { days: 90, label: t("period90d") },
+              ] as const
+            ).map((opt) => (
+              <Link
+                key={opt.days}
+                href={`?days=${opt.days}`}
+                aria-current={periodDays === opt.days ? "true" : undefined}
+                className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                  periodDays === opt.days
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {opt.label}
+              </Link>
+            ))}
           </div>
 
           {!hasChartData ? (

@@ -16,6 +16,7 @@ import type {
 const PAGE_SIZE = 1000;
 
 export function parseAnalyticsPeriodDays(raw: unknown): AnalyticsPeriodDays {
+  if (raw === "today" || raw === "1" || raw === 1) return 1;
   if (raw === "7" || raw === "7d" || raw === 7) return 7;
   if (raw === "90" || raw === "90d" || raw === 90) return 90;
   return 30;
@@ -145,7 +146,7 @@ export function resolveAnalyticsWindows(
 }
 
 export function computeDeltaPercent(current: number, previous: number): number | null {
-  if (!Number.isFinite(current) || !Number.isFinite(previous) || previous <= 0) {
+  if (!Number.isFinite(current) || !Number.isFinite(previous) || previous <= 0 || current <= 0) {
     return null;
   }
   return Math.round(((current - previous) / previous) * 100);
@@ -207,6 +208,45 @@ export function createEmptyDailySeries(
     count: 0,
     amountsByCurrency: {},
   }));
+}
+
+/**
+ * Aggregates daily points by weekday (Mon..Sun) for 30-day and 90-day views.
+ */
+export function bucketDailySeriesByWeekday(
+  series: DailyMetricPoint[],
+  locale: string = "en"
+): DailyMetricPoint[] {
+  const order = [1, 2, 3, 4, 5, 6, 0]; // Mon..Sun
+  const baseSunday = new Date(Date.UTC(2026, 0, 4, 12, 0, 0));
+  const fmt = new Intl.DateTimeFormat(locale === "fr" ? "fr-FR" : "en-US", {
+    timeZone: "UTC",
+    weekday: "short",
+  });
+
+  const buckets = new Map<number, DailyMetricPoint>();
+  for (const w of order) {
+    const sample = new Date(baseSunday.getTime() + w * 86_400_000);
+    buckets.set(w, {
+      dateKey: `weekday-${w}`,
+      label: fmt.format(sample),
+      count: 0,
+      amountsByCurrency: {},
+    });
+  }
+
+  for (const pt of series) {
+    const w = getWeekdayFromDateKey(pt.dateKey);
+    if (w === null) continue;
+    const bucket = buckets.get(w);
+    if (!bucket) continue;
+    bucket.count += pt.count;
+    for (const [cur, amt] of Object.entries(pt.amountsByCurrency)) {
+      addCurrencyAmount(bucket.amountsByCurrency, cur, amt);
+    }
+  }
+
+  return order.map((w) => buckets.get(w)!);
 }
 
 export function formatHourLabel(hour: number): string {

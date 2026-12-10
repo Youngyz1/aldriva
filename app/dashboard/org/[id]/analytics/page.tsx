@@ -10,9 +10,7 @@ import { resolveActiveBusiness, getActiveBusinessCookieName } from "@/lib/active
 import { assertCanAccessBusinessStaffArea } from "@/lib/entity-authz";
 import { checkTenantAccess, type EntityRole } from "@/lib/entity-auth";
 import { getCapabilitiesForBusiness } from "@/lib/business-taxonomy";
-import { resolvePeriodRange } from "@/lib/dashboard/date-range";
-import { resolveSiteTimezone, DEFAULT_SITE_TIMEZONE } from "@/lib/date-timezone";
-import { StatCard } from "@/components/dashboard/overview/StatCard";
+import { resolveDeviceOrSavedTimezone, DEVICE_TIMEZONE_COOKIE } from "@/lib/date-timezone";
 import { BusinessAnalyticsClient } from "@/components/dashboard/analytics/BusinessAnalyticsClient";
 import {
   loadBusinessAnalyticsData,
@@ -22,7 +20,7 @@ import {
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SHIFT_LIMIT = 5000;
 const MAX_DAYS = 366;
-type Kind = "7d" | "30d" | "month" | "custom";
+type Kind = "today" | "7d" | "30d" | "90d" | "month" | "custom";
 
 function toIso(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -75,10 +73,44 @@ export default async function OrgAnalyticsPage({
   const admin = createSupabaseAdmin();
   const { data: businesses } = await admin
     .from("businesses")
-    .select("id, name, slug, status, industry, category, business_type, offerings, logo, country, created_at")
+    .select("id, organizer_id, name, slug, status, industry, category, business_type, offerings, logo, country, created_at")
     .eq("organizer_id", organizerId);
   const eligible = (businesses ?? []).filter(isOrganizerDashboardBusiness);
-  if (eligible.length === 0) return notFound();
+  const tAnalytics = await getTranslations("BusinessAnalytics");
+
+  if (eligible.length === 0) {
+    // Check if [id] was passed as a business_id instead of organizer_id
+    const { data: bizById } = await admin
+      .from("businesses")
+      .select("id, organizer_id, name")
+      .eq("id", organizerId)
+      .maybeSingle();
+    if (bizById?.organizer_id) {
+      redirect(`/dashboard/org/${bizById.organizer_id}/analytics?business=${bizById.id}`);
+    }
+    const orgAccess = await checkTenantAccess(user.id, organizerId, [
+      "owner",
+      "admin",
+      "manager",
+      "editor",
+      "finance",
+    ] as EntityRole[]);
+    if (!orgAccess.hasAccess) return notFound();
+    return (
+      <div className="w-full px-4 sm:px-6 lg:px-8 py-5 space-y-6">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">
+            {tAnalytics("title")}
+          </h1>
+        </div>
+        <section className="rounded-[22px] border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-8 text-center">
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            {tAnalytics("noActiveModules")}
+          </p>
+        </section>
+      </div>
+    );
+  }
 
   const sp = searchParams ? await searchParams : {};
   const cookieStore = await cookies();
@@ -92,7 +124,6 @@ export default async function OrgAnalyticsPage({
   if (!auth.ok) return notFound();
 
   const t = await getTranslations("Workforce");
-  const tAnalytics = await getTranslations("BusinessAnalytics");
   const locale = await getLocale();
 
   const rawTab = first(sp.tab);
@@ -115,7 +146,15 @@ export default async function OrgAnalyticsPage({
     firstSite?.metadata && typeof firstSite.metadata === "object"
       ? (firstSite.metadata as Record<string, unknown>)
       : {};
-  const tz = resolveSiteTimezone(siteMeta.timezone, DEFAULT_SITE_TIMEZONE);
+  const { data: businessTzRow } = await admin
+    .from("businesses")
+    .select("timezone")
+    .eq("id", activeBusiness.id)
+    .maybeSingle();
+  const tz = resolveDeviceOrSavedTimezone(
+    [(businessTzRow as { timezone?: string | null } | null)?.timezone, siteMeta.timezone],
+    cookieStore.get(DEVICE_TIMEZONE_COOKIE)?.value
+  );
 
   if (activeTab === "performance") {
     const periodDays = parseAnalyticsPeriodDays(first(sp.days));
@@ -203,11 +242,16 @@ export default async function OrgAnalyticsPage({
     day: "2-digit",
   }).format(new Date());
   const rawKind = first(sp.period);
-  let kind: Kind = rawKind === "30d" || rawKind === "month" || rawKind === "custom" ? rawKind : "7d";
+  let kind: Kind =
+    rawKind === "today" || rawKind === "30d" || rawKind === "90d" || rawKind === "month" || rawKind === "custom"
+      ? rawKind
+      : "7d";
   let from = addDays(todayIso, -6);
   let to = todayIso;
   let invalid = false;
-  if (kind === "30d") from = addDays(todayIso, -29);
+  if (kind === "today") from = todayIso;
+  else if (kind === "90d") from = addDays(todayIso, -89);
+  else if (kind === "30d") from = addDays(todayIso, -29);
   else if (kind === "month") from = todayIso.slice(0, 8) + "01";
   else if (kind === "custom") {
     const f = first(sp.from);
@@ -254,93 +298,6 @@ export default async function OrgAnalyticsPage({
   const shifts = (shiftRes.data ?? []) as ShiftRow[];
   const staff = (staffRes.data ?? []) as { id: string; full_name: string; branch_id: string | null }[];
   const truncated = shifts.length >= SHIFT_LIMIT;
-
-  // ---- Business numbers (admin client, same rules as the Overview) ----
-  const tenantAccess = await checkTenantAccess(
-    user.id,
-    organizerId,
-    ["owner", "admin", "manager", "editor"] as EntityRole[]
-  );
-  const caps = getCapabilitiesForBusiness(
-    activeBusiness.industry || "",
-    activeBusiness.category || "",
-    activeBusiness.business_type || ""
-  ) as readonly string[];
-  const showOrders =
-    tenantAccess.hasAccess && caps.some((c) => ["ORDERS", "ONLINE_ORDERING", "MENU"].includes(c));
-  const showRental =
-    tenantAccess.hasAccess && caps.some((c) => ["VEHICLES", "VEHICLE_RENTAL"].includes(c));
-  const range = resolvePeriodRange(kind, tz, from, to);
-
-  let orderCount = 0;
-  let grossSales = 0;
-  let orderCurrency = "USD";
-  let rentalRevenue = 0;
-  let bookingsCreated = 0;
-  let pickups = 0;
-  let returns = 0;
-  let businessTruncated = false;
-
-  if (showOrders) {
-    const { data } = await admin
-      .from("orders")
-      .select("total_amount, currency, status, payment_status")
-      .eq("organizer_id", organizerId)
-      .gte("created_at", range.fromIso)
-      .lte("created_at", range.toIso)
-      .neq("status", "cancelled")
-      .limit(SHIFT_LIMIT);
-    const rows = (data ?? []) as { total_amount: number | string | null; currency: string | null; payment_status: string | null }[];
-    if (rows.length >= SHIFT_LIMIT) businessTruncated = true;
-    const valid = rows.filter((o) => o.payment_status !== "refunded");
-    orderCount = valid.length;
-    grossSales = valid.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
-    if (valid[0]?.currency) orderCurrency = valid[0].currency;
-  }
-
-  if (showRental) {
-    const [payRes, createdRes, pickRes, retRes] = await Promise.all([
-      admin
-        .from("rental_payments")
-        .select("amount, kind, direction")
-        .eq("organizer_id", organizerId)
-        .eq("applied", true)
-        .gte("created_at", range.fromIso)
-        .lte("created_at", range.toIso)
-        .limit(SHIFT_LIMIT),
-      admin
-        .from("rental_bookings")
-        .select("id", { count: "exact", head: true })
-        .eq("organizer_id", organizerId)
-        .gte("created_at", range.fromIso)
-        .lte("created_at", range.toIso),
-      admin
-        .from("rental_bookings")
-        .select("id", { count: "exact", head: true })
-        .eq("organizer_id", organizerId)
-        .gte("starts_at", range.fromIso)
-        .lte("starts_at", range.toIso),
-      admin
-        .from("rental_bookings")
-        .select("id", { count: "exact", head: true })
-        .eq("organizer_id", organizerId)
-        .gte("ends_at", range.fromIso)
-        .lte("ends_at", range.toIso),
-    ]);
-    const pays = (payRes.data ?? []) as { amount: number | string | null; kind: string; direction: string }[];
-    if (pays.length >= SHIFT_LIMIT) businessTruncated = true;
-    for (const p of pays) {
-      const amount = Number(p.amount) || 0;
-      if (p.direction === "credit" && (p.kind === "rental_charge" || p.kind === "advance" || p.kind === "balance")) {
-        rentalRevenue += amount;
-      } else if (p.direction === "debit" && p.kind === "refund") {
-        rentalRevenue -= amount;
-      }
-    }
-    bookingsCreated = createdRes.count ?? 0;
-    pickups = pickRes.count ?? 0;
-    returns = retRes.count ?? 0;
-  }
 
   // ---- Aggregation ----
   const total: Agg = { minutes: 0, shifts: 0, cancelled: 0 };
@@ -426,8 +383,10 @@ export default async function OrgAnalyticsPage({
         <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
           {t("anPeriodLabel")}
           <select name="period" defaultValue={kind} className={field}>
+            <option value="today">{t("anRangeToday")}</option>
             <option value="7d">{t("anRange7d")}</option>
             <option value="30d">{t("anRange30d")}</option>
+            <option value="90d">{t("anRange90d")}</option>
             <option value="month">{t("anRangeMonth")}</option>
             <option value="custom">{t("anRangeCustom")}</option>
           </select>
@@ -478,34 +437,6 @@ export default async function OrgAnalyticsPage({
           </div>
         ))}
       </div>
-
-      {(showOrders || showRental) && (
-        <section className="space-y-3">
-          <div>
-            <h2 className="text-base font-semibold text-foreground">{t("anBusinessTitle")}</h2>
-            <p className="text-xs text-muted-foreground">{t("anBranchNote")}</p>
-          </div>
-          {businessTruncated && (
-            <p className="text-sm font-medium text-amber-700 dark:text-amber-300">{t("anBusinessTruncated", { count: SHIFT_LIMIT })}</p>
-          )}
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
-            {showOrders && (
-              <>
-                <StatCard label={t("anOrders")} value={orderCount} format="count" tone="orange" />
-                <StatCard label={t("anGrossSales")} value={grossSales} format="money" currency={orderCurrency} />
-              </>
-            )}
-            {showRental && (
-              <>
-                <StatCard label={t("anRentalRevenue")} value={rentalRevenue} format="money" currency="USD" tone={showOrders ? "neutral" : "orange"} />
-                <StatCard label={t("anBookingsCreated")} value={bookingsCreated} format="count" />
-                <StatCard label={t("anPickups")} value={pickups} format="count" />
-                <StatCard label={t("anReturns")} value={returns} format="count" tone="dark" />
-              </>
-            )}
-          </div>
-        </section>
-      )}
 
       {shifts.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("anNoData")}</p>

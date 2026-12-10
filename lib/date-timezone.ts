@@ -181,6 +181,37 @@ export function resolveWebsiteTimezone(metadata: unknown): string {
   return resolveSiteTimezone(meta.timezone, DEFAULT_SITE_TIMEZONE);
 }
 
+export const DEVICE_TIMEZONE_COOKIE = "aldriva_tz";
+
+/**
+ * Resolves the effective IANA timezone for dashboard/analytics views:
+ * 1. First valid saved timezone (e.g. business.timezone, website metadata.timezone)
+ * 2. Viewer's device timezone cookie (`aldriva_tz`) if valid
+ * 3. "UTC" as safe last resort (never a hardcoded city like Africa/Abidjan)
+ */
+export function resolveDeviceOrSavedTimezone(
+  savedZones: Array<unknown>,
+  cookieZone?: unknown
+): string {
+  for (const candidate of savedZones) {
+    if (typeof candidate === "string" && candidate.trim() && isValidIanaTimezone(candidate.trim())) {
+      return candidate.trim();
+    }
+  }
+  if (typeof cookieZone === "string" && cookieZone.trim()) {
+    let decoded = cookieZone.trim();
+    try {
+      decoded = decodeURIComponent(decoded);
+    } catch {
+      // keep raw
+    }
+    if (isValidIanaTimezone(decoded)) {
+      return decoded;
+    }
+  }
+  return "UTC";
+}
+
 /** Human "HH:MM" (or locale-formatted) label for a notification timezone. */
 export function formatTimeInTimezone(
   value: Date | string,

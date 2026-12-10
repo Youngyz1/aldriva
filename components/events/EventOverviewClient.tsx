@@ -87,6 +87,7 @@ export interface EventOverviewProps {
   salesSeries: EventOverviewDayPoint[];
   latestOrders: EventOverviewOrderItem[];
   checklist: EventChecklistItem[];
+  periodDays?: number;
 }
 
 type TileTone = "orange" | "dark" | "neutral";
@@ -226,6 +227,7 @@ export function EventOverviewClient({
   salesSeries,
   latestOrders,
   checklist,
+  periodDays = 7,
 }: EventOverviewProps) {
   const t = useTranslations("Overview.eventOverview");
   const locale = useLocale();
@@ -319,6 +321,36 @@ export function EventOverviewClient({
             </button>
           )}
         </div>
+      </div>
+
+      {/* Period switch for the charts below */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex items-center rounded-full border border-border bg-card p-1 gap-1">
+          {(
+            [
+              { days: 1, label: t("periodToday") },
+              { days: 7, label: t("period7d") },
+              { days: 30, label: t("period30d") },
+              { days: 90, label: t("period90d") },
+            ] as const
+          ).map((opt) => (
+            <Link
+              key={opt.days}
+              href={`?days=${opt.days}`}
+              aria-current={periodDays === opt.days ? "true" : undefined}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:text-sm ${
+                periodDays === opt.days
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              }`}
+            >
+              {opt.label}
+            </Link>
+          ))}
+        </div>
+        {periodDays >= 30 && (
+          <p className="text-xs text-muted-foreground">{t("byWeekday")}</p>
+        )}
       </div>
 
       {/* Needs attention */}

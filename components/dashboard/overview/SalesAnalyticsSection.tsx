@@ -20,6 +20,8 @@ interface SalesAnalyticsSectionProps {
   orderCount: number;
   timezone: string;
   foodOverview?: boolean;
+  bucketByWeekday?: boolean;
+  periodKind?: string;
 }
 
 function utcDate(dateKey: string) {
@@ -38,6 +40,8 @@ export function SalesAnalyticsSection({
   orderCount,
   timezone,
   foodOverview = false,
+  bucketByWeekday = false,
+  periodKind,
 }: SalesAnalyticsSectionProps) {
   const t = useTranslations("Overview.salesAnalytics");
   const locale = useLocale();
@@ -46,6 +50,25 @@ export function SalesAnalyticsSection({
   const transition = reduceMotion
     ? { duration: 0 }
     : { duration: 0.45, ease: [0.22, 1, 0.36, 1] as const };
+  const periodSubtitle = bucketByWeekday
+    ? t("byWeekdaySubtitle")
+    : periodKind === "today"
+      ? t("todaySubtitle")
+      : periodKind === "custom"
+        ? t("rangeSubtitle")
+        : t("lastSevenDays");
+  const periodCountLabel = bucketByWeekday
+    ? t("weekdayCount", { count: orderCount })
+    : periodKind === "today"
+      ? t("todayCount", { count: orderCount })
+      : periodKind === "custom"
+        ? t("rangeCount", { count: orderCount })
+        : t("lastSevenDaysCount", { count: orderCount });
+  const foodTitle = bucketByWeekday
+    ? t("foodWeekdayTitle")
+    : periodKind === "today"
+      ? t("foodTodayTitle")
+      : t("foodSevenDayTitle");
 
   const weekdayFormatter = useMemo(
     () => new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }),
@@ -116,10 +139,10 @@ export function SalesAnalyticsSection({
             <div className="flex items-center gap-2">
               <IconChartBar className="h-4 w-4 text-primary" aria-hidden="true" />
               <CardTitle id="sales-by-day-title" className="text-base">
-                {foodOverview ? t("foodSevenDayTitle") : t("salesByDay")}
+                {foodOverview ? foodTitle : t("salesByDay")}
               </CardTitle>
             </div>
-            <p className="text-sm text-muted-foreground">{t("lastSevenDays")}</p>
+            <p className="text-sm text-muted-foreground">{periodSubtitle}</p>
           </CardHeader>
           <CardContent className="space-y-5 px-4 pb-4 sm:px-5 sm:pb-5">
             {salesByCurrency.length === 0 && !foodOverview ? (
@@ -134,7 +157,7 @@ export function SalesAnalyticsSection({
                   <div key={series.currency} className="space-y-2.5">
                     <div className="flex items-center justify-between gap-3">
                       <p className="text-sm font-medium text-muted-foreground">
-                        {series.currency ? t("currencySales", { currency: series.currency }) : t("noSalesRecorded")}
+                        {series.currency ? t("currencySales", { currency: series.currency }) : "—"}
                       </p>
                       <p className="text-sm font-semibold tabular-nums text-foreground">
                         {series.currency && activeLabel ? (
@@ -142,7 +165,7 @@ export function SalesAnalyticsSection({
                             <span className="sr-only">{activeLabel}: </span>
                             {formatMoney(currentValue, series.currency, locale)}
                           </>
-                        ) : series.currency ? formatMoney(currentValue, series.currency, locale) : t("noSalesRecorded")}
+                        ) : series.currency ? formatMoney(currentValue, series.currency, locale) : "—"}
                       </p>
                     </div>
 
@@ -154,7 +177,10 @@ export function SalesAnalyticsSection({
                         transition={transition}
                         aria-hidden="true"
                       />
-                      <div className="relative grid grid-cols-7 gap-1">
+                      <div
+                        className="relative grid gap-1"
+                        style={{ gridTemplateColumns: `repeat(${Math.max(days.length, 1)}, minmax(0, 1fr))` }}
+                      >
                         {days.map((date, index) => {
                           const amount = series.values[index] ?? 0;
                           const height = max > 0 ? (amount / max) * 100 : (foodOverview ? 1 : 0);
@@ -224,7 +250,7 @@ export function SalesAnalyticsSection({
               </CardTitle>
             </div>
             <p className="text-sm text-muted-foreground">
-              {t("lastSevenDaysCount", { count: orderCount })}
+              {periodCountLabel}
             </p>
           </CardHeader>
           <CardContent className="space-y-3 px-4 pb-4 sm:px-5 sm:pb-5">
@@ -237,9 +263,10 @@ export function SalesAnalyticsSection({
             </div>
 
             <div
-              className={foodOverview
-                ? "grid grid-cols-[48px_repeat(7,minmax(0,1fr))] gap-x-1 gap-y-1"
-                : "grid grid-cols-[36px_repeat(7,minmax(0,1fr))] gap-x-1 gap-y-1"}
+              className="grid gap-x-1 gap-y-1"
+              style={{
+                gridTemplateColumns: `${foodOverview ? 48 : 36}px repeat(${Math.max(days.length, 1)}, minmax(0, 1fr))`,
+              }}
               role="img"
               aria-label={orderCount === 0
                 ? t("noOrders")
