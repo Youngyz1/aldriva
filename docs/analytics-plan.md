@@ -2,168 +2,146 @@
 
 **Branch:** `feature/analytics` (from `feature/dashboard-redesign`)  
 **Status:** Plan only — no code, migrations, database changes, or packages added.  
-**Goal:** Replace placeholder analytics screens and external-only Google Analytics with first-party analytics stored in Supabase, scoped strictly by role and tenant, and presented in the new Aldriva dashboard design.
+**Goal:** Replace placeholder analytics screens and Google Analytics with first-party analytics in Supabase, built cleanly in small stages, designed for **Supabase Free** and **Vercel Hobby (Free)** plans.
 
 ---
 
-## 1. Decision Flag for Owner Approval
+## 1. Locked Decisions
 
-- **Admin visibility of tenant traffic:** This plan assumes **platform admins** (`/admin/analytics`) may view visits, sources, and clicks for **any organizer, business, event, or fundraiser** (in addition to platform-wide totals) to support troubleshooting, fraud/bot checks, and platform health. **Please confirm you approve this admin access scope** before any implementation begins.
+1. **Google Analytics**: Gate existing `PrivacySafeGoogleAnalytics` on `Aldriva-cookie-consent` immediately, then **remove Google Analytics completely** once Aldriva first-party analytics is working.
+2. **Admin Visibility**: Platform admins (`/admin/analytics`) may view platform-wide totals **and** every organizer's visitor and click figures.
+3. **Consent-Free Aggregate Visits**: Count page visits even when visitors decline cookies, using **no cookies** and storing **no personal data**.
+4. **Free-Plan First (Supabase Free + Vercel Hobby)**: Keep raw visit rows for **30 days**, aggregate into long-term rollups once per day, and keep storage/compute within free-tier limits.
+5. **Entity Scoping**: Each business, event, and fundraiser has its own isolated figures. Never sum different currencies or different organizers together.
 
 ---
 
-## 2. Three Views & Access Boundaries
+## 2. Build Now, Grow Later
+
+- **Do not wait for unfinished features**: Start with the data that already exists (orders, bookings, rentals, events, fundraisers, inventory) and add modules incrementally.
+- **One Central Tracker**: One central tracker component in the public layout/router automatically records page views for every existing and future public page (no per-page setup). Interactive buttons only need a simple `data-track="..."` label (for example `data-track="book_now"` or `data-track="whatsapp_share"`).
+- **Modular Performance Adapters**: Each business module's performance figures live in a small separate adapter (Orders, Table Reservations, Appointments, Rentals, Events/Tickets, Fundraisers/Donations, POS, Inventory, Kitchen, Reviews, Delivery, AI Assistant). A new service plugs in its own small module without rebuilding analytics.
+- **Proposed `AGENTS.md` Rule** *(to add when implementation starts)*:
+  > **Analytics rule:** Every new public page must be covered by the central visitor tracker, every key CTA button must carry a simple `data-track` label, and every new business module must expose its own small performance adapter (never storing raw IPs, messages, or mixed currencies).
+
+---
+
+## 3. Three Views & Access Boundaries
 
 1. **Admin View (`/admin/analytics`)**
-   - Platform-wide totals across all public pages, organizers, businesses, events, fundraisers, and articles.
-   - Drill-down filter by organizer/entity *(flagged for owner approval above)*.
-   - Gated by `requireAdmin()`.
-
+   - Platform totals plus per-organizer/entity visitor, source, click, and performance breakdown. Gated by `requireAdmin()`.
 2. **Business, Event & Fundraiser Views**
-   - **Organization / Business** (`/dashboard/org/[id]/analytics` and `/dashboard/businesses/[id]/analytics`): sees **only** its own website/profile visits, bookings/orders/rentals/POS performance, and conversions. Gated by `checkTenantAccess` / `assertCanManageBusiness`.
-   - **Event** (`/dashboard/events/[id]/analytics` or tab under Overview/Operations): sees **only** its own event page/invitation visits, ticket sales, check-ins, and drop-offs. Gated by `assertCanManageEvent` (scanner staff do not see financial or visitor analytics).
-   - **Fundraiser** (`/dashboard/fundraisers/[id]/analytics`): sees **only** its own campaign page visits, share clicks, donor funnel, and currency-grouped donations. Gated by `assertCanManageFundraiser`.
-
+   - **Organization / Business** (`/dashboard/org/[id]/analytics` & `/dashboard/businesses/[id]/analytics`): own website/profile visits and type-appropriate performance only. Gated by `checkTenantAccess` / `assertCanManageBusiness`.
+   - **Event** (`/dashboard/events/[id]/analytics`): own event/invitation page visits, funnel, tickets, and check-ins. Gated by `assertCanManageEvent`.
+   - **Fundraiser** (`/dashboard/fundraisers/[id]/analytics`): own campaign visits, share clicks, funnel, and currency-grouped donations. Gated by `assertCanManageFundraiser`.
 3. **Personal Dashboard View (`/dashboard/analytics`)**
-   - Shows **only** the signed-in user's own events, fundraisers, articles, products, and accessible organizers — never summing different currencies or different organizers into a single number.
+   - Signed-in user's own events, fundraisers, articles, products, and accessible organizers only — never summing different currencies or different organizers.
 
 ---
 
-## 3. What Exists Now
+## 4. What Exists Now
 
-### Existing Analytics Pages
-- **`app/dashboard/analytics/page.tsx`**: Shows 3 basic account totals (events, fundraisers, and a raw `raised` sum in `$` that mixes currencies) plus a `"Detailed charts are coming soon"` placeholder.
-- **`app/dashboard/org/[id]/analytics/page.tsx`**: Real workforce/shift analytics with period (`7d`, `30d`, `month`, `custom`) and branch filtering (`staff_shifts`). Does **not** have visitor/traffic data yet.
-- **`app/dashboard/businesses/[id]/analytics/page.tsx`**: 8-line placeholder (`Business analytics for <id>`).
-- **`app/dashboard/fundraisers/[id]/analytics/page.tsx`**: 8-line placeholder (`Fundraiser-scoped analytics for <id>`).
-- **`app/api/events/[id]/analytics/route.ts`**: Returns real operational metrics (RSVP counts, ticket sales, seating, check-ins, hourly velocity) via `calculateEventOperationalMetrics` (`lib/event-metrics.ts`), but has no visitor/page-view tracking.
-- **`app/admin/`**: Has `app/admin/page.tsx` and operational pages, but no dedicated `/admin/analytics` page.
-
-### Existing Google Analytics & Consent Code
-- **`components/PrivacySafeGoogleAnalytics.tsx`** (mounted in `app/layout.tsx` and `app/[locale]/layout.tsx`): Loads `@next/third-parties/google` using `NEXT_PUBLIC_GA_MEASUREMENT_ID` and disables GA on `/kitchen/**` worker paths (`ga-disable-<id>`). **Gap:** It does **not** check `getCookieConsent()` before loading Google Analytics.
-- **`components/CookieConsent.tsx`**: Stores `"accepted"` or `"declined"` in `localStorage` under `"Aldriva-cookie-consent"` and links to `/cookies`. Currently nothing reads `getCookieConsent()` to gate analytics.
-- **`app/privacy/page.tsx` and `app/cookies/page.tsx`**: Existing static policy pages.
+- **Existing analytics pages**:
+  - `app/dashboard/analytics/page.tsx`: 3 account totals (summing `raised` in `$` across currencies) + `"Detailed charts are coming soon"` placeholder.
+  - `app/dashboard/org/[id]/analytics/page.tsx`: Real workforce/shift analytics (`7d`/`30d`/`month`/`custom`, branch filter). No visitor tracking yet.
+  - `app/dashboard/businesses/[id]/analytics/page.tsx` & `app/dashboard/fundraisers/[id]/analytics/page.tsx`: 8-line placeholders.
+  - `app/api/events/[id]/analytics/route.ts`: Operational event metrics via `lib/event-metrics.ts`. No visitor tracking yet.
+  - `app/admin/`: No `/admin/analytics` page yet.
+- **Google Analytics & Consent**:
+  - `components/PrivacySafeGoogleAnalytics.tsx` (`app/layout.tsx`, `app/[locale]/layout.tsx`) loads `@next/third-parties/google` (`NEXT_PUBLIC_GA_MEASUREMENT_ID`) and disables GA only on `/kitchen/**`. It does **not** check `getCookieConsent()`.
+  - `components/CookieConsent.tsx` saves `"accepted"` / `"declined"` in `localStorage` (`Aldriva-cookie-consent`).
+  - `app/privacy/page.tsx` and `app/cookies/page.tsx` exist.
 
 ---
 
-## 4. Part 1: Visitors (First-Party Tracking)
+## 5. Part 1: Visitors & Unique Visitors (No Double Counting)
 
-What we will measure for every public surface (platform pages, `/site/[slug]/**`, `/businesses/[slug]`, `/events/[slug]`, `/invitation/[token]`, `/fundraisers/[slug]`, `/articles/[slug]`, `/products/[slug]`):
+### Tracked Signals
+- **Visits (page views)**, **sources** (`referrer` host + `?src=` / `utm_*` tags including WhatsApp `wa`, Facebook `fb`, Instagram `ig`, copy `copy`, QR `qr`), **country & city** (from Vercel geo headers at ingest time, never storing IPs), **device** (`mobile`, `tablet`, `desktop`), **popular pages**, **button clicks** (`event_name`), **hour of day** (`0–23`), and **funnel drop-off steps** (`page_view` → `cta_click` → `checkout_start` → `completed`).
 
-| Metric | How it is measured |
-|---|---|
-| **Visits (Page Views)** | Count of non-bot page view events in the selected period. |
-| **Unique Visitors** | Distinct daily-rotating anonymous visitor hashes (`visitor_hash`), never linked to raw IP or personal identity unless explicitly authenticated on non-anonymous flows. |
-| **Traffic Sources** | Parsed `referrer` domain + tagged query parameters (`utm_source`, `utm_medium`, `utm_campaign`, plus Aldriva short share tags like `?src=wa` for WhatsApp, `fb`, `ig`, `x`, `copy`, `qr`). |
-| **Country & City** | Read on the server from Vercel request geo headers (`x-vercel-ip-country`, `x-vercel-ip-city`) at ingest time — **never** by storing the IP address. *(Local/non-Vercel requests leave country/city null.)* |
-| **Device** | Coarse category (`mobile`, `tablet`, `desktop`) + OS/browser family derived from `User-Agent` on the server; raw full `User-Agent` string is not stored long-term. |
-| **Popular Pages** | Top `path` / entity pages ranked by views and unique visitors. |
-| **Key Clicks** | Explicit tracked actions: `share_click`, `whatsapp_share`, `book_click`, `reserve_click`, `ticket_cta_click`, `donate_cta_click`, `add_to_cart`, `menu_item_click`, `external_link_click`. |
-| **Conversions & Drop-offs** | Funnel steps per flow: e.g. `page_view` → `cta_click` / `checkout_start` → `payment_succeeded` / `booking_submitted` / `rsvp_submitted`. Drop-off = percentage difference between consecutive steps. |
+### What "Unique Visitors" Really Means & How We Avoid Double Counting
+- Because we do not use tracking cookies, each visitor gets a **server-side daily hash**: `HMAC-SHA256(daily_salt, ip + "|" + device_family)`, and the IP is discarded immediately.
+- **Why you cannot add daily/page/source uniques together:** If one person visits 3 pages on Monday and returns Tuesday, summing daily/page counts would count them 3–4 times as "unique".
+- **Our rule**:
+  1. **Within the last 30 days (live + raw `analytics_events`)**: Compute true `COUNT(DISTINCT visitor_hash)` for the selected filter (e.g. "7-day unique visitors", "unique visitors to this page", "unique visitors from WhatsApp"). Never sum per-day or per-page unique counts.
+  2. **Beyond 30 days (from `analytics_daily_rollups`)**: Once raw rows expire at 30 days, show **Visits** (exact) and label any multi-day rollup visitor count honestly as **"Daily unique visits"** (or store entity-level daily uniques separately from page/source rows) so users are never misled by inflated totals.
+
+### Showing Today's Figures Immediately (Without Waiting for Nightly Rollup)
+- Dashboard queries read **completed days (`day < today`) from `analytics_daily_rollups`** and **union/combine them with today's live rows (`occurred_at >= start_of_today`) from `analytics_events`**. Today's visits, clicks, and conversions appear within seconds.
 
 ---
 
-## 5. Part 2: Business Performance (Per Type) — Current Data Support
+## 6. Part 2: Business Performance (Per Type) — Current Data Support
 
-Every metric below was checked against `lib/database.types.ts`, `docs/dashboard-audit.md`, and current dashboard loaders. Live staging row completeness is **not verified**.
+Live staging row completeness is **not verified**; assessment is from repository code and migrations.
 
-| Metric | Support Today | Notes from Codebase |
+| Metric / Module | Support Today | Notes |
 |---|---|---|
-| **Revenue by currency** | **Supported today** | `orders`, `ticket_orders`, `donations`, `rental_bookings`/`rental_payments`, `product_orders`, and `pos_sales` each store `currency`. Must never sum different currencies. |
-| **Orders** | **Supported today** | `orders` (food/storefront) and `product_orders` track status, timestamps, and totals. |
-| **Average order** | **Supported today** | Calculated as `total_revenue / paid_order_count` per currency (using 2-decimal precision, never rounded to whole dollars). |
-| **Best sellers** | **Partly** | `order_items`, `pos_sale_items`, and `ticket_orders` (`ticket_id`) exist, so top dishes/POS items/ticket tiers can be aggregated. Unified cross-channel best sellers (e.g., `orders` + `product_orders`) are **not** in one table. |
-| **Repeat customers** | **Partly** | Donors have `donorGroupKey` (`user_id` / `email` / `name`, excluding anonymous gifts). `orders` and `reservations` have `customer_email` / `customer_phone` / `user_id`, but guest phone/email normalization for repeat-customer grouping is not built yet. |
-| **Cancellations and refunds** | **Partly** | `orders.payment_status = 'refunded'`, `orders.status = 'cancelled'`, `reservations.status`, `donations.status`, and `rental_payments` (`refund`) exist. POS refunds/voids are marked incomplete in `docs/HANDOFF.md`. |
-| **Appointments and no-shows** | **Supported today** | `reservations` with `booking_type = 'appointment'` has `status` (`pending`, `confirmed`, `completed`, `no_show`, `declined`, `cancelled`) and `starts_at`. |
-| **Rental use and unpaid balances** | **Supported today** | `vehicles`, `rental_bookings`, and `rental_payments` support fleet utilization, pickups/returns, and outstanding balances (`RentalOverview.tsx`). |
-| **Tickets and check-ins** | **Supported today** | `tickets`, `ticket_orders`, `ticket_instances`, and `ticket_checkins` track sold tickets, revenue by currency, and door check-ins (`lib/event-metrics.ts`). |
-| **Donations and donors** | **Supported today** | `fundraisers` and `donations` track currency-grouped totals, distinct donors, and repeat donors (`lib/fundraiser-dashboard.ts`). Anonymous gifts stay separate. |
-| **POS sales and low stock** | **Partly** | `pos_sales` and `inventory_balances` / `inventory_items.min_stock` exist (`migration_268`). Cost coverage and POS refund/void completeness are **not verified**. |
+| **Revenue by currency** | **Supported today** | `orders`, `ticket_orders`, `donations`, `rental_bookings`/`rental_payments`, `product_orders`, `pos_sales` store `currency`. Never sum across currencies. |
+| **Orders & average order** | **Supported today** | `orders` and `product_orders`; 2-decimal precision (`total / paid_count`). |
+| **Shop best sellers** | **Partly** | `product_orders` and `order_items` (`orders`) exist separately; top items work per channel, not unified in one table. |
+| **Table reservations** | **Supported today** | `reservations` (`booking_type = 'table'`): pending, confirmed, seated, completed, no-show, cancelled, covers (`party_size`), hourly demand. |
+| **Appointments & no-shows** | **Supported today** | `reservations` (`booking_type = 'appointment'`): pending, confirmed, completed, no-show, cancelled, busiest hours. |
+| **Kitchen** | **Partly** | Order status timestamps and cook intervals (`cookPerformance`) exist; prep/wait times depend on live cook/kitchen status transitions being used. |
+| **Delivery** | **Partly** | `orders.fulfilment_type = 'delivery'` and courier routes (`app/api/courier/`) exist; delivery counts and statuses work today, while courier transit timing depends on live courier adoption. |
+| **Reviews** | **Supported today** | `reviews` table/routes exist for count, average rating, and rating distribution (live population not verified). |
+| **AI Assistant (counts only)** | **Partly** | Rejection/admin logs exist; user-facing AI session/tool-use counts need a lightweight counter (store **counts only — never prompts or message text**). |
+| **Repeat customers** | **Partly** | Built for Donors (`donorGroupKey`, keeping anonymous gifts separate). Not built yet for normalized guest email/phone on `orders` or `reservations`. |
+| **Cancellations & refunds** | **Partly** | Supported on `orders`, `reservations`, `donations`, `rental_payments`. POS refunds/voids remain incomplete (`docs/HANDOFF.md`). |
+| **Rental use & unpaid balances** | **Supported today** | `vehicles`, `rental_bookings`, `rental_payments` (`RentalOverview.tsx`). |
+| **Tickets & check-ins** | **Supported today** | `tickets`, `ticket_orders`, `ticket_instances`, `ticket_checkins` (`lib/event-metrics.ts`). |
+| **Donations & donors** | **Supported today** | `fundraisers`, `donations` (`lib/fundraiser-dashboard.ts`). |
+| **POS sales & low stock** | **Partly** | `pos_sales` + `inventory_items` / `inventory_balances` (`min_stock`, `inventory_movements`). Supports SKUs, on-hand/reserved/available, low-stock count, movements in/out; stock valuation needs unit cost populated. |
 
 ---
 
-## 6. Proposed Tables & Access Rules (Design Text Only — Not Executed)
+## 7. Proposed Tables & Access Rules (Design Text Only — Not Executed)
 
-*(Check `db/` and `supabase/migrations/` for the latest free migration number before authoring — `docs/HANDOFF.md` §6 lists 322 as next free at time of writing.)*
-
-1. **`analytics_events` (raw event log, short TTL)**
-   - Columns: `id` (uuid PK), `occurred_at` (timestamptz), `event_type` (text: `page_view`, `cta_click`, `checkout_start`, `funnel_step`), `event_name` (text, optional click/step key), `path` (text), `entity_type` (text: `platform`, `organizer`, `business`, `event`, `fundraiser`, `article`, `product`), `entity_id` (uuid, nullable), `organizer_id` (uuid, nullable), `visitor_hash` (text), `session_hash` (text), `source` (text, e.g. `whatsapp`, `facebook`, `direct`, `google`), `utm_source` (text), `utm_medium` (text), `utm_campaign` (text), `referrer_host` (text), `country` (text), `city` (text), `device_type` (text: `mobile` | `tablet` | `desktop`).
+1. **`analytics_events` (raw events, 30-day TTL)**
+   - `id` (uuid PK), `occurred_at` (timestamptz), `event_type` (`page_view` | `cta_click` | `funnel_step`), `event_name` (text — button name or drop-off step), `path` (text), `entity_type` (text), `entity_id` (uuid nullable), `organizer_id` (uuid nullable), `visitor_hash` (text), `source` (text), `utm_source` (text), `utm_medium` (text), `utm_campaign` (text), `referrer_host` (text), `country` (text), `city` (text), `hour_of_day` (smallint 0–23), `device_type` (`mobile` | `tablet` | `desktop`).
    - Indexes: `(organizer_id, occurred_at DESC)`, `(entity_type, entity_id, occurred_at DESC)`, `(occurred_at)`.
 
-2. **`analytics_daily_rollups` (fast aggregated table, long-term)**
-   - Columns: `day` (date), `organizer_id` (uuid nullable), `entity_type` (text), `entity_id` (uuid nullable), `path` (text), `source` (text), `country` (text), `device_type` (text), `views` (int), `unique_visitors` (int), `clicks` (int).
-   - Unique key on `(day, coalesce(organizer_id, zero_uuid), entity_type, coalesce(entity_id, zero_uuid), path, source, country, device_type)` so rollups are idempotent and dashboard reads hit small pre-aggregated rows instead of scanning raw events.
+2. **`analytics_daily_rollups` (long-term totals — keeps city, hour, button name & drop-off steps)**
+   - `day` (date), `organizer_id` (uuid nullable), `entity_type` (text), `entity_id` (uuid nullable), `path` (text), `event_type` (text), `event_name` (text), `source` (text), `country` (text), `city` (text), `hour_of_day` (smallint), `device_type` (text), `views` (int), `daily_uniques` (int), `clicks` (int).
+   - To keep free-tier storage small, the nightly rollup keeps top cities per entity/day and groups long-tail single-visit cities into `"Other"`.
 
 3. **Access Rules (RLS + Server Guards)**
-   - **Public write**: Insert only via a validated server route (`POST /api/analytics/collect`) using `createSupabaseAdmin()` after bot/origin/rate-limit checks. **Never** allow direct client Supabase inserts from the browser.
-   - **RLS on both tables**: `RLS ENABLED`, no public `SELECT`/`INSERT`/`UPDATE`/`DELETE`.
-   - **Tenant reads**: Verified server-side via `checkTenantAccess` / `assertCanManageEvent` / `assertCanManageFundraiser` / `assertCanManageBusiness`, always scoped by `organizer_id` or `entity_id`.
-   - **Admin reads**: Verified via `requireAdmin()`.
+   - RLS enabled on both tables; **zero** direct browser `SELECT`/`INSERT`/`UPDATE`/`DELETE` policies.
+   - Writes go only through `POST /api/analytics/collect` using `createSupabaseAdmin()` after bot/origin/rate-limit checks.
+   - Reads go through server components/loaders gated by `requireAdmin()`, `checkTenantAccess`, `assertCanManageBusiness`, `assertCanManageEvent`, or `assertCanManageFundraiser`.
 
 ---
 
-## 7. Recording Visits, Bot Filtering & Link Previews
+## 8. Bot Filtering, Rate Limiting & Privacy
 
-1. **Client Beacon**: A lightweight client tracker sends `navigator.sendBeacon("/api/analytics/collect", ...)` (falling back to `fetch(..., { keepalive: true })`) on route views and tagged CTA clicks.
-2. **Share Link Tagging**: Share buttons on Events, Fundraisers, Businesses, and Websites append `?src=wa` (WhatsApp), `?src=copy`, `?src=qr`, or `utm_source=...` so WhatsApp and social shares are accurately attributed even when apps strip `Referer`.
-3. **Bot & Link-Preview Filtering (dropped before DB insert)**:
-   - Ignore requests with known bot/crawler/preview `User-Agent` patterns: `bot`, `crawler`, `spider`, `headless`, `puppeteer`, `playwright`, `lighthouse`, `WhatsApp/`, `facebookexternalhit`, `Facebot`, `Twitterbot`, `Slackbot`, `Discordbot`, `TelegramBot`, `LinkedInBot`, `Applebot`, `curl/`, `python-requests`.
-   - Ignore Next.js prefetch requests (`Purpose: prefetch`, `Next-Router-Prefetch` header) and `HEAD` / non-`POST` requests.
-   - Ignore private worker/scanner/internal routes (`/kitchen/**`, `/dashboard/**`, `/admin/**`) for public visitor stats (except optional internal feature telemetry if ever added later).
-   - Rate-limit `/api/analytics/collect` per IP hash in memory / edge before inserting.
-
----
-
-## 8. Privacy, Cookie Consent & Data Retention
-
-- **Strict Never-Store List**: Never store passwords, tokens, payment/card details, message contents, form notes, emails, or **raw IP addresses** in analytics tables.
-- **Anonymous Visitor Hash**: Compute `visitor_hash = HMAC-SHA256(daily_rotating_salt, ip + "|" + user_agent_family)` in memory on the server, then immediately discard the IP address. Because the salt rotates daily, visitors are counted accurately within a day/session without cross-month tracking.
-- **Cookie Consent Gate**:
-  - Update `PrivacySafeGoogleAnalytics` (or replace it once first-party analytics is live) so non-essential analytics cookies/scripts only run when `getCookieConsent() === "accepted"`.
-  - First-party **cookieless** page-view counting (using no cookies and daily-rotating server hashes) can be documented in `/privacy` and `/cookies` under strictly necessary / legitimate-interest aggregate measurement, while any persistent identifier or Google Analytics remains strictly gated on `accepted` consent.
-- **Privacy Notice & Cookie Policy Updates**: Update `app/privacy/page.tsx` and `app/cookies/page.tsx` to describe first-party aggregate analytics, geo-header country/city lookup without storing IPs, and exact retention windows.
-- **Retention**:
-  - `analytics_events` (raw rows): **30–90 days** (purged daily via `/api/cron/purge-analytics` added to `vercel.json`).
-  - `analytics_daily_rollups` (aggregated counts, no personal data): **24 months**.
+- **Bot & Link-Preview Filtering**: Drop known crawlers/link-previews (`bot`, `crawler`, `spider`, `headless`, `WhatsApp/`, `facebookexternalhit`, `Twitterbot`, `Slackbot`, `Discordbot`, `TelegramBot`, `curl/`, `python-requests`), `Next-Router-Prefetch` / `Purpose: prefetch`, and non-`POST` requests before any DB write.
+- **Rate Limiting Across Vercel's Multiple Servers**:
+  - Vercel serverless functions are stateless and scale across multiple instances, so an in-memory `Map` only throttles bursts on a single warm instance.
+  - **Free-plan approach**: Layer (1) per-instance in-memory token bucket to drop rapid client spam at zero cost, (2) strict payload/origin/bot validation so invalid requests never touch Supabase, and (3) a lightweight Supabase/SQL daily event cap or Edge/WAF rule if needed.
+- **Privacy**:
+  - **Never store** passwords, tokens, payment details, messages, emails, or raw IP addresses.
+  - IP is used only in memory to read Vercel `x-vercel-ip-country` / `x-vercel-ip-city` headers and compute the daily-rotating `visitor_hash`, then discarded.
+  - Update `app/privacy/page.tsx` and `app/cookies/page.tsx` to document cookieless aggregate visit counting, 30-day raw retention, and removal of Google Analytics.
 
 ---
 
-## 9. Speed & Cost Limits (Current Supabase & Vercel Plans)
+## 9. Free-Plan Limits & What Changes If We Upgrade
 
-- **Current plan tiers:** Exact Supabase tier (Free vs. Pro database size/egress limits) and Vercel tier (Hobby vs. Pro function duration, edge requests, and cron frequency) are **not stored in this repository** and are **not verified**.
-- **Design choices to stay fast and cheap on any plan:**
-  1. **No per-request heavy SQL scans**: Dashboards query `analytics_daily_rollups` (hundreds of rows) instead of `analytics_events` (millions of rows).
-  2. **Nightly/hourly rollup cron + raw TTL**: A single Vercel Cron job aggregates yesterday's/today's `analytics_events` into `analytics_daily_rollups` and deletes raw rows older than 30–90 days, keeping Supabase storage well under 500 MB.
-  3. **No tracking on bots/prefetches/dashboard pages**: Cuts write volume by 50–80%.
-  4. **Batched/debounced client beacons**: One page-view beacon per navigation; no scroll-spam or mouse-move tracking.
-
----
-
-## 10. Screens for Each View (New Dashboard Design)
-
-All screens follow `DESIGN.md` and the redesigned Overview style (`OverviewTile`, `rounded-[22px]` cards, `rounded-full` buttons/tabs, full width beside sidebar, EN & FR, light + dark mode, currencies kept separate):
-
-1. **Admin (`/admin/analytics`)**: Period selector (`7d`, `30d`, `90d`) → 4 `OverviewTile`s (Visits, Unique Visitors, Conversions, Top Platform Revenue by currency) → Traffic & Sources chart beside Top Entities table → Optional Organizer filter *(pending owner approval)*.
-2. **Business (`/dashboard/org/[id]/analytics` & `/dashboard/businesses/[id]/analytics`)**: Period selector + tab pills (`Performance` | `Visitors` | `Workforce`) → 4 `OverviewTile`s tailored to business type (Revenue/Orders or Bookings/No-shows or Rental Use/Balance) → 7-day bar chart + Busiest times / Best sellers → Visitor sources (WhatsApp/Social/Direct), Top pages, Funnel drop-off.
-3. **Event (`/dashboard/events/[id]/analytics` or tab)**: 4 `OverviewTile`s (Page Visits, Tickets Sold / Accepted RSVPs, Revenue by currency, Checked In) → Conversion funnel (`Views` → `Ticket/RSVP Start` → `Completed`) → Sources & Devices.
-4. **Fundraiser (`/dashboard/fundraisers/[id]/analytics`)**: 4 `OverviewTile`s (Campaign Visits, Share Clicks, Donations, Donors) → Funnel (`Visits` → `Donate Click` → `Completed Gift`) → Sources (especially WhatsApp/social share tags) & Country/City.
-5. **Personal (`/dashboard/analytics`)**: Scoped to user's own items (My Events, My Campaigns, My Products, My Articles) with per-currency totals and no cross-organizer or cross-currency sums.
+| Resource | Current Free Plan Design | What Changes If We Upgrade (Supabase Pro / Vercel Pro) |
+|---|---|---|
+| **Raw visit retention** | **30 days** (`analytics_events` purged daily) | Can extend to **90–365 days** for longer multi-month distinct-visitor & funnel queries. |
+| **Rollup schedule** | **1 cron run/day** (Vercel Hobby limit); today's figures queried live from `analytics_events` | Can run rollups **hourly or every 15 minutes** and add Upstash/Redis distributed rate limiting across all Vercel regions. |
+| **Database size & egress** | Keep under 500 MB via 30-day purge + `"Other"` city tail grouping + no bot writes | Higher storage (8 GB+) and egress headroom to keep full ungrouped city/path granularity for years. |
 
 ---
 
-## 11. Build Stages, Risks & Open Questions
+## 10. Screens & Build Order
 
-### Build Stages (Small & Testable)
-1. **Stage 1 — Consent & Privacy Alignment**: Gate `PrivacySafeGoogleAnalytics` on `getCookieConsent() === "accepted"`, update `/privacy` and `/cookies` copy (EN/FR).
-2. **Stage 2 — Schema & Ingest Endpoint**: Author `analytics_events` + `analytics_daily_rollups` migration + RLS, build `POST /api/analytics/collect` with bot/prefetch filtering, daily salt hash, and geo headers; add unit tests for bot filtering and hashing.
-3. **Stage 3 — Rollup & Retention Cron**: Build `/api/cron/analytics-rollup` (aggregate + purge raw events > 30–90 days) and register in `vercel.json`.
-4. **Stage 4 — Client Beacon & Share Link Tags**: Add lightweight page-view/click tracker on public routes + `?src=` share link tagging.
-5. **Stage 5 — Tenant & Personal Analytics UI**: Build Business/Event/Fundraiser/Personal analytics screens using `OverviewTile` and `DESIGN.md` tokens, keeping currencies separate and EN/FR complete.
-6. **Stage 6 — Admin Analytics UI**: Build `/admin/analytics` after confirming admin visibility scope.
+All screens use the new dashboard design (`OverviewTile`, `rounded-[22px]` cards, `rounded-full` buttons/tabs, full width, EN & FR, dark mode, currencies separate).
 
-### Risks & Questions for Owner
-1. **Admin access confirmation**: Confirm whether platform admins may view individual organizers' visits and clicks.
-2. **Plan tiers**: Confirm current Supabase and Vercel plan tiers so we can tune the raw event retention window (30 vs. 90 days) and cron schedule (Vercel Hobby allows 1 cron run/day; Pro allows more frequent runs).
-3. **Google Analytics retirement**: Once first-party analytics is live, should we keep Google Analytics (gated by cookie consent) or remove it completely?
-4. **1:1 vs. multi-business organizers**: `docs/dashboard-audit.md` noted a schema vs. code mismatch on `businesses.organizer_id` uniqueness; confirm whether analytics should always roll up by `organizer_id` or also allow per-`business_id` filtering.
+### Build Order (Small & Testable Stages)
+1. **Stage 1 — Consent & Privacy Alignment**: Gate `PrivacySafeGoogleAnalytics` on `getCookieConsent() === "accepted"`; update `/privacy` and `/cookies` (EN/FR).
+2. **Stage 2 — Modular Business Performance**: Build small per-service adapters and upgrade `/dashboard/org/[id]/analytics`, `/dashboard/businesses/[id]/analytics`, `/dashboard/events/[id]/analytics`, `/dashboard/fundraisers/[id]/analytics`, and `/dashboard/analytics` using existing DB tables.
+3. **Stage 3 — Visitor Tracking Schema & Ingest**: Author `analytics_events` + `analytics_daily_rollups` migration + RLS; build `POST /api/analytics/collect` with bot filtering, daily hash, geo headers, and rate limiting + unit tests.
+4. **Stage 4 — Nightly Rollup & 30-Day Purge Cron**: Add `/api/cron/analytics-rollup` to `vercel.json` (1x/day) and build the merged `rollups + live today` query helper.
+5. **Stage 5 — Central Tracker, Visitor UI & GA Removal**: Mount the central public tracker + `data-track` labels + `?src=` share tags, wire visitor tabs/charts into Admin (`/admin/analytics`) and Tenant/Personal views, verify, and **remove Google Analytics**.
