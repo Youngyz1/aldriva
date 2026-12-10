@@ -39,7 +39,7 @@ Branch: `feature/dashboard-redesign`
 - [ ] `pos/page.tsx`, `pos/register/[registerId]/page.tsx`, `pos/shifts/page.tsx`, `pos/shifts/[shiftId]/page.tsx`, `pos/settings/page.tsx`, `pos/import/page.tsx`
 - [x] `events/page.tsx`
 - [x] `fundraisers/page.tsx`
-- [ ] `reviews/page.tsx`
+- [x] `reviews/page.tsx`
 - [ ] `gallery/page.tsx`
 - [ ] `blog/page.tsx`
 - [ ] `volunteers/page.tsx`
