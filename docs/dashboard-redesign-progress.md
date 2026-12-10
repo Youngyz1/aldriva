@@ -24,7 +24,7 @@ Branch: `feature/dashboard-redesign`
 
 ## Phase 3: Organization Workspace Pages (`app/dashboard/org/[id]/*`)
 - [x] `orders/page.tsx` (and `OrdersClient.tsx`, `OrdersFilterTabs.tsx`)
-- [ ] `reservations/page.tsx`
+- [x] `reservations/page.tsx` (and `ReservationsClient.tsx`)
 - [ ] `bookings/page.tsx`
 - [ ] `kitchen/page.tsx`
 - [ ] `menu/page.tsx`
