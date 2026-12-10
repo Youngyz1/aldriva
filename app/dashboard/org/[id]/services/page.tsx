@@ -27,12 +27,12 @@ export default async function ServicesPage({ params }: { params: Promise<{ id: s
   const categoriesResult = await listServiceCategories(organizerId);
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Services</h1>
+    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">Services</h1>
         {canEdit && (
           <Link href={`/dashboard/org/${organizerId}/services/new`}>
-            <Button><Plus className="h-4 w-4 mr-2" />New Service</Button>
+            <Button className="rounded-full"><Plus className="h-4 w-4 mr-2" />New Service</Button>
           </Link>
         )}
       </div>
