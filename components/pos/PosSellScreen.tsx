@@ -363,7 +363,7 @@ export function PosSellScreen({ businessId, registerId, shiftId, backHref, setti
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-28 sm:pb-0">
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="space-y-4">
           <PosCatalogPanel
