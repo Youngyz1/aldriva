@@ -277,27 +277,27 @@ export default function OrgSettingsPage() {
     <div className="space-y-6">
       <header className="flex items-center justify-between">
         <div>
-          <p className="text-xs font-black uppercase tracking-wide text-orange-600">Organization Workspace</p>
-          <h1 className="mt-1 text-2xl font-black">Settings</h1>
-          <p className="text-sm font-medium text-zinc-500">Manage profile information, logo, banner, type, and links.</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-primary">Organization Workspace</p>
+          <h1 className="mt-1 text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">Settings</h1>
+          <p className="text-sm text-muted-foreground">Manage profile information, logo, banner, type, and links.</p>
         </div>
         <a
           href={form.slug ? `/org/${form.slug}` : "#"}
           target="_blank"
-          className="rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-sm font-bold text-zinc-700 hover:bg-zinc-50"
+          className="inline-flex min-h-[44px] items-center rounded-full border border-border bg-card px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted transition"
         >
           View Public Profile ↗
         </a>
       </header>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-bold text-red-700">
+        <div className="rounded-[22px] border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
           {error}
         </div>
       )}
 
       {success && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-bold text-emerald-700">
+        <div className="rounded-[22px] border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
           Settings updated successfully!
         </div>
       )}
@@ -551,10 +551,10 @@ export default function OrgSettingsPage() {
             ].map((v) => (
               <label
                 key={v.val}
-                className={`flex cursor-pointer gap-3 rounded-xl border p-4 transition ${
+                className={`flex cursor-pointer gap-3 rounded-[22px] border p-4 transition ${
                   form.visibility === v.val
-                    ? "border-orange-500 bg-orange-50/20"
-                    : "border-zinc-200 bg-white hover:border-zinc-300"
+                    ? "border-primary bg-primary/5"
+                    : "border-border bg-card hover:bg-muted/40"
                 }`}
               >
                 <input
@@ -562,11 +562,11 @@ export default function OrgSettingsPage() {
                   name="visibility"
                   checked={form.visibility === v.val}
                   onChange={() => update("visibility", v.val as "public" | "private")}
-                  className="mt-1 accent-orange-600"
+                  className="mt-1 accent-primary"
                 />
                 <div>
-                  <span className="block text-sm font-black text-zinc-900">{v.title}</span>
-                  <span className="mt-0.5 block text-xs font-medium text-zinc-500">{v.desc}</span>
+                  <span className="block text-sm font-semibold text-foreground">{v.title}</span>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">{v.desc}</span>
                 </div>
               </label>
             ))}
@@ -578,7 +578,7 @@ export default function OrgSettingsPage() {
         <button
           type="submit"
           disabled={saving}
-          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-orange-600 py-4 text-base font-black text-white hover:bg-orange-700 disabled:bg-orange-300 transition"
+          className="flex w-full items-center justify-center gap-2 rounded-full bg-primary py-4 text-base font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50 transition"
         >
           {saving && <Loader2 className="h-5 w-5 animate-spin" />}
           {saving ? "Saving Changes..." : "Save Settings"}
