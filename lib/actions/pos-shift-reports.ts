@@ -6,7 +6,7 @@ import { logPosError, mapPosError, posFail, posOk, type PosActionResult } from "
 import { clampLimit, isUuid } from "@/lib/pos/input";
 import { formatMinorForDisplay } from "@/lib/pos/open-shift-input";
 import { formatReceiptDate } from "@/lib/pos/receipt-view";
-import { cashStatement, isSafeCursorTimestamp, shiftRowView, sumPaymentsByMethod, type ShiftReportRaw, type PaymentTotals, type CashStatement, type ShiftReportRowBase, type ShiftReportRowWithCash } from "@/lib/pos/shift-report";
+import { cashStatement, isSafeCursorTimestamp, resolveShiftCashierName, shiftRowView, sumPaymentsByMethod, type ShiftReportRaw, type PaymentTotals, type CashStatement, type ShiftReportRowBase, type ShiftReportRowWithCash } from "@/lib/pos/shift-report";
 
 type ShiftStatus = "closed" | "force_closed";
 
@@ -18,6 +18,8 @@ type ShiftListRawRow = {
   business_id: unknown;
   register_id: unknown;
   branch_id: unknown;
+  cashier_user_id: unknown;
+  staff_member_id: unknown;
   status: unknown;
   currency: unknown;
   opening_float_minor: unknown;
@@ -29,6 +31,8 @@ type ShiftListRawRow = {
   closed_at: unknown;
   pos_registers: unknown;
 };
+
+type ShiftRowInternal = ShiftReportRaw & { branchId: string | null; cashierUserId: string; staffMemberId: string | null };
 
 function asText(v: unknown): string | null {
   return typeof v === "string" && v.length > 0 ? v : null;
@@ -65,22 +69,24 @@ function isIsoDate(v: unknown): v is string {
   return Number.isFinite(t);
 }
 
-function mapListRawRow(row: ShiftListRawRow): (ShiftReportRaw & { branchId: string | null }) | null {
+function mapListRawRow(row: ShiftListRawRow): ShiftRowInternal | null {
   const id = asText(row.id);
   const businessId = asText(row.business_id);
   const registerId = asText(row.register_id);
+  const cashierUserId = asText(row.cashier_user_id);
   const status = asStatus(row.status);
   const currency = asText(row.currency);
   const openingFloatMinor = asText(row.opening_float_minor);
   const openedAt = asText(row.opened_at);
   const closedAt = asText(row.closed_at);
   const branchId = asNullableText(row.branch_id);
+  const staffMemberId = asNullableText(row.staff_member_id);
   const expectedCashMinor = asNullableText(row.expected_cash_minor);
   const countedCashMinor = asNullableText(row.counted_cash_minor);
   const cashDifferenceMinor = asNullableText(row.cash_difference_minor);
   const differenceReason = asNullableText(row.difference_reason);
-  if (!id || !businessId || !registerId || !status || !currency || !openingFloatMinor || !openedAt || !closedAt) return null;
-  if (branchId === undefined || expectedCashMinor === undefined || countedCashMinor === undefined || cashDifferenceMinor === undefined || differenceReason === undefined) return null;
+  if (!id || !businessId || !registerId || !cashierUserId || !status || !currency || !openingFloatMinor || !openedAt || !closedAt) return null;
+  if (branchId === undefined || staffMemberId === undefined || expectedCashMinor === undefined || countedCashMinor === undefined || cashDifferenceMinor === undefined || differenceReason === undefined) return null;
 
   const reg = row.pos_registers as Record<string, unknown> | null;
   const registerName = reg && typeof reg.name === "string" ? reg.name : null;
@@ -102,6 +108,9 @@ function mapListRawRow(row: ShiftListRawRow): (ShiftReportRaw & { branchId: stri
     differenceReason,
     openedAt,
     closedAt,
+    cashierUserId,
+    staffMemberId,
+    cashierName: null,
   };
 }
 
@@ -117,6 +126,59 @@ async function canManageByBranch(supabase: Awaited<ReturnType<typeof createSupab
     out.set(key, !error && data === true);
   }
   return out;
+}
+
+type CashierNameLookup = {
+  byStaffMemberId: ReadonlyMap<string, string>;
+  byAuthUserId: ReadonlyMap<string, string>;
+};
+
+async function loadCashierNames(
+  supabase: Awaited<ReturnType<typeof createSupabaseServer>>,
+  businessId: string,
+  rows: Array<{ staffMemberId: string | null; cashierUserId: string }>,
+): Promise<CashierNameLookup> {
+  const byStaffMemberId = new Map<string, string>();
+  const byAuthUserId = new Map<string, string>();
+
+  const staffIds = Array.from(new Set(rows.map((r) => r.staffMemberId).filter((v): v is string => typeof v === "string" && v.length > 0)));
+  const authUserIds = Array.from(new Set(rows.map((r) => r.cashierUserId).filter((v): v is string => typeof v === "string" && v.length > 0)));
+
+  if (staffIds.length > 0) {
+    const { data, error } = await supabase
+      .from("staff_members")
+      .select("id, full_name")
+      .eq("business_id", businessId)
+      .in("id", staffIds);
+    if (error) {
+      console.error("[pos-shift-reports] cashier name lookup by staff_member_id failed");
+    } else {
+      for (const row of (Array.isArray(data) ? data : []) as Array<Record<string, unknown>>) {
+        const id = asText(row.id);
+        const fullName = asText(row.full_name);
+        if (id && fullName) byStaffMemberId.set(id, fullName);
+      }
+    }
+  }
+
+  if (authUserIds.length > 0) {
+    const { data, error } = await supabase
+      .from("staff_members")
+      .select("auth_user_id, full_name")
+      .eq("business_id", businessId)
+      .in("auth_user_id", authUserIds);
+    if (error) {
+      console.error("[pos-shift-reports] cashier name lookup by auth_user_id failed");
+    } else {
+      for (const row of (Array.isArray(data) ? data : []) as Array<Record<string, unknown>>) {
+        const authId = asText(row.auth_user_id);
+        const fullName = asText(row.full_name);
+        if (authId && fullName) byAuthUserId.set(authId, fullName);
+      }
+    }
+  }
+
+  return { byStaffMemberId, byAuthUserId };
 }
 
 export async function listClosedPosShifts(input: {
@@ -142,7 +204,7 @@ export async function listClosedPosShifts(input: {
   const supabase = await createSupabaseServer();
   let query = supabase
     .from("pos_shifts")
-    .select("id,business_id,register_id,branch_id,status,currency,opening_float_minor::text,expected_cash_minor::text,counted_cash_minor::text,cash_difference_minor::text,difference_reason,opened_at,closed_at,pos_registers!inner(name,code)")
+    .select("id,business_id,register_id,branch_id,cashier_user_id,staff_member_id,status,currency,opening_float_minor::text,expected_cash_minor::text,counted_cash_minor::text,cash_difference_minor::text,difference_reason,opened_at,closed_at,pos_registers!inner(name,code)")
     .eq("business_id", input.businessId)
     .in("status", input.status ? [input.status] : ["closed", "force_closed"])
     .order("closed_at", { ascending: false })
@@ -168,7 +230,7 @@ export async function listClosedPosShifts(input: {
   const hasMore = rawRows.length > limit;
   const page = hasMore ? rawRows.slice(0, limit) : rawRows;
 
-  const mapped: (ShiftReportRaw & { branchId: string | null })[] = [];
+  const mapped: ShiftRowInternal[] = [];
   for (const row of page) {
     const m = mapListRawRow(row);
     if (!m) {
@@ -179,9 +241,20 @@ export async function listClosedPosShifts(input: {
   }
 
   const canManage = await canManageByBranch(supabase, input.businessId, mapped.map((r) => r.branchId));
+  const manageableRows = mapped.filter((r) => canManage.get(r.branchId ?? "__null__") === true);
+  const nameLookup = manageableRows.length > 0
+    ? await loadCashierNames(supabase, input.businessId, manageableRows)
+    : { byStaffMemberId: new Map<string, string>(), byAuthUserId: new Map<string, string>() };
   const rows: ClosedShiftListRow[] = mapped.map((r) => {
     const includeCash = canManage.get(r.branchId ?? "__null__") === true;
-    return includeCash ? shiftRowView(r, true) : shiftRowView(r, false);
+    const cashierName = resolveShiftCashierName({
+      canManage: includeCash,
+      staffMemberId: r.staffMemberId,
+      cashierUserId: r.cashierUserId,
+      lookup: nameLookup,
+    });
+    const viewRaw: ShiftReportRaw = { ...r, cashierName };
+    return includeCash ? shiftRowView(viewRaw, true) : shiftRowView(viewRaw, false);
   });
 
   const last = mapped[mapped.length - 1];
@@ -244,7 +317,7 @@ export async function getClosedPosShiftDetail(input: {
   const supabase = await createSupabaseServer();
   const { data, error } = await supabase
     .from("pos_shifts")
-    .select("id,business_id,register_id,branch_id,status,currency,opening_float_minor::text,expected_cash_minor::text,counted_cash_minor::text,cash_difference_minor::text,difference_reason,opened_at,closed_at,pos_registers!inner(name,code)")
+    .select("id,business_id,register_id,branch_id,cashier_user_id,staff_member_id,status,currency,opening_float_minor::text,expected_cash_minor::text,counted_cash_minor::text,cash_difference_minor::text,difference_reason,opened_at,closed_at,pos_registers!inner(name,code)")
     .eq("business_id", input.businessId)
     .eq("id", input.shiftId)
     .in("status", ["closed", "force_closed"])
@@ -265,7 +338,17 @@ export async function getClosedPosShiftDetail(input: {
 
   const canManage = await canManageByBranch(supabase, input.businessId, [raw.branchId]);
   const includeCash = canManage.get(raw.branchId ?? "__null__") === true;
-  const shift: ClosedShiftListRow = includeCash ? shiftRowView(raw, true) : shiftRowView(raw, false);
+  const nameLookup = includeCash
+    ? await loadCashierNames(supabase, input.businessId, [raw])
+    : { byStaffMemberId: new Map<string, string>(), byAuthUserId: new Map<string, string>() };
+  const cashierName = resolveShiftCashierName({
+    canManage: includeCash,
+    staffMemberId: raw.staffMemberId,
+    cashierUserId: raw.cashierUserId,
+    lookup: nameLookup,
+  });
+  const viewRaw: ShiftReportRaw = { ...raw, cashierName };
+  const shift: ClosedShiftListRow = includeCash ? shiftRowView(viewRaw, true) : shiftRowView(viewRaw, false);
 
   // Sales list for this shift (RLS-scoped). Cap 100.
   const { data: saleRows, error: salesError } = await supabase
