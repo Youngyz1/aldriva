@@ -55,6 +55,7 @@ function data(overrides: Partial<PosReceiptData> = {}): PosReceiptData {
         quantity: "1.000",
         unitPriceMinor: "7500",
         discountMinor: "0",
+        grossMinor: "7500",
         netMinor: "7500",
         lineTotalMinor: "7500",
         taxMinor: "0",
@@ -107,6 +108,7 @@ describe("posReceiptContent", () => {
             quantity: "3.000",
             unitPriceMinor: "2500",
             discountMinor: "0",
+            grossMinor: "7500",
             netMinor: "7500",
             lineTotalMinor: "7500",
             taxMinor: "0",
@@ -117,6 +119,7 @@ describe("posReceiptContent", () => {
             quantity: "1.500",
             unitPriceMinor: "3334",
             discountMinor: "0",
+            grossMinor: "5000",
             netMinor: "5000",
             lineTotalMinor: "5000",
             taxMinor: "0",
@@ -154,7 +157,7 @@ describe("posReceiptContent", () => {
     assert.equal(out.rows.find((row) => row.label === "Change due"), undefined);
   });
 
-  test("discount and tax sale keeps discount and tax rows and shows pre-tax line net", () => {
+  test("discount and tax sale keeps discount and tax rows and shows gross line amount", () => {
     // exclusive: gross 10000, discount 1000, net 9000, tax 900, line_total 9900
     const view = buildPosReceiptView(
       data({
@@ -171,6 +174,7 @@ describe("posReceiptContent", () => {
             quantity: "1.000",
             unitPriceMinor: "10000",
             discountMinor: "1000",
+            grossMinor: "10000",
             netMinor: "9000",
             lineTotalMinor: "9900",
             taxMinor: "900",
@@ -184,7 +188,7 @@ describe("posReceiptContent", () => {
     );
     const out = posReceiptContent(view);
 
-    assert.deepStrictEqual(out.items, [{ name: "Lamp", amount: "90.00 USD" }]);
+    assert.deepStrictEqual(out.items, [{ name: "Lamp", amount: "100.00 USD" }]);
     assert.deepStrictEqual(out.rows, [
       { label: "Date", value: "2026-12-07 14:32 UTC" },
       { label: "Subtotal", value: "100.00 USD", mono: true },
