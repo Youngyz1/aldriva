@@ -31,11 +31,11 @@ export default async function OrgRolesPage({
   const eligibleBusinesses = (businesses ?? []).filter(isOrganizerDashboardBusiness);
   if (eligibleBusinesses.length === 0) {
     return (
-      <div className="space-y-6">
+      <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
         <header>
-          <h1 className="text-xl font-black">Roles & Permissions</h1>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">Roles & Permissions</h1>
         </header>
-        <p className="text-sm text-zinc-500">No business yet. Create a business to manage roles.</p>
+        <p className="text-sm text-muted-foreground">No business yet. Create a business to manage roles.</p>
       </div>
     );
   }

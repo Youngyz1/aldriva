@@ -45,7 +45,7 @@ Branch: `feature/dashboard-redesign`
 - [x] `volunteers/page.tsx`
 - [x] `branches/page.tsx` (`branches/[branchId]/page.tsx` pending)
 - [ ] `website/page.tsx`, `website/new/page.tsx`, `website/builder/page.tsx`
-- [ ] `settings/page.tsx`, `roles/page.tsx`, `staff/page.tsx`, `staff/[staffId]/page.tsx`, `workforce/page.tsx`, `workforce/roster/page.tsx`, `verify/page.tsx`, `ai/page.tsx`, `ai/settings/page.tsx`
+- [x] `roles/page.tsx`, `staff/page.tsx` (`settings/page.tsx`, `staff/[staffId]/page.tsx`, `workforce/page.tsx`, `workforce/roster/page.tsx`, `verify/page.tsx`, `ai/page.tsx`, `ai/settings/page.tsx` pending)
 
 ## Phase 4: Event Dashboard Pages (`app/dashboard/events/**`)
 - [ ] `app/dashboard/events/page.tsx` & `new/page.tsx`
