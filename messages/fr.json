@@ -49,7 +49,7 @@
     },
     "language": "Langue",
     "cookies": "Politique des cookies",
-    "cookieBannerDescription": "Choisissez votre préférence en matière de cookies. Votre choix sera enregistré dans ce navigateur, sans modifier les services chargés.",
+    "cookieBannerDescription": "Nous utilisons des cookies essentiels pour le fonctionnement du site. Google Analytics se charge uniquement si vous acceptez.",
     "cookieBannerAccept": "Accepter",
     "cookieBannerDecline": "Refuser",
     "cookieBannerAriaLabel": "Préférences en matière de cookies"
