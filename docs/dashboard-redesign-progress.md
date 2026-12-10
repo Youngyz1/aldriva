@@ -40,10 +40,10 @@ Branch: `feature/dashboard-redesign`
 - [x] `events/page.tsx`
 - [x] `fundraisers/page.tsx`
 - [x] `reviews/page.tsx`
-- [ ] `gallery/page.tsx`
-- [ ] `blog/page.tsx`
-- [ ] `volunteers/page.tsx`
-- [ ] `branches/page.tsx`, `branches/[branchId]/page.tsx`
+- [x] `gallery/page.tsx`
+- [x] `blog/page.tsx`
+- [x] `volunteers/page.tsx`
+- [x] `branches/page.tsx` (`branches/[branchId]/page.tsx` pending)
 - [ ] `website/page.tsx`, `website/new/page.tsx`, `website/builder/page.tsx`
 - [ ] `settings/page.tsx`, `roles/page.tsx`, `staff/page.tsx`, `staff/[staffId]/page.tsx`, `workforce/page.tsx`, `workforce/roster/page.tsx`, `verify/page.tsx`, `ai/page.tsx`, `ai/settings/page.tsx`
 
