@@ -31,6 +31,7 @@ const ITEMS = [
     quantity: "1.500",
     unit_price_minor: "5000",
     discount_minor: "0",
+    gross_minor: "7500",
     net_minor: "7500",
     line_total_minor: "7500",
     tax_minor: "0",
@@ -55,9 +56,10 @@ describe("mapReceiptData", () => {
       quantity: "1.500",
       unitPriceMinor: "5000",
       discountMinor: "0",
+      grossMinor: "7500",
+      netMinor: "7500",
       lineTotalMinor: "7500",
       taxMinor: "0",
-      netMinor: "7500",
     });
     assert.equal(data.pricesIncludeTax, false);
     assert.equal(data.payments[0].method, "cash");
@@ -89,6 +91,7 @@ describe("mapReceiptData", () => {
     assert.ok(data);
     assert.equal(data.businessName, null);
     assert.equal(data.pricesIncludeTax, false);
+    assert.equal(data.items[0].grossMinor, "1"); // fallback when gross_minor missing
     assert.equal(data.items[0].netMinor, "1"); // fallback to lineTotalMinor when net_minor missing
     assert.equal(data.payments[0].tenderedMinor, null);
     assert.equal(data.payments[0].changeMinor, null);
