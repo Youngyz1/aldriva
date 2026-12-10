@@ -213,7 +213,6 @@ export type PosSalesReportPayload = {
   branchId: string | null;
   registerId: string | null;
   cashierUserId: string | null;
-  pricesIncludeTax: boolean;
   currencyCount: number;
   currency: string | null;
   allowedBranchIds: string[];
@@ -412,7 +411,6 @@ export function parseSalesReportPayload(data: unknown): PosSalesReportPayload | 
   const branchId = asNullableUuid(row.branch_id);
   const registerId = asNullableUuid(row.register_id);
   const cashierUserId = asNullableUuid(row.cashier_user_id);
-  const pricesIncludeTax = row.prices_include_tax;
   const currencyCount = asCount(row.currency_count);
   const currency = row.currency === null ? null : asCurrency(row.currency);
   const allowedBranchIdsRaw = row.allowed_branch_ids;
@@ -428,7 +426,6 @@ export function parseSalesReportPayload(data: unknown): PosSalesReportPayload | 
     branchId === undefined ||
     registerId === undefined ||
     cashierUserId === undefined ||
-    typeof pricesIncludeTax !== "boolean" ||
     currencyCount === null ||
     currency === undefined ||
     !Array.isArray(allowedBranchIdsRaw) ||
@@ -461,7 +458,6 @@ export function parseSalesReportPayload(data: unknown): PosSalesReportPayload | 
     branchId,
     registerId,
     cashierUserId,
-    pricesIncludeTax,
     currencyCount,
     currency,
     allowedBranchIds,
