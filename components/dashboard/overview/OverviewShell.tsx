@@ -60,7 +60,7 @@ export function OverviewShell({
   }, [router, refreshInterval]);
 
   return (
-    <div className={`mx-auto w-full ${wide ? "max-w-[1440px]" : "max-w-6xl"} ${className}`}>
+    <div className={`w-full ${className}`}>
       {/* Accessible document outline heading */}
       <h1 className="sr-only">{workspaceName} Overview</h1>
 

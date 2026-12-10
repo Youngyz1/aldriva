@@ -23,7 +23,7 @@ import { getFlagshipTemplate } from "@/lib/website-template-v2";
 import { getApprovalState } from "@/lib/business-approval";
 import { resolveOrderSchedule, resolveTodayHours, hoursBadgeState } from "@/lib/website-hours";
 import { normalizeContent } from "@/lib/website-content";
-import { getStartOfTodayInTimezone, isTodayInTimezone, DEFAULT_SITE_TIMEZONE, resolveSiteTimezone } from "@/lib/date-timezone";
+import { getStartOfTodayInTimezone, getEndOfTodayInTimezone, isTodayInTimezone, DEFAULT_SITE_TIMEZONE, resolveSiteTimezone } from "@/lib/date-timezone";
 import { computeOrderOverdue } from "@/lib/order-overdue";
 import { resolveOverviewModules, shouldShowInvitationAction } from "@/lib/overview-resolver";
 import {
@@ -39,9 +39,10 @@ import { SetupBanner } from "@/components/dashboard/overview/SetupBanner";
 import { StatCard } from "@/components/dashboard/overview/StatCard";
 import { SalesAnalyticsSection } from "@/components/dashboard/overview/SalesAnalyticsSection";
 import { Overview } from "@/components/dashboard/overview/Overview";
+import { RentalOverview, type RentalCurrencyAmount, type RentalCurrencyMetric, type RentalDailySeries, type RentalQueueItem } from "@/components/dashboard/overview/RentalOverview";
 import { QuickActions } from "@/components/dashboard/overview/QuickActions";
 import { CapabilityOverviewSections } from "@/components/dashboard/overview/CapabilityOverviewSections";
-import { parsePeriodSearchParams, resolvePeriodRange, type PeriodRange } from "@/lib/dashboard/date-range";
+import { formatPeriodRangeLabel, parsePeriodSearchParams, resolvePeriodRange, type PeriodRange } from "@/lib/dashboard/date-range";
 import type { OverviewCounts, RecentOrderSummary, RecentEventSummary, AttentionItem, QuickActionItem, SetupChecklistItem, CurrencySalesBreakdown, CurrencyTotal } from "@/lib/overview-types";
 
 const ALLOWED_ROLES: EntityRole[] = [
@@ -1091,7 +1092,7 @@ export default async function OrgOverviewPage({
           />
         }
       >
-        <div className="px-4 pb-8 sm:px-6 lg:px-8">
+        <div className="pb-6">
           <Overview
             organizerId={organizerId}
             businessId={primaryBusiness.id}
@@ -1122,6 +1123,418 @@ export default async function OrgOverviewPage({
     );
   }
 
+  if (hasFleetCapability && primaryBusiness) {
+    const endOfToday = getEndOfTodayInTimezone(siteTimezone, now);
+    const yesterdayAnchor = new Date(now.getTime() - 86_400_000);
+    const startOfYesterday = getStartOfTodayInTimezone(siteTimezone, yesterdayAnchor);
+    const endOfYesterday = getEndOfTodayInTimezone(siteTimezone, yesterdayAnchor);
+    const last7dRange = resolvePeriodRange("7d", siteTimezone, undefined, undefined, now);
+    const thisMonthRange = resolvePeriodRange("month", siteTimezone, undefined, undefined, now);
+    const periodRangeLabel = formatPeriodRangeLabel(periodRange.from, periodRange.to, siteTimezone);
+
+    let fleetSize = 0;
+    let availableNow = 0;
+    let outOnRental = 0;
+    let maintenanceCount = 0;
+    let pendingCount = 0;
+    let pickupsTodayCount = 0;
+    let returnsTodayCount = 0;
+    let overdueCount = 0;
+    let todayPickups: RentalQueueItem[] = [];
+    let todayReturns: RentalQueueItem[] = [];
+    let revenueMetrics: RentalCurrencyMetric[] = [];
+    let revenueToday: RentalCurrencyAmount[] = [];
+    let revenueYesterday: RentalCurrencyAmount[] = [];
+    let revenue7d: RentalCurrencyAmount[] = [];
+    let revenueThisMonth: RentalCurrencyAmount[] = [];
+    let outstandingBalances: RentalCurrencyAmount[] = [];
+    let methodBreakdown: Array<{ method: string; currency: string; amount: number }> = [];
+    let bookingsCreatedInPeriod = 0;
+    let pickupsInPeriod = 0;
+    let returnsInPeriod = 0;
+    const outOnRentalSeries = Array(7).fill(0) as number[];
+    let revenue7dByCurrency: RentalDailySeries[] = [];
+
+    try {
+      const revenueWindowStart = new Date(
+        Math.min(
+          previousPeriodRange.from.getTime(),
+          periodRange.from.getTime(),
+          startOfYesterday.getTime(),
+          last7dRange.from.getTime(),
+          thisMonthRange.from.getTime()
+        )
+      ).toISOString();
+      const revenueWindowEnd = new Date(
+        Math.max(periodRange.to.getTime(), endOfToday.getTime())
+      ).toISOString();
+
+      const [
+        vehicleRes,
+        bookingRes,
+        periodPaymentsRes,
+        bookingsCreatedRes,
+        pickupsInPeriodRes,
+        returnsInPeriodRes,
+      ] = await Promise.all([
+        supabase
+          .from("vehicles")
+          .select("id, status")
+          .eq("organizer_id", organizerId)
+          .eq("business_id", primaryBusiness.id)
+          .eq("is_active", true),
+        supabase
+          .from("rental_bookings")
+          .select("id, booking_number, customer_name, starts_at, ends_at, status, is_overdue, rental_amount, snapshot_currency, vehicles ( make, model, license_plate )")
+          .eq("organizer_id", organizerId)
+          .eq("business_id", primaryBusiness.id)
+          .in("status", ["pending", "awaiting_payment", "confirmed", "active"]),
+        supabase
+          .from("rental_payments")
+          .select("booking_id, amount, currency, kind, method, direction, created_at")
+          .eq("organizer_id", organizerId)
+          .eq("applied", true)
+          .gte("created_at", revenueWindowStart)
+          .lte("created_at", revenueWindowEnd),
+        supabase
+          .from("rental_bookings")
+          .select("id", { count: "exact", head: true })
+          .eq("organizer_id", organizerId)
+          .gte("created_at", periodRange.fromIso)
+          .lte("created_at", periodRange.toIso),
+        supabase
+          .from("rental_bookings")
+          .select("id", { count: "exact", head: true })
+          .eq("organizer_id", organizerId)
+          .gte("starts_at", periodRange.fromIso)
+          .lte("starts_at", periodRange.toIso),
+        supabase
+          .from("rental_bookings")
+          .select("id", { count: "exact", head: true })
+          .eq("organizer_id", organizerId)
+          .gte("ends_at", periodRange.fromIso)
+          .lte("ends_at", periodRange.toIso),
+      ]);
+
+      if (!vehicleRes.error && vehicleRes.data) {
+        fleetSize = vehicleRes.data.length;
+        availableNow = vehicleRes.data.filter((v) => v.status === "available").length;
+        outOnRental = vehicleRes.data.filter((v) => v.status === "rented").length;
+        maintenanceCount = vehicleRes.data.filter((v) => v.status === "maintenance").length;
+      }
+
+      type RentalPaymentRow = {
+        booking_id: string;
+        amount: number | string | null;
+        currency: string | null;
+        kind: string;
+        method: string;
+        direction: string;
+        created_at: string;
+      };
+
+      let activeBookings: Array<{ id: string; rental_amount: number; currency: string }> = [];
+      if (!bookingRes.error && bookingRes.data) {
+        const bookings = bookingRes.data;
+        pendingCount = bookings.filter((b) => b.status === "pending").length;
+        overdueCount = bookings.filter((b) => b.is_overdue && b.status === "active").length;
+        activeBookings = bookings.map((b) => ({
+          id: b.id,
+          rental_amount: Number(b.rental_amount) || 0,
+          currency: String(b.snapshot_currency || "USD").trim().toUpperCase(),
+        }));
+
+        for (const b of bookings) {
+          const ts = new Date(b.starts_at).getTime();
+          if (Number.isFinite(ts) && ts >= periodRange.from.getTime() && ts <= periodRange.to.getTime()) {
+            const bucket = getPeriodBucketIndex(ts, periodRange.from, periodRange.to, 7);
+            outOnRentalSeries[bucket] += 1;
+          }
+        }
+
+        const mapRow = (b: typeof bookings[0]): RentalQueueItem => {
+          const v = Array.isArray(b.vehicles) ? b.vehicles[0] : (b.vehicles as Record<string, string> | null);
+          return {
+            id: b.id,
+            bookingNumber: b.booking_number,
+            customerName: b.customer_name,
+            startsAt: b.starts_at,
+            endsAt: b.ends_at,
+            status: b.status,
+            isOverdue: Boolean(b.is_overdue),
+            vehicleMake: v?.make ?? null,
+            vehicleModel: v?.model ?? null,
+            vehiclePlate: v?.license_plate ?? null,
+          };
+        };
+
+        const allPickups = bookings.filter((b) => {
+          const s = new Date(b.starts_at).getTime();
+          return s >= startOfToday.getTime() && s <= endOfToday.getTime() && b.status === "confirmed";
+        });
+        pickupsTodayCount = allPickups.length;
+        todayPickups = allPickups.map(mapRow).slice(0, 5);
+
+        const allReturns = bookings.filter((b) => {
+          const e = new Date(b.ends_at).getTime();
+          return e >= startOfToday.getTime() && e <= endOfToday.getTime() && b.status === "active";
+        });
+        returnsTodayCount = allReturns.length;
+        todayReturns = allReturns.map(mapRow).slice(0, 5);
+      }
+
+      const periodPaymentRows = (!periodPaymentsRes.error && periodPaymentsRes.data)
+        ? (periodPaymentsRes.data as RentalPaymentRow[])
+        : [];
+
+      const sumByCurrency = (from: Date, to: Date) => {
+        const fromMs = from.getTime();
+        const toMs = to.getTime();
+        const totals = new Map<string, number>();
+        for (const row of periodPaymentRows) {
+          const createdMs = new Date(row.created_at).getTime();
+          if (createdMs < fromMs || createdMs > toMs) continue;
+          const amount = Number(row.amount) || 0;
+          const currency = String(row.currency || "USD").trim().toUpperCase();
+          let signed = 0;
+          if (row.direction === "credit" && (row.kind === "rental_charge" || row.kind === "advance" || row.kind === "balance")) {
+            signed = amount;
+          } else if (row.direction === "debit" && row.kind === "refund") {
+            signed = -amount;
+          }
+          if (signed !== 0) totals.set(currency, (totals.get(currency) ?? 0) + signed);
+        }
+        return totals;
+      };
+
+      const revenueThisPeriodMap = sumByCurrency(periodRange.from, periodRange.to);
+      const revenuePreviousPeriodMap = sumByCurrency(previousPeriodRange.from, previousPeriodRange.to);
+      const revenueTodayMap = sumByCurrency(startOfToday, endOfToday);
+      const revenueYesterdayMap = sumByCurrency(startOfYesterday, endOfYesterday);
+      const revenue7dMap = sumByCurrency(last7dRange.from, last7dRange.to);
+      const revenueThisMonthMap = sumByCurrency(thisMonthRange.from, thisMonthRange.to);
+
+      const periodBucketsByCurrency = new Map<string, number[]>();
+      const dailyBucketsByCurrency = new Map<string, number[]>();
+      const dayIndex = new Map(salesAnalyticsDays.map((date, index) => [date, index]));
+      const dateFormatter = new Intl.DateTimeFormat("en-CA", {
+        timeZone: siteTimezone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      });
+      const methodTotals = new Map<string, number>();
+
+      for (const row of periodPaymentRows) {
+        const createdMs = new Date(row.created_at).getTime();
+        if (!Number.isFinite(createdMs)) continue;
+        const amount = Number(row.amount) || 0;
+        let signed = 0;
+        if (row.direction === "credit" && (row.kind === "rental_charge" || row.kind === "advance" || row.kind === "balance")) {
+          signed = amount;
+        } else if (row.direction === "debit" && row.kind === "refund") {
+          signed = -amount;
+        } else {
+          continue;
+        }
+        const currency = String(row.currency || "USD").trim().toUpperCase();
+
+        if (createdMs >= periodRange.from.getTime() && createdMs <= periodRange.to.getTime()) {
+          const bucket = getPeriodBucketIndex(createdMs, periodRange.from, periodRange.to, 7);
+          const arr = periodBucketsByCurrency.get(currency) ?? (Array(7).fill(0) as number[]);
+          arr[bucket] += signed;
+          periodBucketsByCurrency.set(currency, arr);
+
+          const mKey = `${currency}:${row.method}`;
+          methodTotals.set(mKey, (methodTotals.get(mKey) ?? 0) + signed);
+        }
+
+        const parts = Object.fromEntries(dateFormatter.formatToParts(new Date(createdMs)).map((p) => [p.type, p.value]));
+        const localDate = `${parts.year}-${parts.month}-${parts.day}`;
+        const dIdx = dayIndex.get(localDate);
+        if (dIdx !== undefined) {
+          const arr = dailyBucketsByCurrency.get(currency) ?? (Array(7).fill(0) as number[]);
+          arr[dIdx] += signed;
+          dailyBucketsByCurrency.set(currency, arr);
+        }
+      }
+
+      methodBreakdown = Array.from(methodTotals.entries())
+        .map(([key, amount]) => {
+          const [currency, method] = key.split(":");
+          return { method, currency, amount };
+        })
+        .filter((entry) => entry.amount !== 0)
+        .sort((a, b) => b.amount - a.amount);
+
+      bookingsCreatedInPeriod = bookingsCreatedRes.count ?? 0;
+      pickupsInPeriod = pickupsInPeriodRes.count ?? 0;
+      returnsInPeriod = returnsInPeriodRes.count ?? 0;
+
+      if (activeBookings.length > 0) {
+        const { data: allPaymentsForActive } = await supabase
+          .from("rental_payments")
+          .select("booking_id, amount, currency, kind, direction, applied")
+          .eq("organizer_id", organizerId)
+          .eq("applied", true)
+          .in("booking_id", activeBookings.map((b) => b.id));
+
+        const netPaidByBookingCurrency = new Map<string, number>();
+        for (const row of (allPaymentsForActive ?? []) as Array<{ booking_id: string; amount: number | string | null; currency: string | null; kind: string; direction: string }>) {
+          const amount = Number(row.amount) || 0;
+          let signed = 0;
+          if (row.direction === "credit" && (row.kind === "rental_charge" || row.kind === "advance" || row.kind === "balance")) {
+            signed = amount;
+          } else if (row.direction === "debit" && row.kind === "refund") {
+            signed = -amount;
+          } else {
+            continue;
+          }
+          const currency = String(row.currency || "USD").trim().toUpperCase();
+          const key = `${row.booking_id}:${currency}`;
+          netPaidByBookingCurrency.set(key, (netPaidByBookingCurrency.get(key) ?? 0) + signed);
+        }
+
+        const outstandingTotals = new Map<string, number>();
+        for (const booking of activeBookings) {
+          const key = `${booking.id}:${booking.currency}`;
+          const netPaid = netPaidByBookingCurrency.get(key) ?? 0;
+          outstandingTotals.set(
+            booking.currency,
+            (outstandingTotals.get(booking.currency) ?? 0) + Math.max(0, booking.rental_amount - netPaid)
+          );
+        }
+        outstandingBalances = Array.from(outstandingTotals, ([currency, amount]) => ({ currency, amount }))
+          .sort((a, b) => a.currency.localeCompare(b.currency));
+      }
+
+      const currencies = new Set<string>([
+        ...periodPaymentRows.map((row) => String(row.currency || "USD").trim().toUpperCase()),
+        ...activeBookings.map((booking) => booking.currency),
+      ]);
+      if (currencies.size === 0) currencies.add("USD");
+      const sortedCurrencies = Array.from(currencies).sort((a, b) => a.localeCompare(b));
+      const toList = (m: Map<string, number>): RentalCurrencyAmount[] =>
+        sortedCurrencies.map((currency) => ({ currency, amount: m.get(currency) ?? 0 }));
+
+      revenueMetrics = sortedCurrencies.map((currency) => ({
+        currency,
+        current: revenueThisPeriodMap.get(currency) ?? 0,
+        previous: revenuePreviousPeriodMap.get(currency) ?? 0,
+        series: periodBucketsByCurrency.get(currency) ?? (Array(7).fill(0) as number[]),
+      }));
+      revenueToday = toList(revenueTodayMap);
+      revenueYesterday = toList(revenueYesterdayMap);
+      revenue7d = toList(revenue7dMap);
+      revenueThisMonth = toList(revenueThisMonthMap);
+      revenue7dByCurrency = sortedCurrencies.map((currency) => ({
+        currency,
+        values: dailyBucketsByCurrency.get(currency) ?? (Array(7).fill(0) as number[]),
+      }));
+      if (outstandingBalances.length === 0) {
+        outstandingBalances = toList(new Map());
+      }
+    } catch (rentalOverviewErr) {
+      console.error("[OrgOverviewPage] Non-fatal rental overview fetch failure:", rentalOverviewErr);
+    }
+
+    const rentalAttentionItems: AttentionItem[] = [];
+    if (overdueCount > 0) {
+      rentalAttentionItems.push({
+        id: "rental_overdue_returns",
+        kind: "overdue_orders",
+        title: `${overdueCount} overdue return${overdueCount === 1 ? "" : "s"}`,
+        description: "Active rentals past their scheduled return time.",
+        count: overdueCount,
+        href: `/dashboard/org/${organizerId}/rentals?status=active`,
+        actionLabel: "Review returns",
+        priority: "high",
+      });
+    }
+    if (pendingCount > 0) {
+      rentalAttentionItems.push({
+        id: "rental_pending_approvals",
+        kind: "pending_reservations",
+        title: `${pendingCount} pending rental approval${pendingCount === 1 ? "" : "s"}`,
+        description: "Booking requests waiting for confirmation.",
+        count: pendingCount,
+        href: `/dashboard/org/${organizerId}/rentals?status=pending`,
+        actionLabel: "Review bookings",
+        priority: "high",
+      });
+    }
+    rentalAttentionItems.push(
+      ...attentionItems.filter((item) => !["pending_orders", "overdue_orders", "pending_reservations"].includes(item.kind))
+    );
+
+    const utilization = fleetSize > 0 ? Math.round((outOnRental / fleetSize) * 100) : 0;
+    const hasReviewsFeature = (capabilities as readonly string[]).includes("REVIEWS");
+
+    return (
+      <OverviewShell
+        workspaceName={org.name}
+        wide
+        header={
+          <EntityHeader
+            name={primaryBusiness.name}
+            pageTitle={tOverview("title")}
+            statusBadge={foodStatusLabel}
+            statusTone={foodStatusTone}
+            currentPeriod={periodRange.kind}
+            timezone={siteTimezone}
+            from={periodValue.from}
+            to={periodValue.to}
+            refreshLabel={tOverview("foodOverview.refreshOverview")}
+            primaryAction={canManage ? {
+              href: fleetSize === 0
+                ? `/dashboard/org/${organizerId}/fleet/new`
+                : `/dashboard/org/${organizerId}/rentals`,
+              label: fleetSize === 0 ? "Add Vehicle" : "All Bookings",
+            } : undefined}
+          />
+        }
+      >
+        <div className="pb-6">
+          <RentalOverview
+            organizerId={organizerId}
+            businessName={primaryBusiness.name}
+            timezone={siteTimezone}
+            periodRangeLabel={periodRangeLabel}
+            attentionItems={rentalAttentionItems}
+            checklistSteps={checklistSteps}
+            canManage={canManage}
+            hasReviewsFeature={hasReviewsFeature}
+            websiteSlug={primaryWebsite?.slug ?? null}
+            websitePublished={primaryWebsite?.status === "published"}
+            revenueMetrics={revenueMetrics}
+            fleetSize={fleetSize}
+            availableNow={availableNow}
+            outOnRental={outOnRental}
+            maintenanceCount={maintenanceCount}
+            pendingCount={pendingCount}
+            pickupsTodayCount={pickupsTodayCount}
+            returnsTodayCount={returnsTodayCount}
+            utilization={utilization}
+            outstandingBalances={outstandingBalances}
+            outOnRentalSeries={outOnRentalSeries}
+            days={salesAnalyticsDays}
+            revenue7dByCurrency={revenue7dByCurrency}
+            revenueToday={revenueToday}
+            revenueYesterday={revenueYesterday}
+            revenue7d={revenue7d}
+            revenueThisMonth={revenueThisMonth}
+            methodBreakdown={methodBreakdown}
+            bookingsCreatedInPeriod={bookingsCreatedInPeriod}
+            pickupsInPeriod={pickupsInPeriod}
+            returnsInPeriod={returnsInPeriod}
+            todayPickups={todayPickups}
+            todayReturns={todayReturns}
+          />
+        </div>
+      </OverviewShell>
+    );
+  }
+
   return (
     <OverviewShell
       workspaceName={org.name}
@@ -1140,7 +1553,7 @@ export default async function OrgOverviewPage({
         />
       }
     >
-      <div className="space-y-6 px-4 pb-8 sm:px-6 lg:px-8">
+      <div className="space-y-6 pb-6">
       {/* 1. Needs Attention */}
       {attentionItems.length > 0 && (
         <AttentionCard

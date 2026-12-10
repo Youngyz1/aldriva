@@ -263,29 +263,29 @@ function MetricTile({
       transition={reduceMotion ? { duration: 0 } : { duration: 0.32, delay: index * 0.04 }}
       className={`flex min-h-34 flex-col justify-between rounded-[22px] border p-4 sm:p-5 ${tileTone}`}
     >
-      <p className={`text-sm font-medium ${mutedTone}`}>{label}</p>
+      <p className={`text-sm font-medium leading-snug ${mutedTone}`}>{label}</p>
       {unavailable ? (
         <p className="mt-3 text-3xl font-semibold tracking-tight">—</p>
       ) : count ? (
-        <div className="mt-3 flex items-end justify-between gap-3">
+        <div className="mt-3 flex items-end justify-between gap-2">
           <div className="min-w-0">
-            <p className="text-3xl font-semibold leading-none tracking-tight tabular-nums">
+            <p className="text-2xl sm:text-3xl font-semibold leading-none tracking-tight tabular-nums">
               <CountUpMetric value={count.current} format="count" className="tabular-nums" />
             </p>
             <div className="mt-2.5 min-h-5">
               <DeltaLabel current={count.current} previous={count.previous} tone={tone} />
             </div>
           </div>
-          {renderChart(count.series)}
+          <div className="hidden sm:block shrink-0">{renderChart(count.series)}</div>
         </div>
       ) : values && values.length > 0 ? (
         <div className="mt-3 space-y-2.5">
           {values.map((entry, entryIdx) => (
-            <div key={entry.currency} className="flex items-end justify-between gap-3">
+            <div key={entry.currency} className="flex items-end justify-between gap-2">
               <div className="min-w-0 flex-1">
-                <div className="flex items-baseline gap-2">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                   <span className={`text-xs font-medium ${mutedTone}`}>{entry.currency}</span>
-                  <p className="truncate text-2xl font-semibold leading-tight tracking-tight tabular-nums">
+                  <p className="whitespace-nowrap text-xl sm:text-2xl font-semibold leading-tight tracking-tight tabular-nums">
                     <CountUpMetric value={entry.current} format="money" currency={entry.currency} />
                   </p>
                 </div>
@@ -293,7 +293,7 @@ function MetricTile({
                   <DeltaLabel current={entry.current} previous={entry.previous} tone={tone} />
                 </div>
               </div>
-              {entryIdx === 0 && renderChart(entry.series)}
+              {entryIdx === 0 && <div className="hidden sm:block shrink-0">{renderChart(entry.series)}</div>}
             </div>
           ))}
         </div>

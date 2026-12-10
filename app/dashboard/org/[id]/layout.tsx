@@ -243,7 +243,7 @@ export default async function OrgDashboardLayout({
           </div>
         )}
         <OrgApprovalBanner approvalState={approvalState} />
-        <div className="mx-auto max-w-6xl px-4 pt-4 sm:px-6 lg:px-8 pb-[calc(var(--bottom-bar-h)+1.5rem)] lg:pb-6 has-[[data-ai-fullscreen]]:max-w-none has-[[data-ai-fullscreen]]:w-full has-[[data-ai-fullscreen]]:flex-1 has-[[data-ai-fullscreen]]:min-h-0 has-[[data-ai-fullscreen]]:flex has-[[data-ai-fullscreen]]:flex-col has-[[data-ai-fullscreen]]:p-0 has-[[data-ai-fullscreen]]:pb-[calc(var(--bottom-bar-h)+env(safe-area-inset-bottom))] lg:has-[[data-ai-fullscreen]]:pb-0">
+        <div className="w-full px-3 pt-4 sm:px-5 lg:px-6 pb-[calc(var(--bottom-bar-h)+1.5rem)] lg:pb-6 has-[[data-ai-fullscreen]]:max-w-none has-[[data-ai-fullscreen]]:w-full has-[[data-ai-fullscreen]]:flex-1 has-[[data-ai-fullscreen]]:min-h-0 has-[[data-ai-fullscreen]]:flex has-[[data-ai-fullscreen]]:flex-col has-[[data-ai-fullscreen]]:p-0 has-[[data-ai-fullscreen]]:pb-[calc(var(--bottom-bar-h)+env(safe-area-inset-bottom))] lg:has-[[data-ai-fullscreen]]:pb-0">
           {children}
         </div>
         <DashboardBottomBar

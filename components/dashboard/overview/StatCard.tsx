@@ -74,8 +74,8 @@ export function StatCard({
 
   const content = (
     <div className={`min-h-[116px] flex flex-col justify-between rounded-[22px] border p-4 sm:p-5 transition-colors ${tileTone}`}>
-      <div className="flex items-center justify-between gap-1">
-        <span className={`text-sm font-medium truncate ${mutedTone}`}>
+      <div className="flex items-start justify-between gap-1">
+        <span className={`text-sm font-medium leading-snug ${mutedTone}`}>
           {label}
         </span>
         {currenciesExtra > 0 && (
