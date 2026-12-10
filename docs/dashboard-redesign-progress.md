@@ -23,7 +23,7 @@ Branch: `feature/dashboard-redesign`
 - [x] `app/dashboard/org/[id]/overview/page.tsx` (unified Corbel-inspired look for ALL businesses — orders, reservations, rentals/fleet, services, products, events, fundraisers, generic — preserving each business's own data, sections, actions, and permissions)
 
 ## Phase 3: Organization Workspace Pages (`app/dashboard/org/[id]/*`)
-- [ ] `orders/page.tsx`
+- [x] `orders/page.tsx` (and `OrdersClient.tsx`, `OrdersFilterTabs.tsx`)
 - [ ] `reservations/page.tsx`
 - [ ] `bookings/page.tsx`
 - [ ] `kitchen/page.tsx`

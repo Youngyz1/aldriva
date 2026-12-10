@@ -217,8 +217,8 @@ export default async function OrdersPage({
     <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-semibold text-zinc-900 tracking-tight">{t("title")}</h1>
-          <p className="mt-1 text-sm text-zinc-500">{t("subtitle")}</p>
+          <h1 className="text-2xl sm:text-3xl font-semibold text-foreground tracking-tight">{t("title")}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{t("subtitle")}</p>
         </div>
       </div>
 
