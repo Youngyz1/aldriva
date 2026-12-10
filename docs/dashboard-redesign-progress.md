@@ -27,9 +27,9 @@ Branch: `feature/dashboard-redesign`
 - [x] `reservations/page.tsx` (and `ReservationsClient.tsx`)
 - [x] `bookings/page.tsx` (and `BookingsClient.tsx`)
 - [ ] `kitchen/page.tsx`
-- [ ] `menu/page.tsx`
-- [ ] `tables/page.tsx`
-- [ ] `promotions/page.tsx`
+- [x] `menu/page.tsx`
+- [x] `tables/page.tsx`
+- [x] `promotions/page.tsx`
 - [ ] `analytics/page.tsx`
 - [ ] `rentals/page.tsx`, `rentals/[bookingId]/page.tsx`, `rentals/settings/page.tsx`
 - [ ] `fleet/page.tsx`, `fleet/new/page.tsx`, `fleet/categories/page.tsx`, `fleet/[vehicleId]/page.tsx`
