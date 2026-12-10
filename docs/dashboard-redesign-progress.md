@@ -38,7 +38,7 @@ Branch: `feature/dashboard-redesign`
 - [ ] `inventory/page.tsx`, `inventory/locations/page.tsx`, `inventory/[itemId]/page.tsx`
 - [ ] `pos/page.tsx`, `pos/register/[registerId]/page.tsx`, `pos/shifts/page.tsx`, `pos/shifts/[shiftId]/page.tsx`, `pos/settings/page.tsx`, `pos/import/page.tsx`
 - [x] `events/page.tsx`
-- [ ] `fundraisers/page.tsx`
+- [x] `fundraisers/page.tsx`
 - [ ] `reviews/page.tsx`
 - [ ] `gallery/page.tsx`
 - [ ] `blog/page.tsx`
