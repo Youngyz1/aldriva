@@ -44,6 +44,7 @@ export default async function OrgPosShiftDetailPage({
       businessId={activeBusiness.id}
       detail={res.data}
       backHref={`/dashboard/org/${organizerId}/pos/shifts?business=${activeBusiness.id}`}
+      canRefund={res.data.canRefund}
     />
   );
 }

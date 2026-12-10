@@ -32,6 +32,7 @@ export type ShiftReportRaw = {
   differenceReason: string | null;
   openedAt: string;
   closedAt: string;
+  cashierName: string | null;
 };
 
 export type ShiftReportRowBase = {
@@ -43,6 +44,7 @@ export type ShiftReportRowBase = {
   currency: string;
   openedAt: string;
   closedAt: string;
+  cashierName: string | null;
 };
 
 export type ShiftReportRowWithCash = ShiftReportRowBase & {
@@ -77,6 +79,7 @@ export function shiftRowView(raw: ShiftReportRaw, includeCash: boolean): ShiftRe
     currency: raw.currency,
     openedAt: formatReceiptDate(raw.openedAt) ?? raw.openedAt,
     closedAt: formatReceiptDate(raw.closedAt) ?? raw.closedAt,
+    cashierName: raw.cashierName,
   };
   if (!includeCash) return base;
   return {
@@ -154,6 +157,9 @@ export function sumPaymentsByMethod(
 export type CashStatementInput = {
   openingFloatMinor: string;
   cashSalesMinor: string;
+  cashRefundsMinor?: string;
+  cashPayInsMinor?: string;
+  cashPayOutsMinor?: string;
   expectedCashMinor: string;
   countedCashMinor: string | null;
 };
@@ -161,17 +167,48 @@ export type CashStatementInput = {
 export type CashStatement = {
   openingFloat: string;
   cashSales: string;
+  cashRefunds: string;
+  cashPayIns: string;
+  cashPayOuts: string;
   expectedCash: string;
   countedCash: string | null;
   expectedMatchesComputed: boolean;
 };
 
+export type CashierNameLookup = {
+  byStaffMemberId: ReadonlyMap<string, string>;
+  byAuthUserId: ReadonlyMap<string, string>;
+};
+
+export function resolveShiftCashierName(input: {
+  canManage: boolean;
+  staffMemberId: string | null;
+  cashierUserId: string;
+  lookup: CashierNameLookup;
+}): string | null {
+  if (!input.canManage) return null;
+  const staffId = input.staffMemberId;
+  if (staffId) {
+    const byStaff = input.lookup.byStaffMemberId.get(staffId);
+    if (typeof byStaff === "string" && byStaff.trim().length > 0) return byStaff;
+  }
+  const byAuth = input.lookup.byAuthUserId.get(input.cashierUserId);
+  if (typeof byAuth === "string" && byAuth.trim().length > 0) return byAuth;
+  return null;
+}
+
 export function cashStatement(input: CashStatementInput, currency: string): CashStatement {
-  const computed = (BigInt(input.openingFloatMinor) + BigInt(input.cashSalesMinor)).toString();
+  const refunds = input.cashRefundsMinor ?? "0";
+  const payIns = input.cashPayInsMinor ?? "0";
+  const payOuts = input.cashPayOutsMinor ?? "0";
+  const computed = (BigInt(input.openingFloatMinor) + BigInt(input.cashSalesMinor) - BigInt(refunds) + BigInt(payIns) - BigInt(payOuts)).toString();
   const expectedMatchesComputed = computed === input.expectedCashMinor;
   return {
     openingFloat: formatMinorForDisplay(input.openingFloatMinor, currency) ?? `${input.openingFloatMinor} ${currency}`,
     cashSales: formatMinorForDisplay(input.cashSalesMinor, currency) ?? `${input.cashSalesMinor} ${currency}`,
+    cashRefunds: formatMinorForDisplay(refunds, currency) ?? `${refunds} ${currency}`,
+    cashPayIns: formatMinorForDisplay(payIns, currency) ?? `${payIns} ${currency}`,
+    cashPayOuts: formatMinorForDisplay(payOuts, currency) ?? `${payOuts} ${currency}`,
     expectedCash: formatMinorForDisplay(input.expectedCashMinor, currency) ?? `${input.expectedCashMinor} ${currency}`,
     countedCash: input.countedCashMinor === null
       ? null

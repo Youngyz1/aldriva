@@ -32,7 +32,7 @@ export async function getPosPermissions(
   branchId: string | null = null,
 ): Promise<PosPermissions> {
   const supabase = await createSupabaseServer();
-  const [canView, canSell, canShiftOpen, canShiftClose, canShiftManage, canSalesViewOwn, canSalesViewAll, canDiscountOverride, canPriceOverride, canCustomItem, canManageRes] =
+  const [canView, canSell, canShiftOpen, canShiftClose, canShiftManage, canSalesViewOwn, canSalesViewAll, canDiscountOverride, canPriceOverride, canCustomItem, canCashMovement, canManageRes] =
     await Promise.all([
       holds(supabase, businessId, "pos.view", branchId),
       holds(supabase, businessId, "pos.sell", branchId),
@@ -44,6 +44,7 @@ export async function getPosPermissions(
       holds(supabase, businessId, "pos.discount.override", branchId),
       holds(supabase, businessId, "pos.price.override", branchId),
       holds(supabase, businessId, "pos.custom_item", branchId),
+      holds(supabase, businessId, "pos.cash.movement", branchId),
       supabase.rpc("pos_can_manage", { p_business_id: businessId, p_branch_id: branchId }),
     ]);
   const canManage = !canManageRes.error && canManageRes.data === true;
@@ -58,6 +59,7 @@ export async function getPosPermissions(
     canDiscountOverride,
     canPriceOverride,
     canCustomItem,
+    canCashMovement,
     canManage,
   };
 }

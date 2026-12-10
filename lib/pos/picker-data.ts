@@ -2,7 +2,7 @@ import "server-only";
 
 import { getPosSettings, type PosSettings } from "@/lib/actions/pos-settings";
 import { listPosRegisterFormOptions, listPosRegisters } from "@/lib/actions/pos-registers";
-import { listBusyPosRegisterIds, listMyOpenPosShifts } from "@/lib/actions/pos-shifts";
+import { listBusyPosRegisterIds, listMyOpenPosShifts, listOpenPosShiftsForManager, type OpenPosShiftManagerRow } from "@/lib/actions/pos-shifts";
 import { getPosPermissions } from "@/lib/staff/pos-access-server";
 import type { PosPermissions, PosRegister, PosRegisterFormOptions, PosShift } from "@/lib/pos/types";
 
@@ -14,6 +14,7 @@ export type PosPickerData = {
   permissions: PosPermissions;
   formOptions: PosRegisterFormOptions | null;
   loadErrorKey: string | null;
+  managerOpenShifts: OpenPosShiftManagerRow[];
 };
 
 const EMPTY_PERMISSIONS: PosPermissions = {
@@ -27,6 +28,7 @@ const EMPTY_PERMISSIONS: PosPermissions = {
   canDiscountOverride: false,
   canPriceOverride: false,
   canCustomItem: false,
+  canCashMovement: false,
   canManage: false,
 };
 
@@ -34,12 +36,13 @@ export async function loadPosPickerData(businessId: string): Promise<PosPickerDa
   try {
     const permissions = await getPosPermissions(businessId);
 
-    const [settingsRes, registersRes, shiftsRes, busyRes, formOptionsRes] = await Promise.all([
+    const [settingsRes, registersRes, shiftsRes, busyRes, formOptionsRes, managerShiftsRes] = await Promise.all([
       getPosSettings(businessId),
       listPosRegisters(businessId),
       listMyOpenPosShifts({ businessId }),
       listBusyPosRegisterIds({ businessId }),
       permissions.canManage ? listPosRegisterFormOptions(businessId) : Promise.resolve(null),
+      listOpenPosShiftsForManager({ businessId }),
     ]);
 
     let loadErrorKey: string | null = null;
@@ -65,6 +68,8 @@ export async function loadPosPickerData(businessId: string): Promise<PosPickerDa
       }
     }
 
+    const managerOpenShifts = managerShiftsRes.success ? managerShiftsRes.data : [];
+
     return {
       settings,
       registers,
@@ -73,6 +78,7 @@ export async function loadPosPickerData(businessId: string): Promise<PosPickerDa
       permissions,
       formOptions,
       loadErrorKey,
+      managerOpenShifts,
     };
   } catch {
     console.error("[loadPosPickerData] unexpected failure");
@@ -84,6 +90,7 @@ export async function loadPosPickerData(businessId: string): Promise<PosPickerDa
       permissions: EMPTY_PERMISSIONS,
       formOptions: null,
       loadErrorKey: "generic_error",
+      managerOpenShifts: [],
     };
   }
 }

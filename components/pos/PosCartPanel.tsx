@@ -1,6 +1,7 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,6 +29,9 @@ type Props = {
 
 export function PosCartPanel({ cart, settings, dispatch, locked, canDiscount, canPriceOverride, onClear }: Props) {
   const t = useTranslations("Pos");
+  const locale = useLocale();
+  const fr = locale === "fr";
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const preview = previewCart(cart, settings);
   const trimmedTaxLabel = settings.taxLabel?.trim() ?? "";
   const usePlainTaxLabel = isDefaultTaxLabel(settings.taxLabel);
@@ -132,36 +136,60 @@ export function PosCartPanel({ cart, settings, dispatch, locked, canDiscount, ca
                   </div>
                 </div>
 
-                {canDiscount && !isCustom ? (
-                  <div className="space-y-2">
-                    <Label htmlFor={`discount-${line.lineId}`}>{t("adjDiscountLabel")}</Label>
-                    <Input
-                      id={`discount-${line.lineId}`}
-                      value={line.discountText ?? ""}
-                      onChange={(e) => dispatch({ type: "SET_DISCOUNT", lineId: line.lineId, text: e.target.value })}
-                      inputMode="decimal"
-                      autoComplete="off"
-                      className="h-12"
-                      disabled={locked}
-                    />
-                  </div>
-                ) : null}
-
-                {canPriceOverride ? (
-                  <div className="space-y-2">
-                    <Label htmlFor={`price-${line.lineId}`}>{t("adjPriceLabel")}</Label>
-                    <Input
-                      id={`price-${line.lineId}`}
-                      value={line.priceText ?? ""}
-                      onChange={(e) => dispatch({ type: "SET_PRICE", lineId: line.lineId, text: e.target.value })}
-                      inputMode="decimal"
-                      autoComplete="off"
-                      className="h-12"
-                      placeholder={pricePlaceholder}
-                      disabled={locked}
-                    />
-                  </div>
-                ) : null}
+                {(() => {
+                  const hasAppliedDiscount = !!(line.discountText && line.discountText.trim()) || !!(line.discountMinor && line.discountMinor !== "0");
+                  const hasAppliedPrice = !!(line.priceText && line.priceText.trim()) || !!(line.priceOverrideMinor && line.priceOverrideMinor !== "0");
+                  const hasAdjustments = canDiscount && !isCustom || canPriceOverride;
+                  const showAdj = !!expanded[line.lineId] || hasAppliedDiscount || hasAppliedPrice;
+                  if (!hasAdjustments) return null;
+                  return (
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        className="min-h-11 text-sm font-medium text-zinc-700 underline underline-offset-2"
+                        onClick={() => setExpanded((prev) => ({ ...prev, [line.lineId]: !showAdj }))}
+                        aria-expanded={showAdj}
+                        aria-controls={`adj-${line.lineId}`}
+                      >
+                        {showAdj ? (fr ? "Masquer les ajustements" : "Hide adjustments") : (fr ? "Remise / prix" : "Discount / price")}
+                        {(hasAppliedDiscount || hasAppliedPrice) && !showAdj ? (fr ? " (appliqué)" : " (applied)") : ""}
+                      </button>
+                      {showAdj ? (
+                        <div id={`adj-${line.lineId}`} className="space-y-3">
+                          {canDiscount && !isCustom ? (
+                            <div className="space-y-2">
+                              <Label htmlFor={`discount-${line.lineId}`}>{t("adjDiscountLabel")}</Label>
+                              <Input
+                                id={`discount-${line.lineId}`}
+                                value={line.discountText ?? ""}
+                                onChange={(e) => dispatch({ type: "SET_DISCOUNT", lineId: line.lineId, text: e.target.value })}
+                                inputMode="decimal"
+                                autoComplete="off"
+                                className="h-12 min-h-11"
+                                disabled={locked}
+                              />
+                            </div>
+                          ) : null}
+                          {canPriceOverride ? (
+                            <div className="space-y-2">
+                              <Label htmlFor={`price-${line.lineId}`}>{t("adjPriceLabel")}</Label>
+                              <Input
+                                id={`price-${line.lineId}`}
+                                value={line.priceText ?? ""}
+                                onChange={(e) => dispatch({ type: "SET_PRICE", lineId: line.lineId, text: e.target.value })}
+                                inputMode="decimal"
+                                autoComplete="off"
+                                className="h-12 min-h-11"
+                                placeholder={pricePlaceholder}
+                                disabled={locked}
+                              />
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })()}
 
                 {!qtyOk ? <p className="text-sm text-red-600" role="alert">{t("cartQtyInvalid")}</p> : null}
                 {linePreview?.adjustmentIssue === "invalid_adjustment" ? (

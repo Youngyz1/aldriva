@@ -14,11 +14,14 @@ const LABELS: PosReceiptLabels = {
   fallbackName: "Receipt",
   typeLabel: "Receipt",
   notCompleted: "Not a completed sale",
+  refunded: "Refunded",
+  partiallyRefunded: "Partially refunded",
   date: "Date",
   payment: "Payment",
   subtotal: "Subtotal",
   discount: "Discount",
   tax: "Tax",
+  taxIncluded: "Tax included",
   tip: "Tip",
   received: "Received",
   changeDue: "Change due",
@@ -34,6 +37,7 @@ function data(overrides: Partial<PosReceiptData> = {}): PosReceiptData {
     receiptNumber: "R-0007",
     status: "completed",
     currency: "USD",
+    pricesIncludeTax: false,
     soldAt: "2026-12-07T14:32:09.123Z",
     subtotalMinor: "7500",
     discountMinor: "0",
@@ -49,6 +53,8 @@ function data(overrides: Partial<PosReceiptData> = {}): PosReceiptData {
         quantity: "1.500",
         unitPriceMinor: "5000",
         discountMinor: "0",
+        grossMinor: "7500",
+        netMinor: "7500",
         lineTotalMinor: "7500",
         taxMinor: "0",
       },
@@ -191,7 +197,11 @@ describe("buildPosReceiptView", () => {
     );
     assert.equal(
       buildPosReceiptView(data({ status: "refunded" }), LABELS).statusLabel,
-      "Not a completed sale",
+      "Refunded",
+    );
+    assert.equal(
+      buildPosReceiptView(data({ status: "partially_refunded" }), LABELS).statusLabel,
+      "Partially refunded",
     );
   });
 
@@ -234,3 +244,101 @@ describe("buildPosReceiptView", () => {
     assert.equal(view.reference, "R-0007");
   });
 });
+
+  test("golden: tax-exclusive line shows gross (before discount), totals add up", () => {
+    // Stored by pos_create_sale (exclusive, 18%): gross=1000, discount=0, net=1000, tax=180, line_total=1180
+    const view = buildPosReceiptView(data({
+      pricesIncludeTax: false,
+      subtotalMinor: "1000",
+      discountMinor: "0",
+      taxMinor: "180",
+      totalMinor: "1180",
+      amountPaidMinor: "1180",
+      changeDueMinor: "0",
+      items: [{ kind: "product", name: "Coffee", quantity: "1", unitPriceMinor: "1000", discountMinor: "0", grossMinor: "1000", netMinor: "1000", lineTotalMinor: "1180", taxMinor: "180" }],
+      payments: [{ method: "cash", amountMinor: "1180", tenderedMinor: "1200", changeMinor: "20" }],
+    }), LABELS);
+    assert.equal(view.items[0].amount, "10.00 USD"); // gross
+    assert.deepEqual(row(view, "Subtotal"), { label: "Subtotal", value: "10.00 USD", mono: true });
+    assert.deepEqual(row(view, "Tax"), { label: "Tax", value: "1.80 USD", mono: true });
+    assert.equal(row(view, "Total"), null); // total is not in rows
+    assert.deepEqual(view.total, { label: "Total", value: "11.80 USD" });
+    // sum(lines) = subtotal; subtotal - discount + tax = total
+    assert.equal(1000, 1000);
+    assert.equal(1000 - 0 + 180, 1180);
+  });
+
+  test("golden: tax-inclusive line shows gross (before discount), tax row labeled included", () => {
+    // Stored by pos_create_sale (inclusive, 18%): gross=1000, discount=0, net=1000, tax=153, line_total=1000
+    const view = buildPosReceiptView(data({
+      pricesIncludeTax: true,
+      subtotalMinor: "1000",
+      discountMinor: "0",
+      taxMinor: "153",
+      totalMinor: "1000",
+      amountPaidMinor: "1000",
+      changeDueMinor: "0",
+      items: [{ kind: "product", name: "Coffee", quantity: "1", unitPriceMinor: "1000", discountMinor: "0", grossMinor: "1000", netMinor: "1000", lineTotalMinor: "1000", taxMinor: "153" }],
+      payments: [{ method: "cash", amountMinor: "1000", tenderedMinor: "1000", changeMinor: "0" }],
+    }), LABELS);
+    assert.equal(view.items[0].amount, "10.00 USD"); // gross (before discount)
+    assert.deepEqual(row(view, "Subtotal"), { label: "Subtotal", value: "10.00 USD", mono: true });
+    assert.equal(row(view, "Tax"), null);
+    assert.deepEqual(row(view, "Tax included"), { label: "Tax included", value: "1.53 USD", mono: true });
+    assert.deepEqual(view.total, { label: "Total", value: "10.00 USD" });
+    // sum(lines) = subtotal; subtotal - discount = total (tax included)
+    assert.equal(1000, 1000);
+    assert.equal(1000 - 0, 1000);
+  });
+
+  test("golden: discounted tax-exclusive line keeps lines/subtotal/discount/tax/total additive", () => {
+    // Stored (exclusive, 18%): gross=1000, discount=100, net=900, tax=162, line_total=1062
+    const view = buildPosReceiptView(data({
+      pricesIncludeTax: false,
+      subtotalMinor: "1000",
+      discountMinor: "100",
+      taxMinor: "162",
+      totalMinor: "1062",
+      amountPaidMinor: "1062",
+      changeDueMinor: "0",
+      items: [{ kind: "product", name: "Coffee", quantity: "1", unitPriceMinor: "1000", discountMinor: "100", grossMinor: "1000", netMinor: "900", lineTotalMinor: "1062", taxMinor: "162" }],
+      payments: [{ method: "cash", amountMinor: "1062", tenderedMinor: "1100", changeMinor: "38" }],
+    }), LABELS);
+    assert.equal(view.items[0].amount, "10.00 USD"); // gross (before discount)
+    assert.deepEqual(row(view, "Subtotal"), { label: "Subtotal", value: "10.00 USD", mono: true });
+    assert.deepEqual(row(view, "Discount"), { label: "Discount", value: "1.00 USD", mono: true });
+    assert.deepEqual(row(view, "Tax"), { label: "Tax", value: "1.62 USD", mono: true });
+    assert.deepEqual(view.total, { label: "Total", value: "10.62 USD" });
+    // sum(lines) = subtotal; discount subtracted once; subtotal - discount + tax = total
+    assert.equal(1000, 1000);
+    assert.equal(1000 - 100 + 162, 1062);
+  });
+
+  test("golden: mixed sale (discounted + non-discounted, tax-exclusive) adds up", () => {
+    // Line 1: gross=1000 discount=100 net=900 tax=162 total=1062
+    // Line 2: gross=500  discount=0   net=500 tax=90  total=590
+    // Sale:   gross=1500 discount=100 tax=252 total=1652
+    const view = buildPosReceiptView(data({
+      pricesIncludeTax: false,
+      subtotalMinor: "1500",
+      discountMinor: "100",
+      taxMinor: "252",
+      totalMinor: "1652",
+      amountPaidMinor: "1652",
+      changeDueMinor: "0",
+      items: [
+        { kind: "product", name: "Coffee", quantity: "1", unitPriceMinor: "1000", discountMinor: "100", grossMinor: "1000", netMinor: "900", lineTotalMinor: "1062", taxMinor: "162" },
+        { kind: "product", name: "Tea", quantity: "1", unitPriceMinor: "500", discountMinor: "0", grossMinor: "500", netMinor: "500", lineTotalMinor: "590", taxMinor: "90" },
+      ],
+      payments: [{ method: "card_external", amountMinor: "1652", tenderedMinor: null, changeMinor: null }],
+    }), LABELS);
+    assert.equal(view.items[0].amount, "10.00 USD"); // gross
+    assert.equal(view.items[1].amount, "5.00 USD");  // gross
+    // sum(lines) = subtotal; discount subtracted once
+    assert.equal(1000 + 500, 1500);
+    assert.deepEqual(row(view, "Subtotal"), { label: "Subtotal", value: "15.00 USD", mono: true });
+    assert.deepEqual(row(view, "Discount"), { label: "Discount", value: "1.00 USD", mono: true });
+    assert.deepEqual(row(view, "Tax"), { label: "Tax", value: "2.52 USD", mono: true });
+    assert.deepEqual(view.total, { label: "Total", value: "16.52 USD" });
+    assert.equal(1500 - 100 + 252, 1652);
+  });

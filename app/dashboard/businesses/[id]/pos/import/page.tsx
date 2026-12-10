@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { assertCanAccessBusinessStaffArea } from "@/lib/entity-authz";
-import { getPosAccess } from "@/lib/staff/pos-access-server";
+import { getPosAccess, getPosPermissions } from "@/lib/staff/pos-access-server";
 import { PosImportFlow } from "@/components/pos/PosImportFlow";
 
 export default async function BusinessPosImportPage({
@@ -19,6 +19,9 @@ export default async function BusinessPosImportPage({
 
   const access = await getPosAccess(businessId);
   if (!access.canView) return notFound();
+  const permissions = await getPosPermissions(businessId);
+  // Import is management-only; hiding the link is not security.
+  if (!permissions.canManage) return notFound();
 
   const admin = createSupabaseAdmin();
   const { data: business } = await admin

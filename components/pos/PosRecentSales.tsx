@@ -10,12 +10,14 @@ import { formatMinorForDisplay } from "@/lib/pos/open-shift-input";
 import { formatReceiptDate } from "@/lib/pos/receipt-view";
 import { PosReceiptDialog } from "@/components/pos/PosReceiptDialog";
 import { PosVoidSaleDialog } from "@/components/pos/PosVoidSaleDialog";
+import { PosRefundSaleDialog } from "@/components/pos/PosRefundSaleDialog";
 
 type Props = {
   businessId: string;
   shiftId: string;
   refreshToken: number;
   canVoid: boolean;
+  canRefund: boolean;
 };
 
 /**
@@ -23,7 +25,7 @@ type Props = {
  * sale while it is open) reloads the last 20 sales; each row can open the
  * receipt in a dialog.
  */
-export function PosRecentSales({ businessId, shiftId, refreshToken, canVoid }: Props) {
+export function PosRecentSales({ businessId, shiftId, refreshToken, canVoid, canRefund }: Props) {
   const t = useTranslations("Pos");
   const te = useTranslations("PosErrors");
 
@@ -33,6 +35,7 @@ export function PosRecentSales({ businessId, shiftId, refreshToken, canVoid }: P
   const [sales, setSales] = useState<PosSaleSummary[]>([]);
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
   const [voidSaleId, setVoidSaleId] = useState<string | null>(null);
+  const [refundSaleId, setRefundSaleId] = useState<string | null>(null);
 
   const requestSeq = useRef(0);
 
@@ -140,6 +143,10 @@ export function PosRecentSales({ businessId, shiftId, refreshToken, canVoid }: P
                       <p className="text-sm text-zinc-900">{totalText}</p>
                       {sale.status === "voided" ? (
                         <p className="text-xs text-amber-700">{t("saleVoidedLabel")}</p>
+                      ) : sale.status === "refunded" ? (
+                        <p className="text-xs text-amber-700">{t("saleRefundedLabel")}</p>
+                      ) : sale.status === "partially_refunded" ? (
+                        <p className="text-xs text-amber-700">{t("salePartiallyRefundedLabel")}</p>
                       ) : sale.status !== "completed" ? (
                         <p className="text-xs text-amber-700">{t("receiptNotCompleted")}</p>
                       ) : null}
@@ -161,6 +168,16 @@ export function PosRecentSales({ businessId, shiftId, refreshToken, canVoid }: P
                           onClick={() => setVoidSaleId(sale.id)}
                         >
                           {t("voidSale")}
+                        </Button>
+                      ) : null}
+                      {canRefund && (sale.status === "completed" || sale.status === "partially_refunded") ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="h-12"
+                          onClick={() => setRefundSaleId(sale.id)}
+                        >
+                          {t("refundSale")}
                         </Button>
                       ) : null}
                     </div>
@@ -187,6 +204,19 @@ export function PosRecentSales({ businessId, shiftId, refreshToken, canVoid }: P
               onClose={() => setVoidSaleId(null)}
               onVoided={() => {
                 setVoidSaleId(null);
+                void loadSales();
+              }}
+            />
+          ) : null}
+
+          {refundSaleId ? (
+            <PosRefundSaleDialog
+              businessId={businessId}
+              saleId={refundSaleId}
+              open={true}
+              onClose={() => setRefundSaleId(null)}
+              onRefunded={() => {
+                setRefundSaleId(null);
                 void loadSales();
               }}
             />

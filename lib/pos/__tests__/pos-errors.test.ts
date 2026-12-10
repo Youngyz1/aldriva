@@ -28,9 +28,9 @@ function extractHintRowsFromForwardSqlFiles(migrations: string[]): HintRow[] {
 }
 
 
-test("POS_ERROR_HINTS has exactly 36 unique entries", () => {
-  assert.equal(POS_ERROR_HINTS.length, 36);
-  assert.equal(new Set(POS_ERROR_HINTS).size, 36);
+test("POS_ERROR_HINTS has exactly 38 unique entries", () => {
+  assert.equal(POS_ERROR_HINTS.length, 38);
+  assert.equal(new Set(POS_ERROR_HINTS).size, 38);
 });
 
 test("every POS_ERROR_HINTS entry maps to code=messageKey=hint", () => {
@@ -40,15 +40,15 @@ test("every POS_ERROR_HINTS entry maps to code=messageKey=hint", () => {
   }
 });
 
-test("SQL forward 300-306,321 hints are reported and required RPC hints are covered", () => {
-  const rows = extractHintRowsFromForwardSqlFiles(["300", "301", "302", "303", "304", "305", "306", "321"]);
+test("SQL forward 300-306,321,322 hints are reported and required RPC hints are covered", () => {
+  const rows = extractHintRowsFromForwardSqlFiles(["300", "301", "302", "303", "304", "305", "306", "321", "322"]);
   const fromSql = [...new Set(rows.map((r) => r.hint))].sort();
   const known = new Set<string>(POS_ERROR_HINTS);
   const missingRows = rows.filter((r) => !known.has(r.hint));
   const missingInCode = [...new Set(missingRows.map((r) => r.hint))].sort();
   const extraInCode = [...POS_ERROR_HINTS].filter((h) => !fromSql.includes(h)).sort();
 
-  console.log("POS_HINTS_FROM_SQL_300_306_321=" + JSON.stringify(fromSql));
+  console.log("POS_HINTS_FROM_SQL_300_306_321_322=" + JSON.stringify(fromSql));
   console.log("POS_HINTS_IN_CODE=" + JSON.stringify([...POS_ERROR_HINTS].sort()));
   console.log("MISSING_IN_CODE=" + JSON.stringify(missingInCode));
   console.log("MISSING_ROWS=" + JSON.stringify(missingRows));
@@ -60,6 +60,8 @@ test("SQL forward 300-306,321 hints are reported and required RPC hints are cove
     "pos_register_location_archived",
     "pos_register_location_invalid",
     "pos_void_not_allowed",
+    "pos_refund_not_allowed",
+    "pos_refund_insufficient_cash",
   ]) {
     assert.equal(known.has(required), true, `missing required mapped hint: ${required}`);
   }

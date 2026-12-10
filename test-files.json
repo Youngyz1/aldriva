@@ -458,6 +458,7 @@
   "lib/pos/__tests__/pos-cart.test.ts",
   "lib/pos/__tests__/pos-cart-preview.test.ts",
   "lib/pos/__tests__/pos-catalog-list.test.ts",
+  "lib/pos/__tests__/pos-scan-match.test.ts",
   "lib/pos/__tests__/pos-payment.test.ts",
   "lib/pos/__tests__/pos-sale-attempt.test.ts",
   "lib/pos/__tests__/pos-cart-storage.test.ts",
@@ -466,6 +467,7 @@
   "lib/pos/__tests__/pos-line-adjust.test.ts",
   "lib/pos/__tests__/pos-close-shift-input.test.ts",
   "lib/pos/__tests__/pos-shift-report.test.ts",
+  "lib/__tests__/pos-shift-cashier-name.test.cjs",
   "lib/pos/__tests__/pos-receipt.test.ts",
   "lib/pos/__tests__/pos-receipt-view.test.ts",
   "lib/pos/__tests__/pos-receipt-guards.test.ts",
@@ -478,6 +480,10 @@
   "lib/__tests__/rental-payment-choice.test.cjs",
   "lib/__tests__/item-media.test.cjs",
   "lib/__tests__/pos-void-sale-migration.test.cjs",
+  "lib/__tests__/pos-refunds-migration.test.cjs",
+  "lib/__tests__/pos-cash-movements-migration.test.cjs",
   "lib/pos/__tests__/pos-void-input.test.ts",
-  "lib/pos/__tests__/pos-void-ui.test.ts"
+  "lib/pos/__tests__/pos-void-ui.test.ts",
+  "lib/pos/__tests__/pos-refund-ui.test.ts",
+  "lib/pos/__tests__/pos-cash-movement-ui.test.ts"
 ]
