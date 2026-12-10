@@ -3,6 +3,9 @@ import { getDashboardContext } from "@/lib/dashboard-context";
 import { getMyThingsData } from "@/lib/my-things";
 import { MyThingsView } from "@/components/dashboard/MyThingsView";
 import { createSupabaseServer } from "@/lib/supabase-server";
+import { getPosAccess } from "@/lib/staff/pos-access-server";
+import { getRolesAccess } from "@/lib/staff/roles-access-server";
+import { isCashierOnlyLanding } from "@/lib/pos/scan-match";
 
 export default async function DashboardPage() {
   const ctx = await getDashboardContext();
@@ -14,7 +17,7 @@ export default async function DashboardPage() {
   const { sections, hasAny, accountData } = await getMyThingsData(ctx);
 
   // Staff-only landing: a user with nothing of their own here (no organizer,
-  // no business) but an active staff record goes straight to the staff area.
+  // no business) but an active staff record goes to the right area.
   // Anyone who owns or manages something is never redirected. Uses the
   // caller's own session; staff_members' self-read policy allows this lookup.
   if (!hasAny) {
@@ -26,7 +29,25 @@ export default async function DashboardPage() {
       .eq("status", "active")
       .limit(1);
     const businessId = staffRows?.[0]?.business_id;
-    if (businessId) redirect(`/dashboard/businesses/${businessId}/staff`);
+    if (businessId) {
+      // Cashier-only: POS access but no roles/workforce management view.
+      // Owners/managers/multi-role users keep the normal staff landing.
+      let cashierOnly = false;
+      try {
+        const [pos, roles] = await Promise.all([
+          getPosAccess(businessId),
+          getRolesAccess(businessId, false),
+        ]);
+        cashierOnly = isCashierOnlyLanding({ canViewPos: pos.canView, canViewRoles: roles.canView });
+      } catch {
+        cashierOnly = false;
+      }
+      redirect(
+        cashierOnly
+          ? `/dashboard/businesses/${businessId}/pos`
+          : `/dashboard/businesses/${businessId}/staff`
+      );
+    }
   }
 
   return (

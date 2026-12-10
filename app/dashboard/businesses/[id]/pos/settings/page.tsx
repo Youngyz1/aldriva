@@ -37,6 +37,9 @@ export default async function BusinessPosSettingsPage({
   if (!access.canView) return notFound();
 
   const permissions = await getPosPermissions(businessId);
+  // Settings are management-only; hiding the link is not security.
+  if (!permissions.canManage) return notFound();
+
   const [settingsResult, currencyLocked] = await Promise.all([
     getPosSettings(businessId),
     isPosCurrencyLocked(businessId),

@@ -39,6 +39,7 @@ export default async function BusinessPosPage({
       importHref={`/dashboard/businesses/${id}/pos/import`}
       registerBasePath={`/dashboard/businesses/${id}/pos/register`}
       registerQuery=""
+      managerOpenShifts={data.managerOpenShifts}
     />
   );
 }
