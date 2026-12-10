@@ -20,7 +20,7 @@ Branch: `feature/dashboard-redesign`
 - [x] `components/dashboard/overview/SalesAnalyticsSection.tsx` (`rounded-[22px]`)
 
 ## Phase 2: Overview for All Businesses
-- [ ] `app/dashboard/org/[id]/overview/page.tsx` (unified Corbel-inspired look for ALL businesses — orders, reservations, rentals/fleet, services, products, events, fundraisers, generic — preserving each business's own data, sections, actions, and permissions)
+- [x] `app/dashboard/org/[id]/overview/page.tsx` (unified Corbel-inspired look for ALL businesses — orders, reservations, rentals/fleet, services, products, events, fundraisers, generic — preserving each business's own data, sections, actions, and permissions)
 
 ## Phase 3: Organization Workspace Pages (`app/dashboard/org/[id]/*`)
 - [ ] `orders/page.tsx`

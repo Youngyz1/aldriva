@@ -10,6 +10,7 @@
  * Resilient against missing migration 174 columns.
  */
 
+import React from "react";
 import { notFound, redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { getTranslations } from "next-intl/server";
@@ -1124,17 +1125,22 @@ export default async function OrgOverviewPage({
   return (
     <OverviewShell
       workspaceName={org.name}
+      wide
       header={
         <EntityHeader
-          name={org.name}
-          statusBadge={primaryBusiness ? hoursBadgeText : undefined}
+          name={primaryBusiness?.name ?? org.name}
+          pageTitle={tOverview("title")}
+          statusBadge={primaryBusiness ? foodStatusLabel : undefined}
+          statusTone={primaryBusiness ? foodStatusTone : "neutral"}
           currentPeriod={periodRange.kind}
           timezone={siteTimezone}
           from={periodValue.from}
           to={periodValue.to}
+          refreshLabel={tOverview("foodOverview.refreshOverview")}
         />
       }
     >
+      <div className="space-y-6 px-4 pb-8 sm:px-6 lg:px-8">
       {/* 1. Needs Attention */}
       {attentionItems.length > 0 && (
         <AttentionCard
@@ -1230,8 +1236,11 @@ export default async function OrgOverviewPage({
         }
         if (cards.length === 0) return null;
         return (
-          <div className={`grid gap-3 ${cards.length <= 2 ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4"}`}>
-            {cards}
+          <div className={`grid gap-3 sm:gap-4 ${cards.length <= 2 ? "grid-cols-2" : "grid-cols-2 xl:grid-cols-4"}`}>
+            {cards.map((card, idx) => {
+              const tone = idx === 0 ? "orange" : idx === cards.length - 1 && cards.length >= 3 ? "dark" : "neutral";
+              return <React.Fragment key={card.key ?? idx}>{React.cloneElement(card, { tone })}</React.Fragment>;
+            })}
           </div>
         );
       })()}
@@ -1265,6 +1274,7 @@ export default async function OrgOverviewPage({
         timezone={siteTimezone}
         canManage={canManage}
       />
+      </div>
     </OverviewShell>
   );
 }
