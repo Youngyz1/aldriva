@@ -3953,6 +3953,7 @@
     "noShows": "No-shows",
     "bestProducts": "Best-selling shop products",
     "bestPosItems": "Best-selling POS items",
+    "posPartialRefundNote": "Note: includes {count} partially refunded POS sale(s) at original total because partial refund amounts are not stored separately yet.",
     "lowStock": "Low stock items",
     "rentalsChartTitle": "Rental payments collected",
     "rentalsChartSubtitle": "Applied payments minus refunds in business local time",
@@ -3961,8 +3962,8 @@
     "moneyRulesTitle": "How money figures are calculated",
     "moneyRules": {
       "orders": "Order sales & average order: paid, non-cancelled orders only (unpaid and refunded orders are excluded); each currency is shown separately.",
-      "shop": "Shop sales: paid product orders only (pending, cancelled, and refunded orders are excluded); each currency is shown separately.",
-      "pos": "POS sales: completed POS sales only (voided and refunded sales are excluded); each currency is shown separately.",
+      "shop": "Shop sales: paid product orders (including paid, shipped, or completed statuses; pending, cancelled, and refunded orders are excluded); each currency is shown separately.",
+      "pos": "POS sales: completed and partially refunded POS sales (voided and fully refunded sales are excluded; partial refund amounts are not stored yet); each currency is shown separately.",
       "rentals_earned": "Rental earned: applied rental payment credits minus applied refunds within the selected period; each currency is shown separately.",
       "rentals_unpaid": "Unpaid balances: booking rental amount minus net applied payments across active/open non-cancelled rental bookings."
     }

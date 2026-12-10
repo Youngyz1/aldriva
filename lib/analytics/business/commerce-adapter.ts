@@ -136,7 +136,7 @@ export async function loadCommerceAnalytics(
               "id, product_id, product_name, quantity, total_amount, currency, status, created_at"
             )
             .in("product_id", chunk)
-            .eq("status", "paid")
+            .in("status", ["paid", "shipped", "completed"])
             .gte("created_at", windows.previousFromIso)
             .lte("created_at", windows.currentToIso)
             .order("created_at", { ascending: true })
@@ -195,6 +195,7 @@ export async function loadCommerceAnalytics(
   const posPreviousSales: Record<string, number> = {};
   let posCompletedCount = 0;
   let previousPosCompletedCount = 0;
+  let posPartiallyRefundedCount = 0;
   const currentCompletedSaleIds: Array<{ id: string; currency: string }> = [];
   const posItemStats = new Map<
     string,
@@ -208,7 +209,7 @@ export async function loadCommerceAnalytics(
         .from("pos_sales")
         .select("id, status, currency, total_minor, sold_at, created_at")
         .eq("business_id", businessId)
-        .eq("status", "completed")
+        .in("status", ["completed", "partially_refunded"])
         .gte("sold_at", windows.previousFromIso)
         .lte("sold_at", windows.currentToIso)
         .order("sold_at", { ascending: true })
@@ -228,6 +229,9 @@ export async function loadCommerceAnalytics(
 
       if (soldMs >= currentFromMs && soldMs <= currentToMs) {
         posCompletedCount += 1;
+        if (row.status === "partially_refunded") {
+          posPartiallyRefundedCount += 1;
+        }
         currentCompletedSaleIds.push({ id: row.id, currency });
         addCurrencyAmount(posCurrentSales, currency, amount);
 
@@ -363,6 +367,7 @@ export async function loadCommerceAnalytics(
     posSalesByCurrency: mergeCurrencyComparisons(posCurrentSales, posPreviousSales),
     posCompletedCount,
     previousPosCompletedCount,
+    posPartiallyRefundedCount,
     posBestItems,
     dailySeries,
     inventoryTrackedCount,

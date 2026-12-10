@@ -3953,6 +3953,7 @@
     "noShows": "Absences",
     "bestProducts": "Produits boutique les plus vendus",
     "bestPosItems": "Articles POS les plus vendus",
+    "posPartialRefundNote": "Remarque : inclut {count} vente(s) POS partiellement remboursée(s) au montant initial car les montants de remboursement partiel ne sont pas encore enregistrés séparément.",
     "lowStock": "Stock faible",
     "rentalsChartTitle": "Paiements de location encaissés",
     "rentalsChartSubtitle": "Paiements appliqués moins remboursements (heure locale)",
@@ -3961,8 +3962,8 @@
     "moneyRulesTitle": "Comment les montants sont calculés",
     "moneyRules": {
       "orders": "Ventes et panier moyen des commandes : uniquement les commandes payées et non annulées (impayées et remboursées exclues) ; chaque devise est affichée séparément.",
-      "shop": "Ventes boutique : uniquement les commandes de produits payées (en attente, annulées et remboursées exclues) ; chaque devise est affichée séparément.",
-      "pos": "Ventes POS : uniquement les ventes POS terminées (annulées et remboursées exclues) ; chaque devise est affichée séparément.",
+      "shop": "Ventes boutique : commandes de produits payées (statuts payé, expédié ou terminé inclus ; en attente, annulées et remboursées exclues) ; chaque devise est affichée séparément.",
+      "pos": "Ventes POS : ventes POS terminées et partiellement remboursées (annulées et totalement remboursées exclues ; les montants de remboursement partiel ne sont pas encore enregistrés) ; chaque devise est affichée séparément.",
       "rentals_earned": "Revenus location : paiements de location appliqués moins remboursements appliqués sur la période sélectionnée ; chaque devise est affichée séparément.",
       "rentals_unpaid": "Soldes impayés : montant de la location moins paiements nets appliqués sur les locations non annulées."
     }

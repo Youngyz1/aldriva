@@ -92,6 +92,7 @@ export interface CommerceAnalyticsData {
   posSalesByCurrency: CurrencyComparison[];
   posCompletedCount: number;
   previousPosCompletedCount: number;
+  posPartiallyRefundedCount: number;
   posBestItems: RankedMetricItem[];
   dailySeries: DailyMetricPoint[];
   inventoryTrackedCount: number;

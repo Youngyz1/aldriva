@@ -782,6 +782,14 @@ export function BusinessAnalyticsClient({
                 </h2>
               </div>
 
+              {data.commerce.posPartiallyRefundedCount > 0 ? (
+                <p className="text-xs text-amber-700 dark:text-amber-400">
+                  {t("posPartialRefundNote", {
+                    count: data.commerce.posPartiallyRefundedCount,
+                  })}
+                </p>
+              ) : null}
+
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {data.commerce.hasShop ? (
                   <RankedListCard
