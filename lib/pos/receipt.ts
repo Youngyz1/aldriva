@@ -12,9 +12,10 @@ export type PosReceiptItem = {
   quantity: string;
   unitPriceMinor: string;
   discountMinor: string;
+  grossMinor: string;
+  netMinor: string;
   lineTotalMinor: string;
   taxMinor: string;
-  netMinor: string;
 };
 
 export type PosReceiptPayment = {
@@ -89,6 +90,8 @@ function mapItem(row: unknown): PosReceiptItem | null {
   const discountMinor = moneyText(pick(record, "discountMinor", "discount_minor"));
   const lineTotalMinor = moneyText(pick(record, "lineTotalMinor", "line_total_minor"));
   const taxMinor = moneyText(pick(record, "taxMinor", "tax_minor"));
+  const grossMinorRaw = pick(record, "grossMinor", "gross_minor");
+  const grossMinor = moneyText(grossMinorRaw);
   const netMinorRaw = pick(record, "netMinor", "net_minor");
   const netMinor = moneyText(netMinorRaw);
 
@@ -96,10 +99,11 @@ function mapItem(row: unknown): PosReceiptItem | null {
     return null;
   }
 
-  // net_minor is stored since migration 301. Fallback keeps old/partial rows readable.
+  // gross_minor/net_minor stored since migration 301. Fallback keeps old/partial rows readable.
   const resolvedNetMinor = netMinor ?? lineTotalMinor;
+  const resolvedGrossMinor = grossMinor ?? resolvedNetMinor;
 
-  return { kind, name, quantity, unitPriceMinor, discountMinor, lineTotalMinor, taxMinor, netMinor: resolvedNetMinor };
+  return { kind, name, quantity, unitPriceMinor, discountMinor, grossMinor: resolvedGrossMinor, netMinor: resolvedNetMinor, lineTotalMinor, taxMinor };
 }
 
 function mapPayment(row: unknown): PosReceiptPayment | null {
