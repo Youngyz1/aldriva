@@ -26,7 +26,7 @@ Branch: `feature/dashboard-redesign`
 - [x] `orders/page.tsx` (and `OrdersClient.tsx`, `OrdersFilterTabs.tsx`)
 - [x] `reservations/page.tsx` (and `ReservationsClient.tsx`)
 - [x] `bookings/page.tsx` (and `BookingsClient.tsx`)
-- [ ] `kitchen/page.tsx`
+- [x] `kitchen/page.tsx` (and `KitchenManagementClient.tsx`)
 - [x] `menu/page.tsx`
 - [x] `tables/page.tsx`
 - [x] `promotions/page.tsx`
