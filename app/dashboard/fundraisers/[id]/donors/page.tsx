@@ -7,6 +7,7 @@ import {
   type StatsDonorRecord,
 } from "@/lib/fundraiser-dashboard";
 import DonorsClient from "./DonorsClient";
+import { FundraiserSectionTabs } from "@/components/fundraisers/FundraiserSectionTabs";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -135,7 +136,7 @@ export default async function FundraiserDonorsPage({
   // Summary metrics (from the shared stats for the fundraiser)
   const totalDonors = stats.donorCount;
   const totalGiven = stats.totalsPerCurrency[0]?.total ?? 0;
-  const avgDonorValue = totalDonors > 0 ? Math.round(totalGiven / totalDonors) : 0;
+  const avgDonorValue = totalDonors > 0 ? Math.round((totalGiven / totalDonors) * 100) / 100 : 0;
   const repeatDonors = stats.donorRecords.filter((d) => d.isRepeat).length;
 
   const metrics: DonorMetrics = {
@@ -153,16 +154,19 @@ export default async function FundraiserDonorsPage({
   const donors = allDonors.slice(from, from + PAGE_SIZE);
 
   return (
-    <DonorsClient
-      fundraiserId={id}
-      fundraiserTitle={fundraiser.title ?? "Fundraiser"}
-      donors={donors}
-      totalCount={totalCount}
-      pageSize={PAGE_SIZE}
-      currentPage={pageNum}
-      currentQ={sp.q ?? ""}
-      currentSort={sort}
-      metrics={metrics}
-    />
+    <>
+      <FundraiserSectionTabs fundraiserId={id} group="donations" />
+      <DonorsClient
+        fundraiserId={id}
+        fundraiserTitle={fundraiser.title ?? "Fundraiser"}
+        donors={donors}
+        totalCount={totalCount}
+        pageSize={PAGE_SIZE}
+        currentPage={pageNum}
+        currentQ={sp.q ?? ""}
+        currentSort={sort}
+        metrics={metrics}
+      />
+    </>
   );
 }

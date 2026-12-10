@@ -343,7 +343,7 @@ export function computeFundraiserDonationStats(
   const donorRecords = [...donorMap.values()];
   for (const rec of donorRecords) {
     const primaryCount = rec.donations.filter((x) => x.currency === primaryCurrency).length;
-    rec.avgGift = primaryCount > 0 ? Math.round(rec.totalGiven / primaryCount) : 0;
+    rec.avgGift = primaryCount > 0 ? Math.round((rec.totalGiven / primaryCount) * 100) / 100 : 0;
     rec.isRepeat = rec.donationCount > 1;
     rec.donations.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   }
@@ -398,7 +398,7 @@ export function computeFundraiserDonationStats(
     primaryCurrency,
     donationCount: counted.length,
     donorCount: donorRecords.length,
-    averageDonation: primaryCount > 0 ? Math.round(primaryTotal / primaryCount) : 0,
+    averageDonation: primaryCount > 0 ? Math.round((primaryTotal / primaryCount) * 100) / 100 : 0,
     todayAmount,
     todayCount: todayRows.length,
     dailySeries,

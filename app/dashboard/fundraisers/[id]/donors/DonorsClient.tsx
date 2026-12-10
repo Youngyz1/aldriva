@@ -43,33 +43,39 @@ function DonorAvatar({ name, isAnonymous }: { name: string; isAnonymous: boolean
 // ── Metrics strip ─────────────────────────────────────────────────────────────
 
 function MetricsStrip({ metrics }: { metrics: DonorMetrics }) {
-  const cards = [
-    { label: "Total Donors", value: metrics.totalDonors.toLocaleString(), sub: "unique supporters" },
-    { label: "Total Given", value: formatMoney(metrics.totalGiven, metrics.primaryCurrency), sub: "from all donors" },
-    { label: "Avg Donor Value", value: formatMoney(metrics.avgDonorValue, metrics.primaryCurrency), sub: "per donor" },
-    { label: "Repeat Donors", value: metrics.repeatDonors.toLocaleString(), sub: "gave more than once" },
-  ];
+  const givenDisplay =
+    metrics.totalsPerCurrency.length > 1
+      ? metrics.totalsPerCurrency.map((t) => formatMoney(t.total, t.currency)).join(" + ")
+      : formatMoney(metrics.totalGiven, metrics.primaryCurrency);
+
   return (
-    <div className="space-y-3">
-    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      {cards.map((c) => (
-        <div key={c.label} className="flex flex-col gap-1 rounded-xl border border-zinc-200 bg-white px-4 py-3">
-          <dt className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">{c.label}</dt>
-          <dd className="truncate text-xl font-bold tabular-nums text-zinc-900">{c.value}</dd>
-          <span className="text-[11px] text-zinc-400">{c.sub}</span>
-        </div>
-      ))}
-    </dl>
-    {metrics.totalsPerCurrency.length > 1 ? (
-      <ul className="flex flex-wrap gap-x-4 gap-y-1 rounded-xl border border-zinc-200 bg-white px-4 py-2.5">
-        {metrics.totalsPerCurrency.map((t) => (
-          <li key={t.currency} className="text-xs font-semibold tabular-nums text-zinc-700">
-            {formatMoney(t.total, t.currency)} <span className="font-medium text-zinc-400">· {t.count} {t.count === 1 ? "gift" : "gifts"}</span>
-          </li>
-        ))}
-      </ul>
-    ) : null}
-    </div>
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+      <span>
+        <strong className="font-semibold tabular-nums text-foreground">
+          {metrics.totalDonors.toLocaleString()}
+        </strong>{" "}
+        donors
+      </span>
+      <span aria-hidden="true">·</span>
+      <span>
+        <strong className="font-semibold tabular-nums text-foreground">{givenDisplay}</strong>{" "}
+        given
+      </span>
+      <span aria-hidden="true">·</span>
+      <span>
+        <strong className="font-semibold tabular-nums text-foreground">
+          {formatMoney(metrics.avgDonorValue, metrics.primaryCurrency)}
+        </strong>{" "}
+        avg per donor
+      </span>
+      <span aria-hidden="true">·</span>
+      <span>
+        <strong className="font-semibold tabular-nums text-foreground">
+          {metrics.repeatDonors.toLocaleString()}
+        </strong>{" "}
+        repeat
+      </span>
+    </p>
   );
 }
 
@@ -296,13 +302,13 @@ export default function DonorsClient({
   return (
     <div className="space-y-0">
       {/* Page header */}
-      <div className="pb-5">
-        <h1 className="text-2xl font-black text-zinc-950">Donors</h1>
-        <p className="mt-1 text-sm text-zinc-500">Supporters of {fundraiserTitle}</p>
+      <div className="pb-4">
+        <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">Donors</h1>
+        <p className="mt-1 text-sm text-muted-foreground">{fundraiserTitle}</p>
       </div>
 
-      {/* Summary metrics */}
-      <div className="pb-5">
+      {/* One-line summary totals */}
+      <div className="pb-4">
         <MetricsStrip metrics={metrics} />
       </div>
 
