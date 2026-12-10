@@ -14,6 +14,7 @@ import {
   type PosSalesReportPayload,
   type SalesReportCsvLabels,
 } from "../sales-report.ts";
+import { isMissingFunctionError } from "../errors.ts";
 
 const BRANCH_A = "11111111-1111-4111-8111-111111111111";
 const BRANCH_B = "22222222-2222-4222-8222-222222222222";
@@ -51,7 +52,6 @@ function payload(overrides: Record<string, unknown> = {}) {
     branch_id: null,
     register_id: null,
     cashier_user_id: null,
-    prices_include_tax: false,
     currency_count: 1,
     currency: "USD",
     allowed_branch_ids: [BRANCH_A],
@@ -295,4 +295,12 @@ test("buildSalesReportCsv exports every currency block", () => {
   const csv = buildSalesReportCsv(parsed as PosSalesReportPayload, labels);
   assert.match(csv, /^USD,100,500,800/m);
   assert.match(csv, /^EUR,200,500,800,10300/m);
+});
+
+test("isMissingFunctionError recognises missing report RPCs", () => {
+  assert.equal(isMissingFunctionError({ code: "PGRST202" }), true);
+  assert.equal(isMissingFunctionError({ code: "42883" }), true);
+  assert.equal(isMissingFunctionError({ code: "42501" }), false);
+  assert.equal(isMissingFunctionError({ message: "no code" }), false);
+  assert.equal(isMissingFunctionError(null), false);
 });
