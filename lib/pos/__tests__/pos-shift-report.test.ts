@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { cashStatement, isSafeCursorTimestamp, shiftRowView, sumPaymentsByMethod } from "../shift-report.ts";
+import { cashStatement, isSafeCursorTimestamp, resolveShiftCashierName, shiftRowView, sumPaymentsByMethod } from "../shift-report.ts";
 
 const baseRaw = {
   id: "s1",
@@ -17,6 +17,7 @@ const baseRaw = {
   differenceReason: "Drawer short",
   openedAt: "2026-12-09T10:00:00Z",
   closedAt: "2026-12-09T18:30:00Z",
+  cashierName: null,
 };
 
 test("shiftRowView formats a closed shift with difference and reason", () => {
@@ -134,6 +135,62 @@ test("cashStatement reports mismatch and null counted cash", () => {
   assert.equal(stmt.countedCash, null);
 });
 
+test("cashStatement includes cash refunds paid from shift (matches pos_close_shift formula)", () => {
+  const stmt = cashStatement({
+    openingFloatMinor: "10000",
+    cashSalesMinor: "25050",
+    cashRefundsMinor: "5000",
+    expectedCashMinor: "30050",
+    countedCashMinor: "30050",
+  }, "NGN");
+  assert.equal(stmt.openingFloat, "100.00 NGN");
+  assert.equal(stmt.cashSales, "250.50 NGN");
+  assert.equal(stmt.cashRefunds, "50.00 NGN");
+  assert.equal(stmt.expectedCash, "300.50 NGN");
+  assert.equal(stmt.expectedMatchesComputed, true);
+});
+
+test("cashStatement defaults cash refunds to zero", () => {
+  const stmt = cashStatement({
+    openingFloatMinor: "10000",
+    cashSalesMinor: "25050",
+    expectedCashMinor: "35050",
+    countedCashMinor: null,
+  }, "NGN");
+  assert.equal(stmt.cashRefunds, "0.00 NGN");
+  assert.equal(stmt.expectedMatchesComputed, true);
+});
+
+test("cashStatement includes cash pay ins and pay outs (matches pos_close_shift formula)", () => {
+  const stmt = cashStatement({
+    openingFloatMinor: "10000",
+    cashSalesMinor: "25050",
+    cashRefundsMinor: "5000",
+    cashPayInsMinor: "2000",
+    cashPayOutsMinor: "1000",
+    expectedCashMinor: "31050",
+    countedCashMinor: "31050",
+  }, "NGN");
+  assert.equal(stmt.cashPayIns, "20.00 NGN");
+  assert.equal(stmt.cashPayOuts, "10.00 NGN");
+  assert.equal(stmt.cashRefunds, "50.00 NGN");
+  assert.equal(stmt.expectedCash, "310.50 NGN");
+  assert.equal(stmt.expectedMatchesComputed, true);
+});
+
+test("cashStatement defaults cash pay ins/outs to zero", () => {
+  const stmt = cashStatement({
+    openingFloatMinor: "10000",
+    cashSalesMinor: "25050",
+    cashRefundsMinor: "5000",
+    expectedCashMinor: "30050",
+    countedCashMinor: null,
+  }, "NGN");
+  assert.equal(stmt.cashPayIns, "0.00 NGN");
+  assert.equal(stmt.cashPayOuts, "0.00 NGN");
+  assert.equal(stmt.expectedMatchesComputed, true);
+});
+
 test("isSafeCursorTimestamp accepts valid ISO timestamps", () => {
   assert.equal(isSafeCursorTimestamp("2026-12-09T10:00:00Z"), true);
   assert.equal(isSafeCursorTimestamp("2026-12-09T10:00:00.123Z"), true);
@@ -150,4 +207,69 @@ test("isSafeCursorTimestamp rejects unsafe or malformed timestamps", () => {
   assert.equal(isSafeCursorTimestamp("2026-12-09T10:00:00"), false); // missing tz
   assert.equal(isSafeCursorTimestamp("2026-12-09T10:00:00Z;drop table"), false);
   assert.equal(isSafeCursorTimestamp(""), false);
+});
+test("shiftRowView includes cashierName for managers and keeps base fields", () => {
+  const row = shiftRowView({ ...baseRaw, cashierName: "Jane Cashier" }, true);
+  assert.equal(row.cashierName, "Jane Cashier");
+  assert.equal(row.registerName, "Front");
+});
+
+test("shiftRowView keeps cashierName null when not resolved (fallback handled by UI)", () => {
+  const row = shiftRowView({ ...baseRaw, cashierName: null }, false);
+  assert.equal(row.cashierName, null);
+  assert.equal(Object.hasOwn(row, "openingFloat"), false);
+});
+
+test("resolveShiftCashierName returns null when viewer cannot manage the branch", () => {
+  const name = resolveShiftCashierName({
+    canManage: false,
+    staffMemberId: "staff-1",
+    cashierUserId: "user-1",
+    lookup: {
+      byStaffMemberId: new Map([["staff-1", "Jane Cashier"]]),
+      byAuthUserId: new Map([["user-1", "Jane Auth"]]),
+    },
+  });
+  assert.equal(name, null);
+});
+
+test("resolveShiftCashierName prefers staff_member_id match over auth_user_id", () => {
+  const name = resolveShiftCashierName({
+    canManage: true,
+    staffMemberId: "staff-1",
+    cashierUserId: "user-1",
+    lookup: {
+      byStaffMemberId: new Map([["staff-1", "Jane Staff"]]),
+      byAuthUserId: new Map([["user-1", "Jane Auth"]]),
+    },
+  });
+  assert.equal(name, "Jane Staff");
+});
+
+test("resolveShiftCashierName falls back to auth_user_id when staff_member_id has no name", () => {
+  const name = resolveShiftCashierName({
+    canManage: true,
+    staffMemberId: "staff-1",
+    cashierUserId: "user-1",
+    lookup: {
+      byStaffMemberId: new Map(),
+      byAuthUserId: new Map([["user-1", "Jane Auth"]]),
+    },
+  });
+  assert.equal(name, "Jane Auth");
+});
+
+test("resolveShiftCashierName returns null when lookup misses or name is empty", () => {
+  assert.equal(resolveShiftCashierName({
+    canManage: true,
+    staffMemberId: "staff-1",
+    cashierUserId: "user-1",
+    lookup: { byStaffMemberId: new Map([["staff-1", "   "]]), byAuthUserId: new Map([["user-1", ""]]) },
+  }), null);
+  assert.equal(resolveShiftCashierName({
+    canManage: true,
+    staffMemberId: null,
+    cashierUserId: "user-1",
+    lookup: { byStaffMemberId: new Map(), byAuthUserId: new Map() },
+  }), null);
 });

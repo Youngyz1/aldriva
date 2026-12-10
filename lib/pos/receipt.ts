@@ -12,6 +12,8 @@ export type PosReceiptItem = {
   quantity: string;
   unitPriceMinor: string;
   discountMinor: string;
+  grossMinor: string;
+  netMinor: string;
   lineTotalMinor: string;
   taxMinor: string;
 };
@@ -29,6 +31,7 @@ export type PosReceiptData = {
   status: string;
   currency: string;
   soldAt: string;
+  pricesIncludeTax: boolean;
   subtotalMinor: string;
   discountMinor: string;
   taxMinor: string;
@@ -87,12 +90,20 @@ function mapItem(row: unknown): PosReceiptItem | null {
   const discountMinor = moneyText(pick(record, "discountMinor", "discount_minor"));
   const lineTotalMinor = moneyText(pick(record, "lineTotalMinor", "line_total_minor"));
   const taxMinor = moneyText(pick(record, "taxMinor", "tax_minor"));
+  const grossMinorRaw = pick(record, "grossMinor", "gross_minor");
+  const grossMinor = moneyText(grossMinorRaw);
+  const netMinorRaw = pick(record, "netMinor", "net_minor");
+  const netMinor = moneyText(netMinorRaw);
 
   if (!kind || !name || !quantity || !unitPriceMinor || !discountMinor || !lineTotalMinor || !taxMinor) {
     return null;
   }
 
-  return { kind, name, quantity, unitPriceMinor, discountMinor, lineTotalMinor, taxMinor };
+  // gross_minor/net_minor stored since migration 301. Fallback keeps old/partial rows readable.
+  const resolvedNetMinor = netMinor ?? lineTotalMinor;
+  const resolvedGrossMinor = grossMinor ?? resolvedNetMinor;
+
+  return { kind, name, quantity, unitPriceMinor, discountMinor, grossMinor: resolvedGrossMinor, netMinor: resolvedNetMinor, lineTotalMinor, taxMinor };
 }
 
 function mapPayment(row: unknown): PosReceiptPayment | null {
@@ -124,6 +135,8 @@ export function mapReceiptData(
   const status = nonEmptyText(pick(record, "status"));
   const currency = nonEmptyText(pick(record, "currency"));
   const soldAt = nonEmptyText(pick(record, "soldAt", "sold_at"));
+  const pricesIncludeTaxRaw = pick(record, "pricesIncludeTax", "prices_include_tax");
+  const pricesIncludeTax = typeof pricesIncludeTaxRaw === "boolean" ? pricesIncludeTaxRaw : null;
   const subtotalMinor = moneyText(pick(record, "subtotalMinor", "subtotal_minor"));
   const discountMinor = moneyText(pick(record, "discountMinor", "discount_minor"));
   const taxMinor = moneyText(pick(record, "taxMinor", "tax_minor"));
@@ -133,7 +146,7 @@ export function mapReceiptData(
   const changeDueMinor = moneyText(pick(record, "changeDueMinor", "change_due_minor"));
 
   if (
-    !saleId || !receiptNumber || !status || !currency || !soldAt ||
+    !saleId || !receiptNumber || !status || !currency || !soldAt || pricesIncludeTax === null ||
     !subtotalMinor || !discountMinor || !taxMinor || !tipMinor ||
     !totalMinor || !amountPaidMinor || !changeDueMinor
   ) {
@@ -166,6 +179,7 @@ export function mapReceiptData(
     status,
     currency,
     soldAt,
+    pricesIncludeTax,
     subtotalMinor,
     discountMinor,
     taxMinor,

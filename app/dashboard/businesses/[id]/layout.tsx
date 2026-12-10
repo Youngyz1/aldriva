@@ -96,15 +96,20 @@ export default async function BusinessLayout({ children, params }: { children: R
         maybeItem("analytics", "Analytics", "BarChart2"),
       ].filter(Boolean) as { label: string; href: string; icon: string }[]);
 
-  // Staff-scope users (not organizer-level) get a limited shell: Staff,
-  // My assignments, Roles when permitted, and POS only when permission-gated
-  // by getPosAccess. They must not be let into the rest of the business shell.
+  // Staff-scope users (not organizer-level) get a limited shell: own profile,
+  // own assignments, Staff area, Roles when permitted, and POS only when
+  // permission-gated by getPosAccess. They must not be let into the rest of the
+  // business shell. Hiding a link is not security; each page enforces its own
+  // server guard (staff: assertCanAccessBusinessStaffArea; roles: getRolesAccess;
+  // pos: getPosAccess/pos_can_manage; my-profile/my-assignments: staff-area +
+  // RLS limits rows to the signed-in person).
   const navGroups = [
     {
       items: isStaffOnly
         ? [
-            { label: "Staff", href: `${base}/staff`, icon: "UserCog" },
-            { label: "My assignments", href: `${base}/my-assignments`, icon: "UserCog" },
+            { label: "My profile", href: `${base}/my-profile`, icon: "User" },
+            { label: "My assignments", href: `${base}/my-assignments`, icon: "ClipboardList" },
+            { label: "Staff", href: `${base}/staff`, icon: "Users" },
             ...rolesItems,
             ...posItems,
           ]

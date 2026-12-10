@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { assertCanAccessBusinessStaffArea } from "@/lib/entity-authz";
+import { getPosPermissions } from "@/lib/staff/pos-access-server";
 import { normalizePosCurrency, percentStringToBps } from "@/lib/pos/settings";
 import { logPosError, mapPosError, posFail, posOk, type PosActionResult } from "@/lib/pos/errors";
 
@@ -59,6 +60,8 @@ export async function savePosSettings(
 ): Promise<PosActionResult<{ saved: true }>> {
   const auth = await assertCanAccessBusinessStaffArea(businessId);
   if (!auth.ok) return posFail("not_allowed");
+  const permissions = await getPosPermissions(businessId);
+  if (!permissions.canManage) return posFail("not_allowed");
 
   const currency = normalizePosCurrency(input.currency);
   if (!currency) return posFail("pos_bad_currency");

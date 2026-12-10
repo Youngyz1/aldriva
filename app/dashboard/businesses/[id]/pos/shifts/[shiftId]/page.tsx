@@ -28,6 +28,7 @@ export default async function BusinessPosShiftDetailPage({
       businessId={id}
       detail={res.data}
       backHref={`/dashboard/businesses/${id}/pos/shifts`}
+      canRefund={res.data.canRefund}
     />
   );
 }
