@@ -11,6 +11,8 @@ export type NavItem = {
   description?: string;
   badge?: number | string;
   settingsHref?: string;
+  /** Additional route prefixes that should mark this item active (e.g. grouped tabs). */
+  matchPrefixes?: string[];
   /** Child items rendered as a collapsible submenu under this one (e.g.
    *  Workforce -> Branches, Staff). The parent's own href still points at
    *  its own page (an "Overview" for the group). A later slice adds a
@@ -33,11 +35,15 @@ export type NavGroup = {
 export function isNavItemActive(
   pathname: string,
   currentTab: string | null,
-  item: Pick<NavItem, "href" | "exact">,
+  item: Pick<NavItem, "href" | "exact" | "matchPrefixes">,
   sharedBases: ReadonlySet<string>
 ): boolean {
   const [base, query] = item.href.split("?");
-  const pathMatches = item.exact ? pathname === base : pathname === base || pathname.startsWith(base + "/");
+  const matchesBase = item.exact ? pathname === base : pathname === base || pathname.startsWith(base + "/");
+  const matchesExtra = (item.matchPrefixes ?? []).some(
+    (prefix) => pathname === prefix || pathname.startsWith(prefix + "/")
+  );
+  const pathMatches = matchesBase || matchesExtra;
   if (!pathMatches) return false;
   if (!sharedBases.has(base)) return true;
   const itemTab = new URLSearchParams(query ?? "").get("tab");

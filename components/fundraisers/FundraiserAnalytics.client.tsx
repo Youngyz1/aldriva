@@ -23,7 +23,7 @@ export default function FundraiserAnalytics({ dailyDonations, currency = "USD" }
   // "Donations" tab plots the cumulative raised-over-time line (never slopes
   // down between gifts); "Average Gift" uses the per-day gift size.
   const donationPoints = useMemo(() => dailyDonations.map((d) => ({ date: d.date, value: d.amount })), [dailyDonations]);
-  const avgGiftPoints = useMemo(() => dailyDonations.map((d) => ({ date: d.date, value: d.count > 0 ? Math.round(d.dayAmount / d.count) : 0 })), [dailyDonations]);
+  const avgGiftPoints = useMemo(() => dailyDonations.map((d) => ({ date: d.date, value: d.count > 0 ? Math.round((d.dayAmount / d.count) * 100) / 100 : 0 })), [dailyDonations]);
   const activePoints = tab === "avg_gift" ? avgGiftPoints : donationPoints;
   const weekChange = useMemo(() => computeWeekChange(activePoints), [activePoints]);
   const activeTab = TABS.find((t) => t.id === tab)!;

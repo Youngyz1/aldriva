@@ -53,12 +53,12 @@ export default async function PromotionsPage({ params }: { params: Promise<{ id:
   const currency = resolveStorefrontCurrency(website?.metadata, business?.country);
 
   return (
-    <div className="space-y-6">
+    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm font-medium text-orange-700">Menu management</p>
-          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">Promotions</h1>
-          <p className="mt-1 max-w-2xl text-sm text-zinc-600">Create menu offers and control where they appear. Prices are checked again when an order is placed.</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-primary">Menu management</p>
+          <h1 className="mt-1 text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">Promotions</h1>
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Create menu offers and control where they appear. Prices are checked again when an order is placed.</p>
         </div>
       </header>
       <PromotionsManager

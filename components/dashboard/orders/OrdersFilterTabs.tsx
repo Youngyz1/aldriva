@@ -71,10 +71,10 @@ export function OrdersFilterTabs({
             aria-selected={isActive}
             type="button"
             onClick={() => onTabChange(tab.key)}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors shrink-0 ${
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-medium transition-colors shrink-0 ${
               isActive
-                ? "bg-zinc-900 text-white shadow-xs"
-                : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200/80 hover:text-zinc-900"
+                ? "bg-foreground text-background"
+                : "bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground"
             }`}
           >
             {tab.icon && <span className="shrink-0">{tab.icon}</span>}
@@ -84,10 +84,10 @@ export function OrdersFilterTabs({
                 isActive
                   ? tab.alert
                     ? "bg-red-500 text-white"
-                    : "bg-zinc-800 text-zinc-200"
+                    : "bg-background/20 text-background"
                   : tab.alert
-                  ? "bg-red-100 text-red-700"
-                  : "bg-zinc-200 text-zinc-700"
+                  ? "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300"
+                  : "bg-background text-foreground"
               }`}
             >
               {tab.count}

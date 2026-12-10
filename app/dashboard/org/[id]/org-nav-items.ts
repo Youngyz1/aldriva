@@ -5,38 +5,90 @@ import {
   type OrgNavSignalCounts,
 } from "@/lib/org-dashboard-modules";
 
-/**
- * The org-workspace destinations — single source of truth shared by the
- * desktop OrgDashboardSidebar, the mobile OrgMobileNav pill strip, and the
- * OrgMobileHeader drawer, so all three always expose the same links.
- *
- * Base always uses the immutable org UUID — never the slug (public profile
- * URLs use the slug, workspace URLs use the id).
- *
- * Visibility uses the shared organizer-type classification plus capability
- * and catalog signals (`lib/org-dashboard-modules.ts`). All nav surfaces must
- * provide the same raw-row flags used by the overview resolver.
- */
 export interface OrgNavOpts extends OrgNavSignalCounts {
   capabilities: Capability[];
   pendingRentalsCount?: number;
   canViewPos?: boolean;
 }
 
+const SERVICE_NAV_ORDER: Record<string, number> = {
+  overview: 1,
+  bookings: 2,
+  services: 3,
+  workforce: 4,
+  sales: 5,
+  website: 6,
+  reviews: 7,
+  analytics: 8,
+  ai: 9,
+  settings: 10,
+};
+
 export function getOrgNavItems(base: string, opts: OrgNavOpts): NavItem[] {
   const modules = getOrgNavModules(opts.capabilities, opts);
 
-  // Modules with `nav.parent` set (e.g. Branches/Staff under Workforce)
-  // become children of the matching parent module's NavItem instead of
-  // their own top-level item. A module whose parent isn't itself visible
-  // (shouldn't happen today -- same visibility rule on both) is simply
-  // dropped rather than rendered orphaned at the top level.
   const childrenByParent = new Map<string, NavItem[]>();
   for (const mod of modules) {
     if (!mod.parent) continue;
     const list = childrenByParent.get(mod.parent) ?? [];
     list.push({ label: mod.label, href: `${base}/${mod.hrefSuffix}`, icon: mod.icon });
     childrenByParent.set(mod.parent, list);
+  }
+
+  const hasServiceSignal =
+    Boolean(opts.hasServiceRows) ||
+    Boolean(opts.hasActiveServiceRows) ||
+    opts.capabilities.includes("SERVICES") ||
+    opts.capabilities.includes("BOOKINGS") ||
+    opts.capabilities.includes("APPOINTMENTS");
+  const hasMenuOrFleet =
+    Boolean(opts.hasMenuRows) ||
+    Boolean(opts.hasFleetRows) ||
+    opts.capabilities.includes("MENU") ||
+    opts.capabilities.includes("VEHICLES") ||
+    opts.capabilities.includes("VEHICLE_RENTAL");
+  const isServiceWorkspace = hasServiceSignal && !hasMenuOrFleet;
+
+  if (isServiceWorkspace) {
+    const hasInventory = modules.some((m) => m.key === "inventory");
+    const hasSales = Boolean(opts.hasProducts) || Boolean(opts.canViewPos) || hasInventory;
+    const salesHref = opts.hasProducts
+      ? `${base}/products`
+      : opts.canViewPos
+      ? `${base}/pos`
+      : `${base}/inventory`;
+
+    const items: Array<{ order: number; item: NavItem }> = [];
+
+    for (const mod of modules) {
+      if (mod.parent) continue;
+      if (mod.key === "shop" || mod.key === "inventory") continue;
+      const children = childrenByParent.get(mod.key);
+      items.push({
+        order: SERVICE_NAV_ORDER[mod.key] ?? 50,
+        item: {
+          label: mod.label,
+          href: `${base}/${mod.hrefSuffix}`,
+          icon: mod.icon,
+          ...(children ? { children } : {}),
+        },
+      });
+    }
+
+    if (hasSales) {
+      items.push({
+        order: SERVICE_NAV_ORDER.sales,
+        item: {
+          label: "Sales",
+          href: salesHref,
+          icon: "Store",
+          matchPrefixes: [`${base}/products`, `${base}/pos`, `${base}/inventory`],
+        },
+      });
+    }
+
+    items.sort((a, b) => a.order - b.order);
+    return items.map((entry) => entry.item);
   }
 
   const items: NavItem[] = modules
@@ -59,15 +111,24 @@ export function getOrgNavItems(base: string, opts: OrgNavOpts): NavItem[] {
   return items;
 }
 
-/**
- * getOrgNavItems() plus the hand-added items the desktop sidebar renders
- * (e.g. "Tables & QR", same hasMenuRows/MENU gate as Kitchen; "POS", gated
- * only by the precomputed opts.canViewPos boolean). Exported so every nav
- * surface (desktop sidebar, mobile DashboardMoreSheet) calls this one function
- * instead of each re-deriving its own checks, which is how surfaces drift.
- */
 export function getFullOrgNavItems(base: string, opts: OrgNavOpts): NavItem[] {
   const items = getOrgNavItems(base, opts);
+  const hasServiceSignal =
+    Boolean(opts.hasServiceRows) ||
+    Boolean(opts.hasActiveServiceRows) ||
+    opts.capabilities.includes("SERVICES") ||
+    opts.capabilities.includes("BOOKINGS") ||
+    opts.capabilities.includes("APPOINTMENTS");
+  const hasMenuOrFleet =
+    Boolean(opts.hasMenuRows) ||
+    Boolean(opts.hasFleetRows) ||
+    opts.capabilities.includes("MENU") ||
+    opts.capabilities.includes("VEHICLES") ||
+    opts.capabilities.includes("VEHICLE_RENTAL");
+  if (hasServiceSignal && !hasMenuOrFleet) {
+    // Sales tab already covers Shop, POS, and Inventory for service businesses.
+    return items;
+  }
   if (opts.hasMenuRows || opts.capabilities.includes("MENU")) {
     items.push({ label: "Tables & QR", href: `${base}/tables`, icon: "Qrcode" });
   }

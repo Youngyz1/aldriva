@@ -6,6 +6,7 @@
 
 import React from "react";
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { formatMoney } from "@/lib/money";
 import { StatCard } from "../StatCard";
@@ -43,11 +44,11 @@ export async function OrdersMenuSection({
   canManage = true,
 }: OrdersMenuSectionProps) {
   const supabase = createSupabaseAdmin();
+  const t = await getTranslations("Overview");
 
   let orders: OrderRow[] = [];
   let pendingCount = 0;
-  let totalSales = 0;
-  let currency = "USD";
+  let salesByCurrency: Array<{ currency: string; amount: number }> = [];
 
   try {
     const [periodRes, pendingRes] = await Promise.all([
@@ -69,12 +70,14 @@ export async function OrdersMenuSection({
 
     if (!periodRes.error && Array.isArray(periodRes.data)) {
       orders = periodRes.data as OrderRow[];
-      if (orders.length > 0 && orders[0].currency) {
-        currency = orders[0].currency;
+      const salesTotals = new Map<string, number>();
+      for (const order of orders) {
+        if (order.status === "cancelled" || order.payment_status === "refunded") continue;
+        const currency = String(order.currency || "USD").trim().toUpperCase();
+        salesTotals.set(currency, (salesTotals.get(currency) ?? 0) + Number(order.total_amount || 0));
       }
-      totalSales = orders
-        .filter((o) => o.status !== "cancelled" && o.payment_status !== "refunded")
-        .reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+      salesByCurrency = Array.from(salesTotals, ([currency, amount]) => ({ currency, amount }))
+        .sort((a, b) => a.currency.localeCompare(b.currency));
     }
     pendingCount = pendingRes.count ?? 0;
   } catch (err) {
@@ -112,12 +115,15 @@ export async function OrdersMenuSection({
           format="count"
           href={`/dashboard/org/${organizerId}/orders`}
         />
-        <StatCard
-          label="Gross Sales"
-          value={totalSales}
-          format="money"
-          currency={currency}
-        />
+        {(salesByCurrency.length ? salesByCurrency : [{ currency: "USD", amount: 0 }]).map((entry) => (
+          <StatCard
+            key={`sales-${entry.currency}`}
+            label={t("grossSalesCurrency", { currency: entry.currency })}
+            value={entry.amount}
+            format="money"
+            currency={entry.currency}
+          />
+        ))}
         <StatCard
           label="Needs Attention"
           value={pendingCount}
@@ -161,7 +167,7 @@ export async function OrdersMenuSection({
 
               <div className="flex items-center gap-3 shrink-0">
                 <span className="text-xs font-bold tabular-nums text-zinc-900">
-                  {formatMoney(Number(order.total_amount), order.currency || currency)}
+                  {formatMoney(Number(order.total_amount), order.currency || "USD")}
                 </span>
                 <StatusChip domain="order" value={order.status} size="sm" />
               </div>

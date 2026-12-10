@@ -34,7 +34,7 @@ export function ServicesManager({ organizerId, services, categories = [], canEdi
     else router.refresh();
   }
 
-  if (sorted.length===0) return <div className="rounded-xl border border-dashed p-12 text-center text-sm text-zinc-500">No services yet. Create your first service.</div>;
+  if (sorted.length===0) return <div className="rounded-[22px] border border-dashed border-border bg-card p-12 text-center text-sm text-muted-foreground">No services yet. Create your first service.</div>;
 
   const groups: { id: string; title: string; items: any[] }[] = [
     ...categories.map((c) => ({ id: c.id, title: c.title, items: sorted.filter((s) => s.category_id === c.id) })),
@@ -44,12 +44,12 @@ export function ServicesManager({ organizerId, services, categories = [], canEdi
   function renderCard(s: any) {
     const idx = idxById.get(s.id) ?? 0;
     return (
-      <div key={s.id} className="rounded-xl border p-4 shadow-xs">
+      <div key={s.id} className="rounded-[22px] border border-border bg-card p-5">
         <Link href={`/dashboard/org/${organizerId}/services/${s.id}`} className="block">
-          <div className="font-medium">{s.title}</div>
-          <div className="text-sm text-zinc-500 truncate">{s.summary || s.description || "—"}</div>
-          <div className="mt-2 text-sm font-mono">{s.price === null ? "Price on request" : `$${Number(s.price).toFixed(2)}`} {s.duration_minutes ? `· ${s.duration_minutes} min` : ""}</div>
-          <div className="mt-1 text-xs">{s.is_active ? "Active" : "Inactive"} · {s.slug}</div>
+          <div className="font-semibold text-foreground">{s.title}</div>
+          <div className="truncate text-sm text-muted-foreground">{s.summary || s.description || "—"}</div>
+          <div className="mt-2 font-mono text-sm text-foreground">{s.price === null ? "Price on request" : `$${Number(s.price).toFixed(2)}`} {s.duration_minutes ? `· ${s.duration_minutes} min` : ""}</div>
+          <div className="mt-1 text-xs text-muted-foreground">{s.is_active ? "Active" : "Inactive"} · {s.slug}</div>
         </Link>
         <div className="mt-3 flex gap-1">
           {canEdit && <>

@@ -34,6 +34,7 @@ export default function EventSubNav({
     checkins: CheckCircle2,
     scan: QrCode,
     guests: Mail,
+    design: Palette,
     memories: Camera,
     "ticket-design": Palette,
     "invitation-page": Globe,
@@ -63,19 +64,21 @@ export default function EventSubNav({
       <nav className="flex flex-wrap gap-1.5" aria-label="Event management navigation">
         {tabs.map((tab) => {
           const Icon = tabIcons[tab.id];
-          const isActive = pathname.startsWith(tab.href);
+          const isActive =
+            pathname.startsWith(tab.href) ||
+            (tab.matchPrefixes ?? []).some((p) => pathname.startsWith(p));
 
           return (
             <Link
               key={tab.id}
               href={tab.href}
-              className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-black transition-all ${
+              className={`flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-semibold transition-all ${
                 isActive
-                  ? "bg-zinc-900 text-white shadow-sm"
-                  : "bg-zinc-50 text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground"
               }`}
             >
-              <Icon size={14} className={isActive ? "text-orange-400" : "text-zinc-400"} />
+              <Icon size={14} className={isActive ? "text-primary-foreground" : "text-muted-foreground"} />
               {tab.label}
             </Link>
           );

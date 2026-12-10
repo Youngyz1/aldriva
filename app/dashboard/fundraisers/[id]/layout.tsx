@@ -19,12 +19,20 @@ export default async function FundraiserLayout({ children, params }: { children:
     {
       items: [
         { label: "Overview", href: `${base}/overview`, icon: "LayoutDashboard" },
-        { label: "Donations", href: `${base}/donations`, icon: "Heart" },
-        { label: "Donors", href: `${base}/donors`, icon: "Users" },
-        { label: "Beneficiaries", href: `${base}/beneficiaries`, icon: "HeartHandshake" },
+        {
+          label: "Donations",
+          href: `${base}/donations`,
+          icon: "Heart",
+          matchPrefixes: [`${base}/donations`, `${base}/donors`],
+        },
         { label: "Updates", href: `${base}/updates`, icon: "Megaphone" },
         { label: "Analytics", href: `${base}/analytics`, icon: "BarChart2" },
-        { label: "Settings", href: `${base}/settings`, icon: "Settings" },
+        {
+          label: "Settings",
+          href: `${base}/settings`,
+          icon: "Settings",
+          matchPrefixes: [`${base}/settings`, `${base}/beneficiaries`],
+        },
       ],
     },
   ];
@@ -57,7 +65,7 @@ export default async function FundraiserLayout({ children, params }: { children:
 
   const headerSlot = (
     <div className="px-3 pt-5 space-y-3">
-      <Link href="/dashboard" className="flex items-center gap-1.5 text-xs font-semibold text-zinc-500 hover:text-zinc-900">
+      <Link href="/dashboard" className="flex items-center gap-1.5 text-xs font-semibold text-slate-300 hover:text-white">
         <ArrowLeft className="h-3.5 w-3.5" /> Back to Dashboard
       </Link>
       <FundraiserSwitcher currentId={id} items={switcherItems} variant="light" />

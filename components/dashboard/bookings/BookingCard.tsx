@@ -86,7 +86,7 @@ export function BookingCard({ booking, organizerId, canManage, siteTimezone, onC
   const canCancel = booking.status === "pending" || booking.status === "confirmed";
 
   return (
-    <div className="rounded-xl border border-zinc-200 bg-white p-4 sm:p-5 shadow-xs">
+    <div className="rounded-[22px] border border-border bg-card p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="text-sm font-bold text-zinc-900">{booking.customer_name}</p>

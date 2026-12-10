@@ -3,13 +3,14 @@ export type EventUserRole = "owner" | "event_manager" | "ticket_scanner" | null;
 export type EventSubNavTabId =
   | "overview"
   | "operations"
+  | "guests"
   | "checkins"
   | "scan"
+  | "seating"
+  | "design"
+  | "memories"
   | "team"
   | "edit"
-  | "seating"
-  | "guests"
-  | "memories"
   | "ticket-design"
   | "invitation-page";
 
@@ -17,6 +18,7 @@ export type EventSubNavTab = {
   id: EventSubNavTabId;
   label: string;
   href: string;
+  matchPrefixes?: string[];
 };
 
 export function getEventSubNavTabs(
@@ -27,72 +29,47 @@ export function getEventSubNavTabs(
   const isOrganizer = userRole === "owner";
   const isEventManager = userRole === "event_manager";
   const canManageEvent = isOrganizer || isEventManager;
-  // Round 4 Rule 1: invitation tooling tabs exist only for invitation-kind
-  // events. Memories serve every kind (photos are not invitations).
-  // Callers that do not pass the kind keep the previous full tab set.
-  const showInvitationTabs = opts?.isInvitationKind !== false;
+  const isInvitationKind = opts?.isInvitationKind !== false;
+  const base = `/dashboard/events/${eventId}`;
 
   const tabs: EventSubNavTab[] = [];
 
-  tabs.push({
-    id: "overview",
-    label: "Overview",
-    href: `/dashboard/events/${eventId}/overview`,
-  });
+  if (canManageEvent) {
+    tabs.push({
+      id: "overview",
+      label: "Overview",
+      href: `${base}/overview`,
+      matchPrefixes: [`${base}/invitation-home`],
+    });
+  } else if (userRole === "ticket_scanner") {
+    tabs.push({
+      id: "overview",
+      label: "Overview",
+      href: `${base}/overview`,
+    });
+  }
 
   if (canManageEvent) {
     tabs.push({
       id: "operations",
       label: "Operations",
-      href: `/dashboard/events/${eventId}/operations`,
+      href: `${base}/operations`,
     });
   }
 
   if (canManageEvent) {
     tabs.push({
-      id: "checkins",
-      label: "Check-Ins & Roster",
-      href: `/dashboard/events/${eventId}/checkins`,
+      id: "guests",
+      label: "Guests",
+      href: isInvitationKind ? `${base}/guests` : `${base}/checkins`,
+      matchPrefixes: [`${base}/guests`, `${base}/checkins`, `${base}/scan`],
     });
-  }
-
-  if (userRole) {
+  } else if (userRole === "ticket_scanner") {
+    // Scanner staff never see Guests & Invites or Check-ins & Roster.
     tabs.push({
       id: "scan",
       label: "Door Scanner",
-      href: `/dashboard/events/${eventId}/scan`,
-    });
-  }
-
-  if (canManageEvent && showInvitationTabs) {
-    tabs.push({
-      id: "guests",
-      label: "Guests & Invites",
-      href: `/dashboard/events/${eventId}/guests`,
-    });
-  }
-
-  if (canManageEvent) {
-    tabs.push({
-      id: "memories",
-      label: "Memories",
-      href: `/dashboard/events/${eventId}/memories`,
-    });
-  }
-
-  if (canManageEvent) {
-    tabs.push({
-      id: "ticket-design",
-      label: "Ticket Design",
-      href: `/dashboard/events/${eventId}/ticket-design`,
-    });
-  }
-
-  if (canManageEvent && showInvitationTabs) {
-    tabs.push({
-      id: "invitation-page",
-      label: "Invitation Page",
-      href: `/dashboard/events/${eventId}/invitation-page`,
+      href: `${base}/scan`,
     });
   }
 
@@ -100,7 +77,28 @@ export function getEventSubNavTabs(
     tabs.push({
       id: "seating",
       label: "Seating",
-      href: `/dashboard/events/${eventId}/seating`,
+      href: `${base}/seating`,
+    });
+  }
+
+  if (canManageEvent) {
+    tabs.push({
+      id: "design",
+      label: "Design",
+      href: isInvitationKind ? `${base}/invitation-page` : `${base}/ticket-design`,
+      matchPrefixes: [
+        `${base}/invitation-page`,
+        `${base}/ticket-design`,
+        `${base}/invitation-design`,
+      ],
+    });
+  }
+
+  if (canManageEvent) {
+    tabs.push({
+      id: "memories",
+      label: "Memories",
+      href: `${base}/memories`,
     });
   }
 
@@ -108,7 +106,7 @@ export function getEventSubNavTabs(
     tabs.push({
       id: "team",
       label: "Team & Staff",
-      href: `/dashboard/events/${eventId}/team`,
+      href: `${base}/team`,
     });
   }
 

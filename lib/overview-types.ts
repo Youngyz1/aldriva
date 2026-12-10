@@ -79,6 +79,8 @@ export interface TodayMetrics {
   currency: string;
   paidTotal: number;
   toCollectTotal: number;
+  /** Separate totals keep mixed-currency orders from being added together. */
+  salesByCurrency?: CurrencySalesBreakdown[];
   /** Upcoming tables today; undefined when the reservations module is hidden. */
   reservationsToday?: number;
   isOpen: boolean;
@@ -93,9 +95,23 @@ export interface EventMetrics {
   fundraisersCount: number;
   followersCount: number;
   totalRaised: number;
+  /** Separate fundraiser balances by currency. */
+  raisedByCurrency?: CurrencyTotal[];
   ticketsSold: number;
   averageRating?: number | null;
   reviewCount?: number;
+}
+
+export interface CurrencySalesBreakdown {
+  currency: string;
+  total: number;
+  paid: number;
+  toCollect: number;
+}
+
+export interface CurrencyTotal {
+  currency: string;
+  amount: number;
 }
 
 export interface ManagedOrganizerSummary {
@@ -144,6 +160,7 @@ export interface OverviewCounts {
   hasReservationsModule?: boolean;
   ordersToday?: number;
   salesToday?: number;
+  salesByCurrency?: CurrencySalesBreakdown[];
   paidToday?: number;
   toCollectToday?: number;
   currency?: string;
@@ -170,6 +187,7 @@ export interface OverviewCounts {
   followerCount?: number;
   ticketCount?: number;
   totalRaised?: number;
+  raisedByCurrency?: CurrencyTotal[];
   averageRating?: number | null;
   reviewCount?: number;
   recentOrders?: RecentOrderSummary[];

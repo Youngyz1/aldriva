@@ -34,11 +34,11 @@ export default async function OrgStaffPage({
 
   if (eligibleBusinesses.length === 0) {
     return (
-      <div className="space-y-6">
+      <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
         <header>
-          <h1 className="text-xl font-black">Staff</h1>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">Staff</h1>
         </header>
-        <p className="text-sm text-zinc-500">No business yet. Create a business to manage staff.</p>
+        <p className="text-sm text-muted-foreground">No business yet. Create a business to manage staff.</p>
       </div>
     );
   }
@@ -75,8 +75,8 @@ export default async function OrgStaffPage({
   const capabilities = await getStaffUiCapabilities(activeBusiness.id);
 
   return (
-    <div className="space-y-1">
-      <p className="text-xs font-semibold text-zinc-500">{activeBusiness.name}</p>
+    <div className="p-4 sm:p-6 space-y-2 max-w-7xl mx-auto">
+      <p className="text-xs font-semibold text-muted-foreground">{activeBusiness.name}</p>
       <StaffClient
         businessId={activeBusiness.id}
         branches={branches ?? []}

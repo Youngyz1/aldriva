@@ -62,7 +62,7 @@ export function SetupBanner({ steps, organizerId, className = "" }: SetupBannerP
   return (
     <>
       <div
-        className={`min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl border border-zinc-200 bg-white text-zinc-900 ${className}`}
+        className={`min-h-[44px] flex items-center justify-between px-4 py-2.5 rounded-[22px] border border-border bg-card text-foreground ${className}`}
       >
         <button
           type="button"
@@ -70,14 +70,14 @@ export function SetupBanner({ steps, organizerId, className = "" }: SetupBannerP
           className="flex-1 flex items-center justify-between text-left group min-h-[36px]"
         >
           <div className="flex items-center gap-2">
-            <span className="text-[13px] font-bold text-zinc-900">
+            <span className="text-[13px] font-semibold text-foreground">
               Finish setup
             </span>
-            <span className="text-[12px] font-medium text-zinc-500">
+            <span className="text-[12px] font-medium text-muted-foreground">
               · {completedCount} of {totalCount} completed
             </span>
           </div>
-          <ChevronRight className="h-4 w-4 text-zinc-400 group-hover:text-zinc-700 transition" />
+          <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition" />
         </button>
       </div>
 

@@ -3,6 +3,7 @@ import { getDashboardContext } from "@/lib/dashboard-context";
 import { hasEventOrOrganizerAccess } from "@/lib/event-auth";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import TicketDesignClient from "./TicketDesignClient";
+import { EventSectionTabs } from "@/components/events/EventSectionTabs";
 
 export default async function EventTicketDesignPage({
   params,
@@ -32,7 +33,7 @@ export default async function EventTicketDesignPage({
   const admin = createSupabaseAdmin();
   const { data: event } = await admin
     .from("events")
-    .select("id, title, slug, event_date, end_date, venue, city, banner, ticket_template")
+    .select("id, title, slug, event_date, end_date, venue, city, banner, ticket_template, kind")
     .eq("id", eventId)
     .single();
 
@@ -41,7 +42,14 @@ export default async function EventTicketDesignPage({
   }
 
   return (
-    <TicketDesignClient
+    <>
+      <EventSectionTabs
+        eventId={eventId}
+        group="design"
+        isInvitationKind={event.kind === "invitation"}
+        canManage
+      />
+      <TicketDesignClient
       eventId={eventId}
       event={{
         title: event.title,
@@ -55,5 +63,6 @@ export default async function EventTicketDesignPage({
       }}
       initialTemplate={(event.ticket_template as "modern" | "concert" | "premium" | "minimal") || "modern"}
     />
+    </>
   );
 }

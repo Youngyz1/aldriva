@@ -34,7 +34,7 @@ export default function DashboardTableCard({
       <div className="overflow-x-auto">
         {loading ? (
           <div className="flex items-center justify-center py-12">
-            <Loader2 className="h-8 w-8 animate-spin text-violet-500" />
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
           </div>
         ) : isEmpty && empty ? (
           <div className="py-4">{empty}</div>

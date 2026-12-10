@@ -53,9 +53,9 @@ export default async function TablesPage({
 
   if (!business) {
     return (
-      <div className="p-6">
-        <h1 className="text-2xl font-bold mb-2">Tables & QR Codes</h1>
-        <p className="text-sm text-zinc-500">
+      <div className="p-4 sm:p-6 max-w-7xl mx-auto">
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground mb-2">Tables & QR Codes</h1>
+        <p className="text-sm text-muted-foreground">
           No business profile is currently linked to this organization workspace.
         </p>
       </div>
@@ -74,11 +74,11 @@ export default async function TablesPage({
   const result = await listBusinessTables(business.id);
 
   return (
-    <div className="p-6 space-y-6 max-w-6xl">
+    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-zinc-900">Tables & QR Codes</h1>
-          <p className="text-sm text-zinc-500 mt-0.5">
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">Tables & QR Codes</h1>
+          <p className="text-sm text-muted-foreground mt-1">
             Manage your dining tables, ordering modes, and printable short redirect QR codes.
           </p>
         </div>

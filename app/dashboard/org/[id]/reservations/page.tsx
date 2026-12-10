@@ -37,10 +37,14 @@ function isMissingTableError(err: unknown): boolean {
 
 export default async function ReservationsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const { id: organizerId } = await params;
+  const query = await searchParams;
+  const requestedBusinessId = typeof query.business === "string" ? query.business : null;
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
@@ -53,16 +57,28 @@ export default async function ReservationsPage({
   const admin = createSupabaseAdmin();
   const t = await getTranslations("Reservations");
 
+  if (requestedBusinessId) {
+    const { data: scopedBusiness } = await admin
+      .from("businesses")
+      .select("id")
+      .eq("id", requestedBusinessId)
+      .eq("organizer_id", organizerId)
+      .maybeSingle();
+    if (!scopedBusiness) return notFound();
+  }
+
   // 1. Reservations list (200-row cap, newest first). Missing migration 176
   // surfaces as a neutral state, never a crash.
   let reservations: DashboardReservationRow[] = [];
   let reservationsAvailable = true;
-  const { data: rows, error: rowsError } = await admin
+  let reservationsQuery = admin
     .from("reservations")
     .select(
       "id, reservation_number, customer_name, customer_phone, customer_email, party_size, starts_at, duration_minutes, ends_at, status, payment_status, deposit_amount, deposit_currency, customer_note, owner_note, internal_note, decline_reason, status_history, created_at"
     )
-    .eq("organizer_id", organizerId)
+    .eq("organizer_id", organizerId);
+  if (requestedBusinessId) reservationsQuery = reservationsQuery.eq("business_id", requestedBusinessId);
+  const { data: rows, error: rowsError } = await reservationsQuery
     .eq("booking_type", "table")
     .order("created_at", { ascending: false })
     .limit(200);
@@ -123,19 +139,18 @@ export default async function ReservationsPage({
   }
 
   // 2. Website metadata (settings + timezone) and business offerings.
+  let businessQuery = admin
+    .from("businesses")
+    .select("id, offerings, country, industry, category, business_type, seat_capacity, default_stay_minutes, max_stay_minutes, booking_model")
+    .eq("organizer_id", organizerId);
+  if (requestedBusinessId) businessQuery = businessQuery.eq("id", requestedBusinessId);
   const [websiteRes, businessRes] = await Promise.all([
     admin
       .from("tenant_websites")
       .select("id, slug, metadata")
       .eq("tenant_id", organizerId)
       .maybeSingle(),
-    admin
-      .from("businesses")
-      .select("id, offerings, country, industry, category, business_type, seat_capacity, default_stay_minutes, max_stay_minutes, booking_model")
-      .eq("organizer_id", organizerId)
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .maybeSingle(),
+    businessQuery.order("created_at", { ascending: true }).limit(1).maybeSingle(),
   ]);
 
   const websiteRow = websiteRes.data as { id?: string; metadata?: unknown } | null;
@@ -190,14 +205,14 @@ export default async function ReservationsPage({
     <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-semibold text-zinc-900 tracking-tight">{t("title")}</h1>
-          <p className="mt-1 text-sm text-zinc-500">{t("subtitle")}</p>
+          <h1 className="text-2xl sm:text-3xl font-semibold text-foreground tracking-tight">{t("title")}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{t("subtitle")}</p>
         </div>
       </div>
 
       {!reservationsAvailable ? (
-        <div className="rounded-xl border border-zinc-200 bg-white px-8 py-16 text-center shadow-xs">
-          <p className="text-base font-medium text-zinc-800">{t("setupUpdating")}</p>
+        <div className="rounded-[22px] border border-border bg-card px-8 py-16 text-center">
+          <p className="text-base font-medium text-foreground">{t("setupUpdating")}</p>
         </div>
       ) : (
         <ReservationsClient

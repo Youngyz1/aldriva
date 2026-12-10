@@ -57,6 +57,7 @@ interface BookingQueueRow {
 interface PaymentRow {
   booking_id: string;
   amount: number | string | null;
+  currency: string | null;
   kind: string;
   method: string;
   direction: string;
@@ -66,21 +67,33 @@ interface PaymentRow {
 /** Net revenue in rows within [from, to]: rental_charge/advance/balance credits
     minus refund debits — never security deposits (those never appear in
     rental_payments; they live only on rental_bookings.deposit_*). */
-function sumRevenue(rows: PaymentRow[], from: Date, to: Date): number {
+function sumRevenueByCurrency(rows: PaymentRow[], from: Date, to: Date): Map<string, number> {
   const fromMs = from.getTime();
   const toMs = to.getTime();
-  let total = 0;
+  const totals = new Map<string, number>();
   for (const row of rows) {
     const createdMs = new Date(row.created_at).getTime();
     if (createdMs < fromMs || createdMs > toMs) continue;
     const amount = Number(row.amount) || 0;
+    const currency = String(row.currency || "USD").trim().toUpperCase();
+    let signed = 0;
     if (row.direction === "credit" && (row.kind === "rental_charge" || row.kind === "advance" || row.kind === "balance")) {
-      total += amount;
+      signed = amount;
     } else if (row.direction === "debit" && row.kind === "refund") {
-      total -= amount;
+      signed = -amount;
     }
+    if (signed !== 0) totals.set(currency, (totals.get(currency) ?? 0) + signed);
   }
-  return total;
+  return totals;
+}
+
+function currencyTotals(currencies: Set<string>, totals: Map<string, number>) {
+  return Array.from(currencies, (currency) => ({ currency, amount: totals.get(currency) ?? 0 }))
+    .sort((a, b) => a.currency.localeCompare(b.currency));
+}
+
+function getCurrencyAmount(totals: Array<{ currency: string; amount: number }>, currency: string) {
+  return totals.find((entry) => entry.currency === currency)?.amount ?? 0;
 }
 
 const METHOD_LABEL: Record<string, string> = {
@@ -159,17 +172,17 @@ export async function RentalFleetSection({
   let overdueCount = 0;
 
   // Revenue / financial KPIs
-  let revenueThisPeriod = 0;
-  let revenuePreviousPeriod = 0;
-  let revenueToday = 0;
-  let revenueYesterday = 0;
-  let revenue7d = 0;
-  let revenueThisMonth = 0;
-  let methodBreakdown: Array<{ method: string; amount: number }> = [];
+  let revenueThisPeriod: Array<{ currency: string; amount: number }> = [];
+  let revenuePreviousPeriod: Array<{ currency: string; amount: number }> = [];
+  let revenueToday: Array<{ currency: string; amount: number }> = [];
+  let revenueYesterday: Array<{ currency: string; amount: number }> = [];
+  let revenue7d: Array<{ currency: string; amount: number }> = [];
+  let revenueThisMonth: Array<{ currency: string; amount: number }> = [];
+  let methodBreakdown: Array<{ method: string; currency: string; amount: number }> = [];
   let bookingsCreatedInPeriod = 0;
   let pickupsInPeriod = 0;
   let returnsInPeriod = 0;
-  let outstandingBalance = 0;
+  let outstandingBalances: Array<{ currency: string; amount: number }> = [];
 
   try {
     const todayStart = new Date();
@@ -188,7 +201,7 @@ export async function RentalFleetSection({
     const bookingQuery = supabase
       .from("rental_bookings")
       .select(`
-        id, booking_number, customer_name, starts_at, ends_at, status, is_overdue, rental_amount,
+        id, booking_number, customer_name, starts_at, ends_at, status, is_overdue, rental_amount, snapshot_currency,
         vehicles ( make, model, license_plate )
       `)
       .eq("organizer_id", organizerId)
@@ -209,7 +222,7 @@ export async function RentalFleetSection({
 
     const periodPaymentsQuery = supabase
       .from("rental_payments")
-      .select("booking_id, amount, kind, method, direction, created_at")
+      .select("booking_id, amount, currency, kind, method, direction, created_at")
       .eq("organizer_id", organizerId)
       .eq("applied", true)
       .gte("created_at", revenueWindowStart)
@@ -259,12 +272,16 @@ export async function RentalFleetSection({
       maintenanceCount = vehicleRes.data.filter((v) => v.status === "maintenance").length;
     }
 
-    let activeBookings: Array<{ id: string; rental_amount: number }> = [];
+    let activeBookings: Array<{ id: string; rental_amount: number; currency: string }> = [];
     if (!bookingRes.error && bookingRes.data) {
       const bookings = bookingRes.data;
       pendingCount = bookings.filter((b) => b.status === "pending").length;
       overdueCount = bookings.filter((b) => b.is_overdue && b.status === "active").length;
-      activeBookings = bookings.map((b) => ({ id: b.id, rental_amount: Number(b.rental_amount) || 0 }));
+      activeBookings = bookings.map((b) => ({
+        id: b.id,
+        rental_amount: Number(b.rental_amount) || 0,
+        currency: String(b.snapshot_currency || "USD").trim().toUpperCase(),
+      }));
 
       const mapRow = (b: typeof bookings[0]): BookingQueueRow => {
         const v = Array.isArray(b.vehicles) ? b.vehicles[0] : b.vehicles as Record<string, string> | null;
@@ -299,12 +316,12 @@ export async function RentalFleetSection({
 
     const periodPaymentRows = (!periodPaymentsRes.error && periodPaymentsRes.data) ? (periodPaymentsRes.data as PaymentRow[]) : [];
 
-    revenueThisPeriod = sumRevenue(periodPaymentRows, selectedFrom, selectedTo);
-    revenuePreviousPeriod = sumRevenue(periodPaymentRows, prevFrom, prevTo);
-    revenueToday = sumRevenue(periodPaymentRows, startOfToday, endOfToday);
-    revenueYesterday = sumRevenue(periodPaymentRows, startOfYesterday, endOfYesterday);
-    revenue7d = sumRevenue(periodPaymentRows, last7d.from, last7d.to);
-    revenueThisMonth = sumRevenue(periodPaymentRows, thisMonth.from, thisMonth.to);
+    const revenueThisPeriodMap = sumRevenueByCurrency(periodPaymentRows, selectedFrom, selectedTo);
+    const revenuePreviousPeriodMap = sumRevenueByCurrency(periodPaymentRows, prevFrom, prevTo);
+    const revenueTodayMap = sumRevenueByCurrency(periodPaymentRows, startOfToday, endOfToday);
+    const revenueYesterdayMap = sumRevenueByCurrency(periodPaymentRows, startOfYesterday, endOfYesterday);
+    const revenue7dMap = sumRevenueByCurrency(periodPaymentRows, last7d.from, last7d.to);
+    const revenueThisMonthMap = sumRevenueByCurrency(periodPaymentRows, thisMonth.from, thisMonth.to);
 
     const methodTotals = new Map<string, number>();
     for (const row of periodPaymentRows) {
@@ -319,10 +336,15 @@ export async function RentalFleetSection({
       } else {
         continue;
       }
-      methodTotals.set(row.method, (methodTotals.get(row.method) ?? 0) + signed);
+      const currency = String(row.currency || "USD").trim().toUpperCase();
+      const key = `${currency}:${row.method}`;
+      methodTotals.set(key, (methodTotals.get(key) ?? 0) + signed);
     }
     methodBreakdown = Array.from(methodTotals.entries())
-      .map(([method, amount]) => ({ method, amount }))
+      .map(([key, amount]) => {
+        const [currency, method] = key.split(":");
+        return { method, currency, amount };
+      })
       .filter((entry) => entry.amount !== 0)
       .sort((a, b) => b.amount - a.amount);
 
@@ -337,13 +359,13 @@ export async function RentalFleetSection({
     if (activeBookings.length > 0) {
       const { data: allPaymentsForActive } = await supabase
         .from("rental_payments")
-        .select("booking_id, amount, kind, direction, applied")
+        .select("booking_id, amount, currency, kind, direction, applied")
         .eq("organizer_id", organizerId)
         .eq("applied", true)
         .in("booking_id", activeBookings.map((b) => b.id));
 
-      const netPaidByBooking = new Map<string, number>();
-      for (const row of (allPaymentsForActive ?? []) as Array<{ booking_id: string; amount: number | string | null; kind: string; direction: string }>) {
+      const netPaidByBookingCurrency = new Map<string, number>();
+      for (const row of (allPaymentsForActive ?? []) as Array<{ booking_id: string; amount: number | string | null; currency: string | null; kind: string; direction: string }>) {
         const amount = Number(row.amount) || 0;
         let signed = 0;
         if (row.direction === "credit" && (row.kind === "rental_charge" || row.kind === "advance" || row.kind === "balance")) {
@@ -353,13 +375,37 @@ export async function RentalFleetSection({
         } else {
           continue;
         }
-        netPaidByBooking.set(row.booking_id, (netPaidByBooking.get(row.booking_id) ?? 0) + signed);
+        const currency = String(row.currency || "USD").trim().toUpperCase();
+        const key = `${row.booking_id}:${currency}`;
+        netPaidByBookingCurrency.set(key, (netPaidByBookingCurrency.get(key) ?? 0) + signed);
       }
 
-      outstandingBalance = activeBookings.reduce((sum, booking) => {
-        const netPaid = netPaidByBooking.get(booking.id) ?? 0;
-        return sum + Math.max(0, booking.rental_amount - netPaid);
-      }, 0);
+      const outstandingTotals = new Map<string, number>();
+      for (const booking of activeBookings) {
+        const key = `${booking.id}:${booking.currency}`;
+        const netPaid = netPaidByBookingCurrency.get(key) ?? 0;
+        outstandingTotals.set(
+          booking.currency,
+          (outstandingTotals.get(booking.currency) ?? 0) + Math.max(0, booking.rental_amount - netPaid)
+        );
+      }
+      outstandingBalances = Array.from(outstandingTotals, ([currency, amount]) => ({ currency, amount }))
+        .sort((a, b) => a.currency.localeCompare(b.currency));
+    }
+
+    const currencies = new Set<string>([
+      ...periodPaymentRows.map((row) => String(row.currency || "USD").trim().toUpperCase()),
+      ...activeBookings.map((booking) => booking.currency),
+    ]);
+    if (currencies.size === 0) currencies.add("USD");
+    revenueThisPeriod = currencyTotals(currencies, revenueThisPeriodMap);
+    revenuePreviousPeriod = currencyTotals(currencies, revenuePreviousPeriodMap);
+    revenueToday = currencyTotals(currencies, revenueTodayMap);
+    revenueYesterday = currencyTotals(currencies, revenueYesterdayMap);
+    revenue7d = currencyTotals(currencies, revenue7dMap);
+    revenueThisMonth = currencyTotals(currencies, revenueThisMonthMap);
+    if (outstandingBalances.length === 0) {
+      outstandingBalances = currencyTotals(currencies, new Map());
     }
   } catch {
     // Migration not applied yet — show empty state gracefully
@@ -368,9 +414,6 @@ export async function RentalFleetSection({
   const utilization = fleetSize > 0
     ? Math.round((outOnRental / fleetSize) * 100)
     : 0;
-
-  const revenueDelta = deltaFromChange(revenueThisPeriod, revenuePreviousPeriod);
-  const currency = "USD";
 
   return (
     <div className="space-y-5">
@@ -405,49 +448,59 @@ export async function RentalFleetSection({
           <span className="text-[11px] font-semibold text-zinc-400">{periodRangeLabel}</span>
         </div>
 
-        <div className="flex items-baseline gap-3">
-          <span className="text-3xl font-extrabold tabular-nums text-zinc-950">
-            {formatMoney(revenueThisPeriod, currency)}
-          </span>
-          {revenueDelta && (
-            <span
-              className={`text-sm font-semibold flex items-center gap-0.5 ${
-                revenueDelta.direction === "up"
-                  ? "text-emerald-700"
-                  : revenueDelta.direction === "down"
-                  ? "text-red-700"
-                  : "text-zinc-600"
-              }`}
-            >
-              {revenueDelta.isNew ? (
-                <span>New</span>
-              ) : (
-                <>
-                  <span>{revenueDelta.direction === "up" ? "↑" : revenueDelta.direction === "down" ? "↓" : "→"}</span>
-                  <span>{revenueDelta.value}% vs previous period</span>
-                </>
-              )}
-            </span>
-          )}
+        <div className="space-y-2">
+          {revenueThisPeriod.map((entry) => {
+            const revenueDelta = deltaFromChange(
+              entry.amount,
+              getCurrencyAmount(revenuePreviousPeriod, entry.currency)
+            );
+            return (
+              <div key={entry.currency} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span className="text-3xl font-extrabold tabular-nums text-zinc-950">
+                  {formatMoney(entry.amount, entry.currency)}
+                </span>
+                {revenueDelta && (
+                  <span
+                    className={`flex items-center gap-0.5 text-sm font-semibold ${
+                      revenueDelta.direction === "up"
+                        ? "text-emerald-700"
+                        : revenueDelta.direction === "down"
+                        ? "text-red-700"
+                        : "text-zinc-600"
+                    }`}
+                  >
+                    {revenueDelta.isNew ? (
+                      <span>New</span>
+                    ) : (
+                      <>
+                        <span>{revenueDelta.direction === "up" ? "↑" : revenueDelta.direction === "down" ? "↓" : "→"}</span>
+                        <span>{revenueDelta.value}% vs previous period</span>
+                      </>
+                    )}
+                  </span>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         {/* Always-visible compact strip, independent of the picker */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 border-t border-zinc-100 pt-3">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Today</p>
-            <p className="text-sm font-bold tabular-nums text-zinc-900">{formatMoney(revenueToday, currency)}</p>
+            {revenueToday.map((entry) => <p key={entry.currency} className="text-sm font-bold tabular-nums text-zinc-900">{entry.currency}: {formatMoney(entry.amount, entry.currency)}</p>)}
           </div>
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Yesterday</p>
-            <p className="text-sm font-bold tabular-nums text-zinc-900">{formatMoney(revenueYesterday, currency)}</p>
+            {revenueYesterday.map((entry) => <p key={entry.currency} className="text-sm font-bold tabular-nums text-zinc-900">{entry.currency}: {formatMoney(entry.amount, entry.currency)}</p>)}
           </div>
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Last 7 days</p>
-            <p className="text-sm font-bold tabular-nums text-zinc-900">{formatMoney(revenue7d, currency)}</p>
+            {revenue7d.map((entry) => <p key={entry.currency} className="text-sm font-bold tabular-nums text-zinc-900">{entry.currency}: {formatMoney(entry.amount, entry.currency)}</p>)}
           </div>
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">This month</p>
-            <p className="text-sm font-bold tabular-nums text-zinc-900">{formatMoney(revenueThisMonth, currency)}</p>
+            {revenueThisMonth.map((entry) => <p key={entry.currency} className="text-sm font-bold tabular-nums text-zinc-900">{entry.currency}: {formatMoney(entry.amount, entry.currency)}</p>)}
           </div>
         </div>
 
@@ -456,15 +509,16 @@ export async function RentalFleetSection({
           <div className="space-y-1.5 border-t border-zinc-100 pt-3">
             <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">By payment method</p>
             {methodBreakdown.map((entry) => {
-              const widthPct = revenueThisPeriod > 0 ? Math.min(100, Math.round((Math.abs(entry.amount) / Math.max(revenueThisPeriod, 1)) * 100)) : 0;
+              const periodAmount = getCurrencyAmount(revenueThisPeriod, entry.currency);
+              const widthPct = periodAmount > 0 ? Math.min(100, Math.round((Math.abs(entry.amount) / Math.max(periodAmount, 1)) * 100)) : 0;
               return (
-                <div key={entry.method} className="flex items-center gap-2 text-xs">
+                <div key={`${entry.currency}-${entry.method}`} className="flex items-center gap-2 text-xs">
                   <span className="w-28 shrink-0 font-semibold text-zinc-700">{methodLabel(entry.method)}</span>
                   <div className="flex-1 h-1.5 rounded-full bg-zinc-100 overflow-hidden">
                     <div className="h-full rounded-full bg-brand-700" style={{ width: `${widthPct}%` }} />
                   </div>
                   <span className="w-20 shrink-0 text-right font-mono font-semibold text-zinc-900">
-                    {formatMoney(entry.amount, currency)}
+                    {entry.currency}: {formatMoney(entry.amount, entry.currency)}
                   </span>
                 </div>
               );
@@ -495,14 +549,17 @@ export async function RentalFleetSection({
         <StatCard label="Bookings Created" value={bookingsCreatedInPeriod} format="count" hint={periodRangeLabel} />
         <StatCard label="Pickups (period)" value={pickupsInPeriod} format="count" hint={periodRangeLabel} />
         <StatCard label="Returns (period)" value={returnsInPeriod} format="count" hint={periodRangeLabel} />
-        <StatCard
-          label="Outstanding Balance"
-          value={outstandingBalance}
-          format="money"
-          currency={currency}
-          href={`/dashboard/org/${organizerId}/rentals`}
-          hint="Across active bookings"
-        />
+        {outstandingBalances.map((entry) => (
+          <StatCard
+            key={entry.currency}
+            label="Outstanding Balance"
+            value={entry.amount}
+            format="money"
+            currency={entry.currency}
+            href={`/dashboard/org/${organizerId}/rentals`}
+            hint="Across active bookings"
+          />
+        ))}
       </div>
 
       {/* Utilization strip */}

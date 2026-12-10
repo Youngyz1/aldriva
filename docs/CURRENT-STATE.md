@@ -1,5 +1,12 @@
 # Aldriva - Current Implementation State & Living Status
 
+## 2026-12-10 — Organization overview visual refresh
+
+- The organization overview now has a FOOD-only layout selected from the persisted, normalized `businesses.industry === "Food & Beverage"` value. It shows period comparisons, the attention list, feature-gated tiles and links, seven-day sales, and the order heatmap grouped into 00–12, 12–15, 15–18, and 18–24. Event and fundraiser summaries remain on the shared overview for their own entity types, and the separate `/dashboard/events/[id]/overview` and `/dashboard/fundraisers/[id]/overview` routes remain available.
+- Food orders, sales, and reservations are scoped by organizer and business. The order and reservation drilldowns validate the business filter against the organizer. Money stays grouped by currency. Calendar boundaries and chart labels use the primary website timezone, falling back to `Africa/Abidjan`.
+- **VERIFIED:** changed-file ESLint passes with no warnings; EN/FR JSON and message-key parity pass; `git diff --check` passes. `npx tsc --noEmit` and webpack build report the same four unrelated Next route-export errors for the courier issue route, invitation card route, Stripe webhook route, and localized site page. The affected source files are byte-identical to `origin/staging`; generated route-validator checks against the clean baseline reproduce all four. Webpack compilation completes with a dynamic-require warning in untouched `libheif-js`. The default Turbopack build fails because Windows denies creation of a junction under `.next`. A clean staging build could not reach type checking because this environment cannot resolve `fonts.googleapis.com`.
+- **VISUAL REVIEW:** the signed-in English light page rendered at 1280×720, showing the existing sidebar, status, attention, tiles, zero-sales chart, time blocks, real latest orders, and shortcuts. Latest-order data existed even though the selected seven-day chart window was empty. The requested 375, 768, 1024, and 1440 px checks, dark mode, French mode, nonzero chart cells, and the latest-orders empty state remain unverified; the browser tool switched tabs during viewport and theme/locale controls, and no screenshot files were saved.
+
 ## 2026-12-09 — R4a business-profile rental search
 
 - The business profile rental section now reads validated GET filters for resolved city, dates, category, make, transmission, seats, text, and page on the server. Filtering runs before the 48-result ceiling; results page at 24, and the native form works without JavaScript.
