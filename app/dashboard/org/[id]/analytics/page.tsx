@@ -300,20 +300,20 @@ export default async function OrgAnalyticsPage({
     { label: t("anUncoveredDays"), value: String(uncoveredDays) },
   ];
 
-  const field = "rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm font-medium";
+  const field = "rounded-[14px] border border-border bg-card px-3.5 py-2 text-sm font-medium text-foreground";
 
   return (
-    <div className="space-y-6">
+    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
       <div>
-        <h1 className="text-2xl font-black">{t("anTitle")}</h1>
-        <p className="mt-1 text-sm font-medium text-zinc-500">
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">{t("anTitle")}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
           {t("anSubtitle")} {dayFmt(from)} - {dayFmt(to)}
         </p>
       </div>
 
       <form method="get" className="flex flex-wrap items-end gap-3">
         <input type="hidden" name="business" value={activeBusiness.id} />
-        <label className="flex flex-col gap-1 text-xs font-bold text-zinc-600">
+        <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
           {t("anPeriodLabel")}
           <select name="period" defaultValue={kind} className={field}>
             <option value="7d">{t("anRange7d")}</option>
@@ -322,15 +322,15 @@ export default async function OrgAnalyticsPage({
             <option value="custom">{t("anRangeCustom")}</option>
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-xs font-bold text-zinc-600">
+        <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
           {t("anFromLabel")}
           <input type="date" name="from" defaultValue={kind === "custom" ? from : ""} className={field} />
         </label>
-        <label className="flex flex-col gap-1 text-xs font-bold text-zinc-600">
+        <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
           {t("anToLabel")}
           <input type="date" name="to" defaultValue={kind === "custom" ? to : ""} className={field} />
         </label>
-        <label className="flex flex-col gap-1 text-xs font-bold text-zinc-600">
+        <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
           {t("rsBranchLabel")}
           <select name="branch" defaultValue={branchFilter} className={field}>
             <option value="">{t("rsAllBranches")}</option>
@@ -343,19 +343,28 @@ export default async function OrgAnalyticsPage({
               ))}
           </select>
         </label>
-        <button type="submit" className="rounded-xl bg-zinc-950 px-5 py-2.5 text-sm font-black text-white transition hover:bg-orange-600">
+        <button type="submit" className="rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90">
           {t("rsApplyFilter")}
         </button>
       </form>
 
-      {invalid && <p className="text-sm font-medium text-amber-700">{t("anRangeInvalid")}</p>}
-      {truncated && <p className="text-sm font-medium text-amber-700">{t("anTruncated", { count: SHIFT_LIMIT })}</p>}
+      {invalid && <p className="text-sm font-medium text-amber-700 dark:text-amber-300">{t("anRangeInvalid")}</p>}
+      {truncated && <p className="text-sm font-medium text-amber-700 dark:text-amber-300">{t("anTruncated", { count: SHIFT_LIMIT })}</p>}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        {cards.map((c) => (
-          <div key={c.label} className="rounded-2xl border border-zinc-200 bg-white p-4">
-            <p className="text-xs font-bold uppercase tracking-wide text-zinc-500">{c.label}</p>
-            <p className="mt-2 text-2xl font-black">{c.value}</p>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
+        {cards.map((c, idx) => (
+          <div
+            key={c.label}
+            className={`rounded-[22px] border p-4 sm:p-5 ${
+              idx === 0
+                ? "border-transparent bg-primary text-primary-foreground"
+                : idx === cards.length - 1
+                ? "border-transparent bg-zinc-950 text-white dark:bg-zinc-900 dark:text-zinc-100"
+                : "border-border bg-card text-card-foreground"
+            }`}
+          >
+            <p className={`text-xs font-medium ${idx === 0 || idx === cards.length - 1 ? "text-current/75" : "text-muted-foreground"}`}>{c.label}</p>
+            <p className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums">{c.value}</p>
           </div>
         ))}
       </div>
@@ -363,25 +372,25 @@ export default async function OrgAnalyticsPage({
       {(showOrders || showRental) && (
         <section className="space-y-3">
           <div>
-            <h2 className="text-sm font-black">{t("anBusinessTitle")}</h2>
-            <p className="text-xs font-medium text-zinc-500">{t("anBranchNote")}</p>
+            <h2 className="text-base font-semibold text-foreground">{t("anBusinessTitle")}</h2>
+            <p className="text-xs text-muted-foreground">{t("anBranchNote")}</p>
           </div>
           {businessTruncated && (
-            <p className="text-sm font-medium text-amber-700">{t("anBusinessTruncated", { count: SHIFT_LIMIT })}</p>
+            <p className="text-sm font-medium text-amber-700 dark:text-amber-300">{t("anBusinessTruncated", { count: SHIFT_LIMIT })}</p>
           )}
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
             {showOrders && (
               <>
-                <StatCard label={t("anOrders")} value={orderCount} format="count" />
+                <StatCard label={t("anOrders")} value={orderCount} format="count" tone="orange" />
                 <StatCard label={t("anGrossSales")} value={grossSales} format="money" currency={orderCurrency} />
               </>
             )}
             {showRental && (
               <>
-                <StatCard label={t("anRentalRevenue")} value={rentalRevenue} format="money" currency="USD" />
+                <StatCard label={t("anRentalRevenue")} value={rentalRevenue} format="money" currency="USD" tone={showOrders ? "neutral" : "orange"} />
                 <StatCard label={t("anBookingsCreated")} value={bookingsCreated} format="count" />
                 <StatCard label={t("anPickups")} value={pickups} format="count" />
-                <StatCard label={t("anReturns")} value={returns} format="count" />
+                <StatCard label={t("anReturns")} value={returns} format="count" tone="dark" />
               </>
             )}
           </div>
@@ -389,28 +398,28 @@ export default async function OrgAnalyticsPage({
       )}
 
       {shifts.length === 0 ? (
-        <p className="text-sm font-medium text-zinc-500">{t("anNoData")}</p>
+        <p className="text-sm text-muted-foreground">{t("anNoData")}</p>
       ) : (
         <>
           <section>
-            <h2 className="mb-2 text-sm font-black">{t("anByBranch")}</h2>
-            <div className="overflow-x-auto rounded-2xl border border-zinc-200 bg-white">
+            <h2 className="mb-2.5 text-base font-semibold text-foreground">{t("anByBranch")}</h2>
+            <div className="overflow-x-auto rounded-[22px] border border-border bg-card">
               <table className="w-full text-left text-sm">
-                <thead className="text-xs text-zinc-500">
+                <thead className="text-xs text-muted-foreground">
                   <tr>
-                    <th className="px-4 py-2">{t("rsBranchLabel")}</th>
-                    <th className="px-4 py-2">{t("anColHours")}</th>
-                    <th className="px-4 py-2">{t("anColShifts")}</th>
-                    <th className="px-4 py-2">{t("anColCancelled")}</th>
+                    <th className="px-4 py-3">{t("rsBranchLabel")}</th>
+                    <th className="px-4 py-3">{t("anColHours")}</th>
+                    <th className="px-4 py-3">{t("anColShifts")}</th>
+                    <th className="px-4 py-3">{t("anColCancelled")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {branchRowsOut.map(([id, a]) => (
-                    <tr key={id} className="border-t border-zinc-100">
-                      <td className="px-4 py-2 font-bold">{branchName(id)}</td>
-                      <td className="px-4 py-2">{hours(a.minutes)}</td>
-                      <td className="px-4 py-2">{a.shifts}</td>
-                      <td className="px-4 py-2">{a.cancelled}</td>
+                    <tr key={id} className="border-t border-border">
+                      <td className="px-4 py-3 font-semibold text-foreground">{branchName(id)}</td>
+                      <td className="px-4 py-3 tabular-nums">{hours(a.minutes)}</td>
+                      <td className="px-4 py-3 tabular-nums">{a.shifts}</td>
+                      <td className="px-4 py-3 tabular-nums">{a.cancelled}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -419,24 +428,24 @@ export default async function OrgAnalyticsPage({
           </section>
 
           <section>
-            <h2 className="mb-2 text-sm font-black">{t("anByStaff")}</h2>
-            <div className="overflow-x-auto rounded-2xl border border-zinc-200 bg-white">
+            <h2 className="mb-2.5 text-base font-semibold text-foreground">{t("anByStaff")}</h2>
+            <div className="overflow-x-auto rounded-[22px] border border-border bg-card">
               <table className="w-full text-left text-sm">
-                <thead className="text-xs text-zinc-500">
+                <thead className="text-xs text-muted-foreground">
                   <tr>
-                    <th className="px-4 py-2">{t("rsStaffColumn")}</th>
-                    <th className="px-4 py-2">{t("anColHours")}</th>
-                    <th className="px-4 py-2">{t("anColShifts")}</th>
-                    <th className="px-4 py-2">{t("anColCancelled")}</th>
+                    <th className="px-4 py-3">{t("rsStaffColumn")}</th>
+                    <th className="px-4 py-3">{t("anColHours")}</th>
+                    <th className="px-4 py-3">{t("anColShifts")}</th>
+                    <th className="px-4 py-3">{t("anColCancelled")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {staffRowsOut.map(([id, a]) => (
-                    <tr key={id} className="border-t border-zinc-100">
-                      <td className="px-4 py-2 font-bold">{staffName.get(id) ?? "-"}</td>
-                      <td className="px-4 py-2">{hours(a.minutes)}</td>
-                      <td className="px-4 py-2">{a.shifts}</td>
-                      <td className="px-4 py-2">{a.cancelled}</td>
+                    <tr key={id} className="border-t border-border">
+                      <td className="px-4 py-3 font-semibold text-foreground">{staffName.get(id) ?? "-"}</td>
+                      <td className="px-4 py-3 tabular-nums">{hours(a.minutes)}</td>
+                      <td className="px-4 py-3 tabular-nums">{a.shifts}</td>
+                      <td className="px-4 py-3 tabular-nums">{a.cancelled}</td>
                     </tr>
                   ))}
                 </tbody>

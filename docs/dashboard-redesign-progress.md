@@ -30,7 +30,7 @@ Branch: `feature/dashboard-redesign`
 - [x] `menu/page.tsx`
 - [x] `tables/page.tsx`
 - [x] `promotions/page.tsx`
-- [ ] `analytics/page.tsx`
+- [x] `analytics/page.tsx`
 - [ ] `rentals/page.tsx`, `rentals/[bookingId]/page.tsx`, `rentals/settings/page.tsx`
 - [ ] `fleet/page.tsx`, `fleet/new/page.tsx`, `fleet/categories/page.tsx`, `fleet/[vehicleId]/page.tsx`
 - [ ] `services/page.tsx`, `services/new/page.tsx`, `services/[serviceId]/page.tsx`
