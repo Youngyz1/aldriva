@@ -77,7 +77,6 @@ DECLARE
   v_all_branches boolean;
   v_allowed uuid[];
   v_register_branch uuid;
-  v_prices_include_tax boolean := false;
   v_currency_list text[];
   v_currency_count integer := 0;
   v_single_currency text := NULL;
@@ -177,13 +176,6 @@ BEGIN
     END IF;
   END IF;
 
-  SELECT coalesce((
-           SELECT ps.prices_include_tax
-             FROM public.pos_settings ps
-            WHERE ps.business_id = p_business_id
-         ), false)
-    INTO v_prices_include_tax;
-
   -- Every currency present in the filtered window: sales by sold date, refunds
   -- by refunded date, cash movements by movement date.
   SELECT coalesce(array_agg(DISTINCT u.c ORDER BY u.c), ARRAY[]::text[])
@@ -207,7 +199,7 @@ BEGIN
          AND (v_all_branches OR r.branch_id = ANY(v_allowed))
          AND (p_branch_id IS NULL OR r.branch_id = p_branch_id)
          AND (p_register_id IS NULL OR rsh.register_id = p_register_id)
-         AND (p_cashier_user_id IS NULL OR r.actor_user_id = p_cashier_user_id)
+         AND (p_cashier_user_id IS NULL OR s.cashier_user_id = p_cashier_user_id)
       UNION ALL
       SELECT sh.currency::text
         FROM public.pos_cash_movements m
@@ -270,7 +262,7 @@ BEGIN
        AND (v_all_branches OR r.branch_id = ANY(v_allowed))
        AND (p_branch_id IS NULL OR r.branch_id = p_branch_id)
        AND (p_register_id IS NULL OR rsh.register_id = p_register_id)
-       AND (p_cashier_user_id IS NULL OR r.actor_user_id = p_cashier_user_id);
+       AND (p_cashier_user_id IS NULL OR s.cashier_user_id = p_cashier_user_id);
 
     v_net := (v_total::bigint - v_refunds::bigint)::text;
 
@@ -317,7 +309,7 @@ BEGIN
            AND (v_all_branches OR r.branch_id = ANY(v_allowed))
            AND (p_branch_id IS NULL OR r.branch_id = p_branch_id)
            AND (p_register_id IS NULL OR rsh.register_id = p_register_id)
-           AND (p_cashier_user_id IS NULL OR r.actor_user_id = p_cashier_user_id)
+           AND (p_cashier_user_id IS NULL OR s.cashier_user_id = p_cashier_user_id)
          GROUP BY r.method
       ) rm;
 
@@ -360,7 +352,8 @@ BEGIN
       ) mv;
 
     -- Best sellers in this window. A line refunded inside the same window is
-    -- removed; a refund outside the window belongs to its own report day.
+    -- removed whatever the refund's cashier or register; a refund outside the
+    -- window belongs to its own report day.
     SELECT coalesce(jsonb_agg(jsonb_build_object(
              'item_name', bs.item_name,
              'quantity', bs.quantity,
@@ -382,19 +375,16 @@ BEGIN
            AND (p_branch_id IS NULL OR s.branch_id = p_branch_id)
            AND (p_register_id IS NULL OR s.register_id = p_register_id)
            AND (p_cashier_user_id IS NULL OR s.cashier_user_id = p_cashier_user_id)
+           -- Any refund of this line inside the window removes it, whoever
+           -- refunded it and whichever register handled the refund.
            AND NOT EXISTS (
              SELECT 1
                FROM public.pos_refund_lines rl
                JOIN public.pos_refunds rf ON rf.id = rl.refund_id AND rf.business_id = rl.business_id
-               JOIN public.pos_shifts rsh ON rsh.id = rf.shift_id AND rsh.business_id = rf.business_id
               WHERE rl.sale_item_id = i.id
                 AND rl.business_id = i.business_id
                 AND rl.amount_minor > 0
                 AND rf.created_at >= v_start_ts AND rf.created_at < v_end_ts
-                AND (v_all_branches OR rf.branch_id = ANY(v_allowed))
-                AND (p_branch_id IS NULL OR rf.branch_id = p_branch_id)
-                AND (p_register_id IS NULL OR rsh.register_id = p_register_id)
-                AND (p_cashier_user_id IS NULL OR rf.actor_user_id = p_cashier_user_id)
            )
          GROUP BY i.name_snapshot
          ORDER BY sum(i.net_minor) DESC, i.name_snapshot
@@ -429,7 +419,6 @@ BEGIN
     'branch_id', p_branch_id,
     'register_id', p_register_id,
     'cashier_user_id', p_cashier_user_id,
-    'prices_include_tax', v_prices_include_tax,
     'currency_count', v_currency_count,
     'currency', v_single_currency,
     'allowed_branch_ids', to_jsonb(v_allowed),
