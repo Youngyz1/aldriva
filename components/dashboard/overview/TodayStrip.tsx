@@ -45,7 +45,7 @@ export function TodayStrip({ metrics, organizerId }: TodayStripProps) {
         {/* Orders Today Card */}
         <Link
           href={`/dashboard/org/${organizerId}/orders`}
-          className="group flex items-center gap-4 rounded-xl border border-border bg-card p-4 transition-colors hover:border-primary/50 hover:bg-muted/30 sm:p-5"
+          className="group flex items-center gap-4 rounded-[22px] border border-border bg-card p-4 transition-colors hover:border-primary/50 hover:bg-muted/30 sm:p-5"
         >
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-muted text-primary transition-transform group-hover:scale-105">
             <ShoppingBag className="h-6 w-6" aria-hidden="true" />
@@ -61,7 +61,7 @@ export function TodayStrip({ metrics, organizerId }: TodayStripProps) {
         </Link>
 
         {/* Orders Value Today Card (with paid vs to-collect split) */}
-        <div className="flex flex-col justify-between rounded-xl border border-border bg-card p-4 sm:p-5">
+        <div className="flex flex-col justify-between rounded-[22px] border border-border bg-card p-4 sm:p-5">
           <div className="flex items-center gap-4">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-muted text-primary">
               <DollarSign className="h-6 w-6" aria-hidden="true" />
@@ -95,7 +95,7 @@ export function TodayStrip({ metrics, organizerId }: TodayStripProps) {
         </div>
 
         {/* Business Hours Card */}
-        <div className="flex items-center gap-4 rounded-xl border border-border bg-card p-4 sm:col-span-2 sm:p-5 lg:col-span-1">
+        <div className="flex items-center gap-4 rounded-[22px] border border-border bg-card p-4 sm:col-span-2 sm:p-5 lg:col-span-1">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
             <Store className="h-6 w-6" aria-hidden="true" />
           </div>

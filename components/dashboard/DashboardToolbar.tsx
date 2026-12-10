@@ -49,19 +49,19 @@ export default function DashboardToolbar({
   showSearch = true,
 }: Props) {
   return (
-    <div className="sticky top-16 z-30 space-y-3 border-b border-zinc-200 bg-white/95 px-3 py-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)] backdrop-blur-md sm:px-4">
+    <div className="sticky top-16 z-30 space-y-3 rounded-[22px] border border-border bg-background/95 px-3 py-3 backdrop-blur-md sm:px-4">
       {tabs && onTabChange && (
-        <div className="flex gap-1 overflow-x-auto pb-1">
+        <div className="flex gap-1.5 overflow-x-auto pb-1">
           {tabs.map((tab) => (
             <button
               key={tab.value}
               type="button"
               onClick={() => onTabChange(tab.value)}
               className={cn(
-                "shrink-0 rounded-xl px-3 py-2 text-xs font-black transition",
+                "shrink-0 rounded-full px-3.5 py-2 text-xs font-semibold transition",
                 activeTab === tab.value
-                  ? "bg-violet-600 text-white"
-                  : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground"
               )}
             >
               {tab.label}

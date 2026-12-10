@@ -36,7 +36,7 @@ export function StatCard({
 }: StatCardProps) {
   if (loading) {
     return (
-      <div className="min-h-[88px] flex flex-col justify-between rounded-xl border border-border p-4 bg-card animate-pulse">
+      <div className="min-h-[104px] flex flex-col justify-between rounded-[22px] border border-border p-4 sm:p-5 bg-card animate-pulse">
         <div className="h-3 w-20 bg-muted rounded" />
         <div className="h-7 w-28 bg-muted rounded my-1" />
         <div className="h-3 w-16 bg-muted rounded" />
@@ -64,7 +64,7 @@ export function StatCard({
   }
 
   const content = (
-    <div className="min-h-[88px] flex flex-col justify-between rounded-xl border border-border p-4 bg-card transition-colors hover:bg-muted/50">
+    <div className="min-h-[104px] flex flex-col justify-between rounded-[22px] border border-border p-4 sm:p-5 bg-card transition-colors hover:bg-muted/50">
       <div className="flex items-center justify-between gap-1">
         <span className="text-xs font-medium text-muted-foreground truncate">
           {label}
@@ -111,7 +111,7 @@ export function StatCard({
 
   if (href) {
     return (
-      <Link href={href} className="block group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 rounded-xl">
+      <Link href={href} className="block group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded-[22px]">
         {content}
       </Link>
     );

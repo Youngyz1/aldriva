@@ -111,7 +111,7 @@ export function SalesAnalyticsSection({
       </div>}
 
       <div className={foodOverview ? "grid gap-4 lg:grid-cols-[3fr_2fr]" : "grid gap-4 xl:grid-cols-2"}>
-        <Card className={foodOverview ? "rounded-[22px] shadow-none" : "shadow-none"} aria-labelledby="sales-by-day-title">
+        <Card className="rounded-[22px] shadow-none" aria-labelledby="sales-by-day-title">
           <CardHeader className="px-4 pb-2 pt-4 sm:px-5 sm:pt-5">
             <div className="flex items-center gap-2">
               <IconChartBar className="h-4 w-4 text-primary" aria-hidden="true" />
@@ -215,7 +215,7 @@ export function SalesAnalyticsSection({
           </CardContent>
         </Card>
 
-        <Card className={foodOverview ? "rounded-[22px] shadow-none" : "shadow-none"} aria-labelledby="orders-by-hour-title">
+        <Card className="rounded-[22px] shadow-none" aria-labelledby="orders-by-hour-title">
           <CardHeader className="px-4 pb-2 pt-4 sm:px-5 sm:pt-5">
             <div className="flex items-center gap-2">
               <IconClock className="h-4 w-4 text-primary" aria-hidden="true" />

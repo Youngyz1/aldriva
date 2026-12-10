@@ -97,7 +97,7 @@ export function AttentionCard({ items, organizerId, max = 3 }: AttentionCardProp
       role="status"
       aria-live="polite"
       aria-label={t("ariaLabel")}
-      className="overflow-hidden rounded-xl border border-border bg-card text-card-foreground"
+      className="overflow-hidden rounded-[22px] border border-border bg-card text-card-foreground"
     >
       <div className="flex items-center justify-between border-b border-border bg-muted/50 px-4 py-3">
         <div className="flex items-center gap-2">
