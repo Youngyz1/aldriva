@@ -109,6 +109,25 @@ export async function sqlCount(
   return count ?? 0;
 }
 
+export async function sqlCountIn(
+  table: string,
+  column: string,
+  values: string[],
+  start?: Date,
+  end?: Date
+): Promise<number> {
+  const supabaseAdmin = createSupabaseAdmin();
+  let query = supabaseAdmin
+    .from(table)
+    .select("id", { count: "exact", head: true })
+    .in(column, values);
+  if (start) query = query.gte("created_at", start.toISOString());
+  if (end) query = query.lt("created_at", end.toISOString());
+  const { count, error } = await query;
+  if (error) throw new Error(`Overview ${table} count failed.`);
+  return count ?? 0;
+}
+
 /** Exact SQL count inside a date window (no status filter). */
 export async function sqlCountWindow(
   table: string,
@@ -579,6 +598,8 @@ export type TopFundraiser = {
   title: string;
   raised: number;
   goal: number | null;
+  currency: string;
+  raisedByCurrency: Array<{ currency: string; amount: number }>;
 };
 
 export type NewestOrganizer = {
@@ -597,6 +618,7 @@ export async function getTopLists(): Promise<{
     supabaseAdmin
       .from("fundraisers")
       .select("id, title, raised, goal")
+      .is("deleted_at", null)
       .order("raised", { ascending: false })
       .limit(5),
     supabaseAdmin
@@ -607,18 +629,54 @@ export async function getTopLists(): Promise<{
   ]);
   if (fundraisers.error) throw new Error("Overview top fundraisers failed.");
   if (organizers.error) throw new Error("Overview newest organizers failed.");
+
+  const fundList = (fundraisers.data ?? []) as Array<{
+    id: string;
+    title: string;
+    raised: number | null;
+    goal: number | null;
+  }>;
+  const fundIds = fundList.map((f) => f.id);
+  const perFundCurrency = new Map<string, Map<string, number>>();
+  if (fundIds.length > 0) {
+    const { data: donRows } = await supabaseAdmin
+      .from("donations")
+      .select("fundraiser_id, amount, currency")
+      .in("fundraiser_id", fundIds)
+      .in("status", ["succeeded", "completed"]);
+    for (const d of (donRows ?? []) as Array<{
+      fundraiser_id: string;
+      amount: number | string | null;
+      currency: string | null;
+    }>) {
+      const amt = Number(d.amount ?? 0);
+      if (!Number.isFinite(amt) || amt <= 0) continue;
+      const cur = (d.currency || "USD").trim().toUpperCase() || "USD";
+      const map = perFundCurrency.get(d.fundraiser_id) ?? new Map<string, number>();
+      map.set(cur, (map.get(cur) ?? 0) + amt);
+      perFundCurrency.set(d.fundraiser_id, map);
+    }
+  }
+
   return {
-    fundraisers: ((fundraisers.data ?? []) as Array<{
-      id: string;
-      title: string;
-      raised: number | null;
-      goal: number | null;
-    }>).map((f) => ({
-      id: f.id,
-      title: f.title,
-      raised: Number(f.raised ?? 0),
-      goal: f.goal == null ? null : Number(f.goal),
-    })),
+    fundraisers: fundList.map((f) => {
+      const curMap = perFundCurrency.get(f.id);
+      const raisedByCurrency = curMap
+        ? Array.from(curMap.entries())
+            .sort((a, b) => b[1] - a[1])
+            .map(([currency, amount]) => ({ currency, amount }))
+        : [];
+      const primaryCurrency = raisedByCurrency[0]?.currency ?? "USD";
+      const primaryAmount = raisedByCurrency[0]?.amount ?? Number(f.raised ?? 0);
+      return {
+        id: f.id,
+        title: f.title,
+        raised: primaryAmount,
+        goal: f.goal == null ? null : Number(f.goal),
+        currency: primaryCurrency,
+        raisedByCurrency,
+      };
+    }),
     organizers: ((organizers.data ?? []) as Array<{
       id: string;
       name: string;
@@ -711,9 +769,9 @@ export async function getGlanceData(b: RangeBounds): Promise<GlanceRow[]> {
     sqlCount("reviews", "is_approved", true),
     sqlCount("reviews", "is_approved", false),
     sqlTotal("donations"),
-    winEq("donations", "status", "succeeded", b.start, b.end),
-    winEq("donations", "status", "succeeded", b.prevStart, b.prevEnd),
-    sqlCount("donations", "status", "succeeded"),
+    sqlCountIn("donations", "status", ["succeeded", "completed"], b.start, b.end),
+    sqlCountIn("donations", "status", ["succeeded", "completed"], b.prevStart, b.prevEnd),
+    sqlCountIn("donations", "status", ["succeeded", "completed"]),
     sqlTotal("payouts"),
     win("payouts", b.start, b.end),
     win("payouts", b.prevStart, b.prevEnd),

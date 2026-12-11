@@ -195,7 +195,7 @@ function AdminNavStaticList({
       {adminNavGroups.map((group) => (
         <div key={group.label}>
           {!collapsed && (
-            <p className="mb-1 px-2.5 text-xs font-black uppercase tracking-widest text-slate-300">
+            <p className="mb-1 px-2.5 text-[11px] font-bold uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
               {group.label}
             </p>
           )}
@@ -211,15 +211,15 @@ function AdminNavStaticList({
                   aria-current={active ? "page" : undefined}
                   aria-label={collapsed ? item.label : undefined}
                   className={cn(
-                    "flex min-h-11 items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950",
+                    "flex min-h-10 items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
                     collapsed && "justify-center px-0",
                     active
-                      ? "bg-white/10 text-white"
-                      : "text-slate-300 hover:bg-white/10 hover:text-white"
+                      ? "bg-[#c2410c]/10 text-[#c2410c] dark:bg-[#ea580c]/15 dark:text-[#fb923c]"
+                      : "text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
                   )}
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  {!collapsed && item.label}
+                  {!collapsed && <span className="truncate">{item.label}</span>}
                 </Link>
               );
               if (collapsed) {
@@ -297,19 +297,19 @@ function AdminBrand({ collapsed = false }: { collapsed?: boolean }) {
       href="/admin"
       aria-label="Admin Panel"
       className={cn(
-        "mb-5 flex items-center gap-3 rounded-xl px-2.5 py-2",
+        "mb-4 flex items-center gap-3 rounded-xl px-2 py-2",
         collapsed && "justify-center px-0"
       )}
     >
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-600 text-sm font-black">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-xs font-black text-white dark:bg-white dark:text-zinc-900">
         A
       </span>
       {!collapsed && (
-        <span className="text-sm font-black tracking-tight">Admin Panel</span>
+        <span className="text-sm font-bold tracking-tight text-zinc-950 dark:text-zinc-100">Admin</span>
       )}
     </Link>
   );
-  if (collapsed) return <RailTip label="Admin Panel">{brand}</RailTip>;
+  if (collapsed) return <RailTip label="Admin">{brand}</RailTip>;
   return brand;
 }
 
@@ -319,7 +319,7 @@ function BackToDashboard({ collapsed = false }: { collapsed?: boolean }) {
       href="/dashboard"
       aria-label="Back to Dashboard"
       className={cn(
-        "mt-4 flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950",
+        "mt-4 flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100",
         collapsed && "justify-center px-0"
       )}
     >
@@ -332,41 +332,44 @@ function BackToDashboard({ collapsed = false }: { collapsed?: boolean }) {
 }
 
 /**
- * Desktop sidebar: 248px expanded, 64px icon rail collapsed. Sticks below
- * the global navbar with its own internal scroll; the edge handle straddles
- * the sidebar border at mid-height.
+ * Slim light desktop sidebar matching AppSidebar: 60px icon rail, expands to 260px
+ * on hover or toggle to show full names.
  */
 export function AdminSidebar({
   defaultCollapsed = false,
 }: {
   defaultCollapsed?: boolean;
 }) {
-  const [collapsed, setCollapsed] = useState(defaultCollapsed);
+  const [pinnedExpanded, setPinnedExpanded] = useState(!defaultCollapsed);
+  const [hovered, setHovered] = useState(false);
+  const expanded = pinnedExpanded || hovered;
+  const collapsed = !expanded;
 
   const toggle = useCallback(() => {
-    const next = !collapsed;
-    document.cookie = `${ADMIN_SIDEBAR_COOKIE}=${next ? "1" : "0"}; path=/; max-age=31536000; SameSite=Lax`;
-    setCollapsed(next);
-  }, [collapsed]);
+    const nextPinned = !pinnedExpanded;
+    document.cookie = `${ADMIN_SIDEBAR_COOKIE}=${nextPinned ? "0" : "1"}; path=/; max-age=31536000; SameSite=Lax`;
+    setPinnedExpanded(nextPinned);
+  }, [pinnedExpanded]);
 
   return (
     <aside
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
       className={cn(
-        "group relative z-30 hidden h-[calc(100vh-4rem)] shrink-0 self-start flex-col rounded-2xl bg-slate-950 p-3 text-white shadow-xl shadow-slate-950/20 supports-[height:100dvh]:h-[calc(100dvh-4rem)] lg:flex",
+        "group relative z-30 hidden h-[calc(100vh-4rem)] shrink-0 self-start flex-col border-r border-zinc-200 bg-white p-2.5 text-zinc-900 supports-[height:100dvh]:h-[calc(100dvh-4rem)] dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 lg:flex",
         "sticky top-16",
         "transition-[width] duration-200 motion-reduce:transition-none",
-        collapsed ? "w-16" : "w-[248px]"
+        collapsed ? "w-[60px]" : "w-[260px]"
       )}
       aria-label="Admin sidebar"
     >
-      {/* Edge collapse handle — visible on hover/focus, always on touch */}
       <button
         type="button"
         onClick={toggle}
         aria-expanded={!collapsed}
         aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        className="absolute -right-3.5 top-1/2 z-40 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-500 opacity-0 shadow-sm transition-opacity duration-200 hover:text-zinc-900 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600 group-hover:opacity-100 motion-reduce:transition-none lg:flex [@media(hover:none)]:opacity-100"
+        className="absolute -right-3.5 top-1/2 z-40 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-500 opacity-0 shadow-sm transition-opacity duration-200 hover:text-zinc-900 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary group-hover:opacity-100 motion-reduce:transition-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 lg:flex [@media(hover:none)]:opacity-100"
       >
         {collapsed ? (
           <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -375,25 +378,19 @@ export function AdminSidebar({
         )}
       </button>
 
-      {/* Tooltip state lives here (not in the layout) so the collapsed
-          rail gets Radix hover + focus tooltips with no global wiring. */}
       <TooltipProvider delayDuration={300}>
         <AdminBrand collapsed={collapsed} />
-      {/* Independent scroll: only this inner column scrolls, so the edge
-          handle (positioned on the aside) is never clipped. Collapsed rail
-          hides the native scrollbar (stays scrollable); expanded rail gets
-          a thin dark one. */}
-      <div
-        className={cn(
-          "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain",
-          collapsed
-            ? "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            : "[scrollbar-width:thin] [scrollbar-color:#52525b_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-zinc-600"
-        )}
-      >
-        <AdminNavList collapsed={collapsed} />
-        <BackToDashboard collapsed={collapsed} />
-      </div>
+        <div
+          className={cn(
+            "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain",
+            collapsed
+              ? "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              : "[scrollbar-width:thin] [scrollbar-color:#d4d4d8_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-zinc-300 dark:[&::-webkit-scrollbar-thumb]:bg-zinc-700"
+          )}
+        >
+          <AdminNavList collapsed={collapsed} />
+          <BackToDashboard collapsed={collapsed} />
+        </div>
       </TooltipProvider>
     </aside>
   );
@@ -425,25 +422,25 @@ export function AdminMobileNav() {
   return (
     <>
       <div className="sticky top-16 z-40 lg:hidden">
-        <div className="flex h-14 items-center gap-3 rounded-2xl bg-slate-950 px-4">
+        <div className="flex h-14 items-center gap-3 rounded-2xl border border-zinc-200 bg-white px-4 text-zinc-900 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100">
           <button
             type="button"
             onClick={openDrawer}
             aria-expanded={open}
             aria-label="Open admin navigation"
-            className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary dark:text-zinc-300 dark:hover:bg-zinc-900"
           >
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
           <Link href="/admin" className="flex items-center gap-2.5">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-violet-600 text-xs font-black">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-xs font-black text-white dark:bg-white dark:text-zinc-900">
               A
             </span>
-            <span className="text-sm font-black text-white">Admin</span>
+            <span className="text-sm font-bold text-zinc-950 dark:text-zinc-100">Admin</span>
           </Link>
           <Link
             href="/dashboard"
-            className="ml-auto text-xs font-bold text-slate-300 hover:text-white"
+            className="ml-auto text-xs font-semibold text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
           >
             ← Dashboard
           </Link>
@@ -468,23 +465,23 @@ export function AdminMobileNav() {
           aria-modal="true"
           aria-label="Admin navigation"
           className={cn(
-            "absolute left-0 top-0 flex h-full w-72 flex-col overflow-y-auto overscroll-contain bg-slate-950 p-3 text-white shadow-2xl transition-transform duration-200 motion-reduce:transition-none",
-            "[scrollbar-width:thin] [scrollbar-color:#52525b_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-zinc-600",
+            "absolute left-0 top-0 flex h-full w-72 flex-col overflow-y-auto overscroll-contain border-r border-zinc-200 bg-white p-3 text-zinc-900 shadow-2xl transition-transform duration-200 motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100",
+            "[scrollbar-width:thin] [scrollbar-color:#d4d4d8_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-zinc-300 dark:[&::-webkit-scrollbar-thumb]:bg-zinc-700",
             open ? "translate-x-0" : "-translate-x-full"
           )}
         >
           <div className="mb-2 flex items-center justify-between">
             <span className="flex items-center gap-2.5 px-2.5 py-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-violet-600 text-xs font-black">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-xs font-black text-white dark:bg-white dark:text-zinc-900">
                 A
               </span>
-              <span className="text-sm font-black text-white">Admin</span>
+              <span className="text-sm font-bold text-zinc-950 dark:text-zinc-100">Admin</span>
             </span>
             <button
               type="button"
               onClick={closeDrawer}
               aria-label="Close admin navigation"
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+              className="flex h-9 w-9 items-center justify-center rounded-xl text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary dark:text-zinc-300 dark:hover:bg-zinc-900"
             >
               <X className="h-5 w-5" aria-hidden="true" />
             </button>

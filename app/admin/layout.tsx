@@ -31,22 +31,13 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     cookieStore.get(ADMIN_SIDEBAR_COOKIE)?.value === "1";
 
   return (
-    <div className="min-h-screen bg-zinc-100 text-zinc-950">
-      {/* No vertical padding on this grid row by design: the sticky sidebar
-          cannot cross its parent's padding box, so parent top/bottom padding
-          would shove it up/down at the scroll extremes. Breathing room lives
-          on the content column (py-6) and the sidebar's own p-3 instead.
-          No max-width cap: the admin uses the available viewport width. */}
-      <div className="grid w-full grid-cols-1 gap-6 px-4 sm:px-6 lg:grid-cols-[auto_minmax(0,1fr)] lg:px-8">
+    <div className="min-h-screen bg-zinc-50 text-zinc-950 dark:bg-zinc-950 dark:text-zinc-100">
+      <div className="flex min-h-screen w-full flex-col lg:flex-row">
         <AdminSidebar defaultCollapsed={defaultCollapsed} />
 
-        {/* Content column — the mobile nav shows below lg; `children`
-            render ONCE here (shared across breakpoints) so admin pages don't
-            mount their client components twice. */}
-        <div className="flex min-w-0 flex-1 flex-col gap-6 py-6">
+        <div className="flex min-w-0 flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8">
           <AdminMobileNav />
 
-          {/* Shared page content */}
           <section className="min-w-0 flex-1">{children}</section>
         </div>
       </div>

@@ -355,8 +355,8 @@ export async function TopListsSection() {
                   </span>
                   <span className="shrink-0 text-xs font-semibold tabular-nums text-zinc-500">
                     {overviewStrings.raisedOf(
-                      formatMoney(f.raised),
-                      f.goal == null ? "—" : formatMoney(f.goal)
+                      formatMoney(f.raised, f.currency),
+                      f.goal == null ? "—" : formatMoney(f.goal, f.currency)
                     )}
                   </span>
                 </Link>

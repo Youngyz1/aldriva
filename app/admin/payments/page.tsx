@@ -95,7 +95,14 @@ export default async function AdminPaymentsPage() {
       <StatStrip
         items={[
           ...statusChips(orderRows, s.ordersNoun, "pending"),
-          ...statusChips(donationRows, s.donationsNoun, "succeeded"),
+          ...statusChips(
+            donationRows.map((d) => ({
+              ...d,
+              status: d.status === "completed" ? "succeeded" : d.status,
+            })),
+            s.donationsNoun,
+            "succeeded"
+          ),
         ]}
       />
 

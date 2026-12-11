@@ -21,12 +21,18 @@ import "server-only";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import {
   addCurrencyAmount,
+  createEmptyDailySeries,
+  getDateKeyInTimezone,
   mergeCurrencyComparisons,
   minorToMajorAmount,
   parseAnalyticsPeriodDays,
   resolveAnalyticsWindows,
 } from "@/lib/analytics/business/shared";
-import type { AnalyticsPeriodDays, CurrencyComparison } from "@/lib/analytics/business/types";
+import type {
+  AnalyticsPeriodDays,
+  CurrencyComparison,
+  DailyMetricPoint,
+} from "@/lib/analytics/business/types";
 
 export const NO_ORGANIZER_ID = "__no_organizer__";
 
@@ -95,6 +101,24 @@ export interface OrganizerAnalyticsRow {
   rentalRevenueByCurrency: Array<{ currency: string; amount: number }>;
 }
 
+export interface PlatformGrowthPoint {
+  dateKey: string;
+  label: string;
+  users: number;
+  organizers: number;
+  businesses: number;
+  events: number;
+  fundraisers: number;
+  donations: number;
+}
+
+export interface AdminTopFundraiser {
+  id: string;
+  title: string;
+  goal: number | null;
+  raisedByCurrency: Array<{ currency: string; amount: number }>;
+}
+
 export interface AdminAnalyticsData {
   periodDays: AnalyticsPeriodDays;
   timezone: string;
@@ -125,6 +149,23 @@ export interface AdminAnalyticsData {
   previousDonationsCount: number;
   donationsByCurrency: CurrencyComparison[];
   organizers: OrganizerAnalyticsRow[];
+  // Platform tab
+  totalOrganizersCount: number;
+  activeOrganizersCount: number;
+  inactiveOrganizersCount: number;
+  newUsersCount: number;
+  previousNewUsersCount: number;
+  newOrganizersCount: number;
+  previousNewOrganizersCount: number;
+  newBusinessesCount: number;
+  previousNewBusinessesCount: number;
+  newEventsCount: number;
+  previousNewEventsCount: number;
+  newFundraisersCount: number;
+  previousNewFundraisersCount: number;
+  platformSeries: PlatformGrowthPoint[];
+  donationDailySeries: DailyMetricPoint[];
+  topFundraisers: AdminTopFundraiser[];
 }
 
 export async function loadAdminAnalytics(
@@ -171,6 +212,13 @@ export async function loadAdminAnalytics(
     rentalPaymentsPair,
     ticketOrdersPair,
     donationsPair,
+    profilesPair,
+    organizersPair,
+    businessesPair,
+    eventsPair,
+    fundraisersPair,
+    totalOrgsRes,
+    topFundraisersRes,
   ] = await Promise.all([
     windowPair("orders", "organizer_id, business_id, total_amount, currency, status, payment_status"),
     windowPair(
@@ -196,11 +244,23 @@ export async function loadAdminAnalytics(
       op: "in",
       value: PAID_TICKET_STATUSES,
     }),
-    windowPair("donations", "fundraiser_id, amount, currency", {
+    windowPair("donations", "fundraiser_id, amount, currency, created_at", {
       column: "status",
       op: "in",
       value: COUNTED_DONATION_STATUSES,
     }),
+    windowPair("profiles", "id, created_at"),
+    windowPair("organizers", "id, created_at"),
+    windowPair("businesses", "id, created_at"),
+    windowPair("events", "id, created_at"),
+    windowPair("fundraisers", "id, created_at"),
+    admin.from("organizers").select("id", { count: "exact", head: true }),
+    admin
+      .from("fundraisers")
+      .select("id, title, goal, raised")
+      .is("deleted_at", null)
+      .order("raised", { ascending: false })
+      .limit(5),
   ]);
 
   // --- Orders / sales (current window drives organizer rows) ---
@@ -391,15 +451,26 @@ export async function loadAdminAnalytics(
     }
   }
   const ownerUserIds = Array.from(new Set([...productOwner.values()].filter(Boolean)));
-  const userOrganizer = new Map<string, string>();
+  const userOrganizerIds = new Map<string, string[]>();
   for (let i = 0; i < ownerUserIds.length; i += 200) {
     const chunk = ownerUserIds.slice(i, i + 200);
     const { data } = await admin.from("organizers").select("id, user_id").in("user_id", chunk);
     for (const row of ((data ?? []) as unknown) as Row[]) {
       const uid = str(row.user_id);
-      if (uid && !userOrganizer.has(uid)) {
-        userOrganizer.set(uid, str(row.id));
+      const oid = str(row.id);
+      if (uid && oid) {
+        const list = userOrganizerIds.get(uid) ?? [];
+        list.push(oid);
+        userOrganizerIds.set(uid, list);
       }
+    }
+  }
+  // Assign shop sales to an organizer ONLY if that owner has exactly 1 organizer;
+  // if they own multiple organizers, avoid guessing and assign to No organizer.
+  const userSingleOrganizer = new Map<string, string>();
+  for (const [uid, oids] of userOrganizerIds.entries()) {
+    if (oids.length === 1) {
+      userSingleOrganizer.set(uid, oids[0]);
     }
   }
   for (const row of productOrdersPair[0].rows) {
@@ -408,7 +479,7 @@ export async function loadAdminAnalytics(
     if (Number.isFinite(amount) && amount > 0) {
       const cur = currencyOf(row);
       const ownerId = productOwner.get(str(row.product_id)) ?? "";
-      const organizerId = resolveOrgKey(userOrganizer.get(ownerId) ?? "");
+      const organizerId = resolveOrgKey(userSingleOrganizer.get(ownerId) ?? "");
       addCurrencyAmount(salesCurrent, cur, amount);
       addCurrencyAmount(shopSalesCurrent, cur, amount);
       addToOrganizerMoney(organizerId, "salesByCurrency", cur, amount);
@@ -591,6 +662,99 @@ export async function loadAdminAnalytics(
     ticketOrdersPair[0].approximate || ticketOrdersPair[1].approximate ||
     donationsPair[0].approximate || donationsPair[1].approximate;
 
+  // --- Platform growth series & top fundraisers (with real currencies) ---
+  const donationDailySeries = createEmptyDailySeries(windows.currentDateKeys, "en");
+  const donationDailyByKey = new Map(donationDailySeries.map((d) => [d.dateKey, d]));
+  const platformSeries: PlatformGrowthPoint[] = donationDailySeries.map((d) => ({
+    dateKey: d.dateKey,
+    label: d.label,
+    users: 0,
+    organizers: 0,
+    businesses: 0,
+    events: 0,
+    fundraisers: 0,
+    donations: 0,
+  }));
+  const platformByKey = new Map(platformSeries.map((p) => [p.dateKey, p]));
+
+  const bumpPlatform = (
+    rows: Row[],
+    field: "users" | "organizers" | "businesses" | "events" | "fundraisers"
+  ) => {
+    for (const r of rows) {
+      const createdAt = str(r.created_at);
+      if (!createdAt) continue;
+      const key = getDateKeyInTimezone(createdAt, windows.timezone);
+      const pt = platformByKey.get(key);
+      if (pt) pt[field] += 1;
+    }
+  };
+
+  bumpPlatform(profilesPair[0].rows, "users");
+  bumpPlatform(organizersPair[0].rows, "organizers");
+  bumpPlatform(businessesPair[0].rows, "businesses");
+  bumpPlatform(eventsPair[0].rows, "events");
+  bumpPlatform(fundraisersPair[0].rows, "fundraisers");
+
+  for (const row of donationsPair[0].rows) {
+    const createdAt = str(row.created_at);
+    if (!createdAt) continue;
+    const key = getDateKeyInTimezone(createdAt, windows.timezone);
+    const pPt = platformByKey.get(key);
+    if (pPt) pPt.donations += 1;
+    const dPt = donationDailyByKey.get(key);
+    const amount = Number(row.amount ?? 0);
+    if (dPt) {
+      dPt.count += 1;
+      if (Number.isFinite(amount) && amount > 0) {
+        addCurrencyAmount(dPt.amountsByCurrency, currencyOf(row), amount);
+      }
+    }
+  }
+
+  const topFundList = ((topFundraisersRes.data ?? []) as unknown) as Array<{
+    id: string;
+    title: string | null;
+    goal: number | null;
+    raised: number | null;
+  }>;
+  const topFundIds = topFundList.map((f) => f.id);
+  const topFundCurrencies = new Map<string, Map<string, number>>();
+  if (topFundIds.length > 0) {
+    const { data: fundDonRows } = await admin
+      .from("donations")
+      .select("fundraiser_id, amount, currency")
+      .in("fundraiser_id", topFundIds)
+      .in("status", COUNTED_DONATION_STATUSES);
+    for (const d of ((fundDonRows ?? []) as unknown) as Row[]) {
+      const fid = str(d.fundraiser_id);
+      const amt = Number(d.amount ?? 0);
+      if (!fid || !Number.isFinite(amt) || amt <= 0) continue;
+      const cur = currencyOf(d);
+      const map = topFundCurrencies.get(fid) ?? new Map<string, number>();
+      map.set(cur, (map.get(cur) ?? 0) + amt);
+      topFundCurrencies.set(fid, map);
+    }
+  }
+  const topFundraisers: AdminTopFundraiser[] = topFundList.map((f) => {
+    const map = topFundCurrencies.get(f.id);
+    const raisedByCurrency = map
+      ? Array.from(map.entries())
+          .sort((a, b) => b[1] - a[1])
+          .map(([currency, amount]) => ({ currency, amount }))
+      : [];
+    return {
+      id: f.id,
+      title: f.title || "Untitled campaign",
+      goal: f.goal == null ? null : Number(f.goal),
+      raisedByCurrency,
+    };
+  });
+
+  const totalOrganizersCount = totalOrgsRes.count ?? 0;
+  const activeOrganizersCount = organizers.filter((o) => o.id !== NO_ORGANIZER_ID).length;
+  const inactiveOrganizersCount = Math.max(0, totalOrganizersCount - activeOrganizersCount);
+
   return {
     periodDays,
     timezone: windows.timezone,
@@ -623,5 +787,21 @@ export async function loadAdminAnalytics(
     previousDonationsCount,
     donationsByCurrency: mergeCurrencyComparisons(donationsCurrent, donationsPrevious),
     organizers,
+    totalOrganizersCount,
+    activeOrganizersCount,
+    inactiveOrganizersCount,
+    newUsersCount: profilesPair[0].rows.length,
+    previousNewUsersCount: profilesPair[1].rows.length,
+    newOrganizersCount: organizersPair[0].rows.length,
+    previousNewOrganizersCount: organizersPair[1].rows.length,
+    newBusinessesCount: businessesPair[0].rows.length,
+    previousNewBusinessesCount: businessesPair[1].rows.length,
+    newEventsCount: eventsPair[0].rows.length,
+    previousNewEventsCount: eventsPair[1].rows.length,
+    newFundraisersCount: fundraisersPair[0].rows.length,
+    previousNewFundraisersCount: fundraisersPair[1].rows.length,
+    platformSeries,
+    donationDailySeries,
+    topFundraisers,
   };
 }

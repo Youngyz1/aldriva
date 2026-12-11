@@ -223,15 +223,25 @@ export async function loadCommerceAnalytics(
 
     // Subtract exact refund amounts from pos_refunds (migration 322) when available
     const refundedMinorBySaleId = new Map<string, number>();
-    if (posRows.some((r) => r.status === "partially_refunded")) {
-      const { data: refundRows, error: refundErr } = await admin
-        .from("pos_refunds")
-        .select("sale_id, amount_minor")
-        .eq("business_id", businessId)
-        .limit(5000);
-      if (!refundErr && Array.isArray(refundRows)) {
+    const partialSaleIds = posRows
+      .filter((r) => r.status === "partially_refunded")
+      .map((r) => r.id)
+      .filter(Boolean);
+    if (partialSaleIds.length > 0) {
+      for (const chunk of chunkArray(partialSaleIds, 200)) {
+        const { data: refundRows, error: refundErr } = await admin
+          .from("pos_refunds")
+          .select("sale_id, amount_minor")
+          .in("sale_id", chunk);
+        if (refundErr) {
+          posRefundsTableAvailable = false;
+          break;
+        }
         posRefundsTableAvailable = true;
-        for (const rf of refundRows as Array<{ sale_id: string; amount_minor: number | string | null }>) {
+        for (const rf of (refundRows ?? []) as Array<{
+          sale_id: string;
+          amount_minor: number | string | null;
+        }>) {
           const minor = Number(rf.amount_minor ?? 0);
           if (Number.isFinite(minor) && minor > 0) {
             refundedMinorBySaleId.set(
