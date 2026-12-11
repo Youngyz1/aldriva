@@ -163,6 +163,8 @@ export interface AdminAnalyticsData {
   previousNewEventsCount: number;
   newFundraisersCount: number;
   previousNewFundraisersCount: number;
+  newProductsCount: number;
+  previousNewProductsCount: number;
   platformSeries: PlatformGrowthPoint[];
   donationDailySeries: DailyMetricPoint[];
   topFundraisers: AdminTopFundraiser[];
@@ -217,6 +219,7 @@ export async function loadAdminAnalytics(
     businessesPair,
     eventsPair,
     fundraisersPair,
+    productsPair,
     totalOrgsRes,
     topFundraisersRes,
   ] = await Promise.all([
@@ -254,6 +257,7 @@ export async function loadAdminAnalytics(
     windowPair("businesses", "id, created_at"),
     windowPair("events", "id, created_at"),
     windowPair("fundraisers", "id, created_at"),
+    windowPair("products", "id, created_at"),
     admin.from("organizers").select("id", { count: "exact", head: true }),
     admin
       .from("fundraisers")
@@ -338,7 +342,7 @@ export async function loadAdminAnalytics(
     if (isPaidSale(row)) {
       paidOrdersCount += 1;
       const amount = Number(row.total_amount ?? 0);
-      if (Number.isFinite(amount) && amount !== 0) {
+      if (Number.isFinite(amount) && amount > 0) {
         const cur = currencyOf(row);
         addCurrencyAmount(salesCurrent, cur, amount);
         addCurrencyAmount(orderSalesCurrent, cur, amount);
@@ -353,7 +357,7 @@ export async function loadAdminAnalytics(
     if (isPaidSale(row)) {
       previousPaidOrdersCount += 1;
       const amount = Number(row.total_amount ?? 0);
-      if (Number.isFinite(amount) && amount !== 0) {
+      if (Number.isFinite(amount) && amount > 0) {
         const cur = currencyOf(row);
         addCurrencyAmount(salesPrevious, cur, amount);
         addCurrencyAmount(orderSalesPrevious, cur, amount);
@@ -800,6 +804,8 @@ export async function loadAdminAnalytics(
     previousNewEventsCount: eventsPair[1].rows.length,
     newFundraisersCount: fundraisersPair[0].rows.length,
     previousNewFundraisersCount: fundraisersPair[1].rows.length,
+    newProductsCount: productsPair[0].rows.length,
+    previousNewProductsCount: productsPair[1].rows.length,
     platformSeries,
     donationDailySeries,
     topFundraisers,

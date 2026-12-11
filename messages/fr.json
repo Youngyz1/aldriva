@@ -4047,8 +4047,10 @@
     "eyebrow": "Plateforme",
     "title": "Analytique de la plateforme",
     "subtitle": "Ventes, commandes, réservations, billets et dons de tous les organisateurs. Les montants restent séparés par devise.",
+    "platformSubtitle": "Croissance de la plateforme, organisateurs actifs et collectes sur Aldriva.",
     "sales": "Ventes",
     "orderSales": "Commandes",
+    "paidOfOrders": "{paid} payées sur {total} commandes",
     "posSales": "POS",
     "shopSales": "Boutique",
     "orders": "Commandes",
@@ -4111,16 +4113,28 @@
       "products": "Produits"
     },
     "attention": {
-      "organizers": "{count} organisateur(s) en attente de vérification",
-      "events": "{count} événement(s) en attente d'approbation",
-      "fundraisers": "{count} collecte(s) en attente d'examen",
-      "businesses-review": "{count} entreprise(s) en attente d'examen",
-      "businesses": "{count} entreprise(s) signalée(s)",
-      "products": "{count} produit(s) en attente d'examen",
-      "articles": "{count} article(s) en attente d'examen",
-      "reviews": "{count} avis en attente de modération",
-      "identity": "{count} vérification(s) d'identité soumise(s)",
-      "payouts": "{count} demande(s) de paiement"
+      "organizers": "{count, plural, one {# organisateur} other {# organisateurs}} en attente de vérification",
+      "events": "{count, plural, one {# événement} other {# événements}} en attente d'approbation",
+      "fundraisers": "{count, plural, one {# collecte} other {# collectes}} en attente d'examen",
+      "businesses-review": "{count, plural, one {# entreprise} other {# entreprises}} en attente d'examen",
+      "businesses": "{count, plural, one {# entreprise signalée} other {# entreprises signalées}}",
+      "products": "{count, plural, one {# produit} other {# produits}} en attente d'examen",
+      "articles": "{count, plural, one {# article} other {# articles}} en attente d'examen",
+      "reviews": "{count, plural, one {# avis} other {# avis}} en attente de modération",
+      "identity": "{count, plural, one {# vérification d'identité} other {# vérifications d'identité}} soumise(s)",
+      "payouts": "{count, plural, one {# demande de paiement} other {# demandes de paiement}}"
+    },
+    "attentionShort": {
+      "organizers": "{count, plural, one {# organisateur} other {# organisateurs}}",
+      "events": "{count, plural, one {# événement} other {# événements}}",
+      "fundraisers": "{count, plural, one {# collecte} other {# collectes}}",
+      "businesses-review": "{count, plural, one {# entreprise} other {# entreprises}}",
+      "businesses": "{count, plural, one {# entreprise signalée} other {# entreprises signalées}}",
+      "products": "{count, plural, one {# produit} other {# produits}}",
+      "articles": "{count, plural, one {# article} other {# articles}}",
+      "reviews": "{count, plural, one {# avis} other {# avis}}",
+      "identity": "{count, plural, one {# vérification} other {# vérifications}}",
+      "payouts": "{count, plural, one {# paiement} other {# paiements}}"
     }
   },
   "EntityAnalytics": {

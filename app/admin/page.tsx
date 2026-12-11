@@ -169,7 +169,7 @@ async function AdminOverviewContent({
       key: "products",
       label: t("entities.products"),
       total: productsTotalRes.count ?? 0,
-      newCount: null,
+      newCount: analytics.newProductsCount,
       href: "/admin/products",
     },
   ].filter((c) => c.total > 0);
@@ -228,7 +228,11 @@ async function AdminOverviewContent({
               <p className={`text-xs leading-snug ${overviewTileMutedClass("orange")}`}>
                 {attentionNonZero
                   .slice(0, 3)
-                  .map((a) => `${a.count} ${a.id.replace("-review", "")}`)
+                  .map((a) =>
+                    t(`attentionShort.${a.id}` as Parameters<typeof t>[0], {
+                      count: a.count,
+                    })
+                  )
                   .join(" · ")}
               </p>
             )}

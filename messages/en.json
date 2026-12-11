@@ -4047,8 +4047,10 @@
     "eyebrow": "Platform",
     "title": "Platform analytics",
     "subtitle": "Sales, orders, bookings, tickets and donations across all organizers. Amounts stay separated by currency.",
+    "platformSubtitle": "Platform growth, active organizers, and fundraising activity across Aldriva.",
     "sales": "Sales",
     "orderSales": "Orders",
+    "paidOfOrders": "{paid} paid of {total} orders",
     "posSales": "POS",
     "shopSales": "Shop",
     "orders": "Orders",
@@ -4111,16 +4113,28 @@
       "products": "Products"
     },
     "attention": {
-      "organizers": "{count} organizer(s) awaiting verification",
-      "events": "{count} event(s) awaiting approval",
-      "fundraisers": "{count} fundraiser(s) awaiting review",
-      "businesses-review": "{count} business(es) awaiting review",
-      "businesses": "{count} flagged business(es)",
-      "products": "{count} product(s) awaiting review",
-      "articles": "{count} article(s) awaiting review",
-      "reviews": "{count} review(s) awaiting moderation",
-      "identity": "{count} identity verification(s) submitted",
-      "payouts": "{count} payout request(s)"
+      "organizers": "{count, plural, one {# organizer} other {# organizers}} awaiting verification",
+      "events": "{count, plural, one {# event} other {# events}} awaiting approval",
+      "fundraisers": "{count, plural, one {# fundraiser} other {# fundraisers}} awaiting review",
+      "businesses-review": "{count, plural, one {# business} other {# businesses}} awaiting review",
+      "businesses": "{count, plural, one {# flagged business} other {# flagged businesses}}",
+      "products": "{count, plural, one {# product} other {# products}} awaiting review",
+      "articles": "{count, plural, one {# article} other {# articles}} awaiting review",
+      "reviews": "{count, plural, one {# review} other {# reviews}} awaiting moderation",
+      "identity": "{count, plural, one {# identity verification} other {# identity verifications}} submitted",
+      "payouts": "{count, plural, one {# payout request} other {# payout requests}}"
+    },
+    "attentionShort": {
+      "organizers": "{count, plural, one {# organizer} other {# organizers}}",
+      "events": "{count, plural, one {# event} other {# events}}",
+      "fundraisers": "{count, plural, one {# fundraiser} other {# fundraisers}}",
+      "businesses-review": "{count, plural, one {# business} other {# businesses}}",
+      "businesses": "{count, plural, one {# flagged business} other {# flagged businesses}}",
+      "products": "{count, plural, one {# product} other {# products}}",
+      "articles": "{count, plural, one {# article} other {# articles}}",
+      "reviews": "{count, plural, one {# review} other {# reviews}}",
+      "identity": "{count, plural, one {# verification} other {# verifications}}",
+      "payouts": "{count, plural, one {# payout} other {# payouts}}"
     }
   },
   "EntityAnalytics": {

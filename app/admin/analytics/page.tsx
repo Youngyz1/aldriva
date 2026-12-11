@@ -14,7 +14,15 @@ import {
   overviewTileMutedClass,
 } from "@/components/dashboard/overview/overview-tile-styles";
 
-function DeltaText({ current, previous }: { current: number; previous: number }) {
+function DeltaText({
+  current,
+  previous,
+  tone = "light",
+}: {
+  current: number;
+  previous: number;
+  tone?: "light" | "dark";
+}) {
   if (!Number.isFinite(current) || !Number.isFinite(previous) || previous <= 0 || current <= 0) {
     return null;
   }
@@ -23,7 +31,13 @@ function DeltaText({ current, previous }: { current: number; previous: number })
   return (
     <span
       className={`text-xs font-semibold tabular-nums ${
-        pct > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
+        tone === "dark"
+          ? pct > 0
+            ? "text-emerald-400"
+            : "text-rose-400"
+          : pct > 0
+            ? "text-emerald-600 dark:text-emerald-400"
+            : "text-rose-600 dark:text-rose-400"
       }`}
     >
       {pct > 0 ? "+" : ""}
@@ -36,22 +50,39 @@ function MoneyList({
   items,
   locale,
   emptyLabel,
+  tone = "light",
 }: {
   items: CurrencyComparison[];
   locale: string;
   emptyLabel: string;
+  tone?: "light" | "dark";
 }) {
-  if (items.length === 0) {
-    return <p className="text-sm text-zinc-500 dark:text-zinc-400">{emptyLabel}</p>;
+  const nonZero = items.filter((item) => item.current > 0);
+  if (nonZero.length === 0) {
+    return (
+      <p
+        className={`text-sm ${
+          tone === "dark" ? "text-zinc-300" : "text-zinc-500 dark:text-zinc-400"
+        }`}
+      >
+        {emptyLabel}
+      </p>
+    );
   }
   return (
     <ul className="space-y-1.5">
-      {items.map((item) => (
+      {nonZero.map((item) => (
         <li key={item.currency} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span className="text-base font-bold tabular-nums text-zinc-950 dark:text-zinc-100">
+          <span
+            className={`text-base font-bold tabular-nums ${
+              tone === "dark"
+                ? "text-white"
+                : "text-zinc-950 dark:text-zinc-100"
+            }`}
+          >
             {formatMoney(item.current, item.currency, locale)}
           </span>
-          <DeltaText current={item.current} previous={item.previous} />
+          <DeltaText current={item.current} previous={item.previous} tone={tone} />
         </li>
       ))}
     </ul>
@@ -89,10 +120,11 @@ function MoneyStack({
   items: Array<{ currency: string; amount: number }>;
   locale: string;
 }) {
-  if (items.length === 0) return <span className="text-zinc-400">—</span>;
+  const nonZero = items.filter((item) => item.amount > 0);
+  if (nonZero.length === 0) return <span className="text-zinc-400">—</span>;
   return (
     <span className="block space-y-0.5">
-      {items.map((item) => (
+      {nonZero.map((item) => (
         <span
           key={item.currency}
           className="block text-sm font-semibold tabular-nums text-zinc-900 dark:text-zinc-100"
@@ -221,7 +253,11 @@ async function AdminAnalyticsContent({
   return (
     <div className="w-full space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <PageHeader eyebrow={t("eyebrow")} title={t("title")} description={t("subtitle")} />
+        <PageHeader
+          eyebrow={t("eyebrow")}
+          title={t("title")}
+          description={activeTab === "platform" ? t("platformSubtitle") : t("subtitle")}
+        />
 
         <div className="inline-flex items-center rounded-full border border-zinc-200 bg-white p-1 gap-1 dark:border-zinc-800 dark:bg-zinc-950">
           <Link
@@ -310,6 +346,7 @@ async function AdminAnalyticsContent({
                 items={data.donationsByCurrency}
                 locale={moneyLocale}
                 emptyLabel={t("noData")}
+                tone="dark"
               />
             </OverviewTile>
           </div>
@@ -423,7 +460,10 @@ async function AdminAnalyticsContent({
                     <MoneyList items={data.orderSalesByCurrency} locale={moneyLocale} emptyLabel="—" />
                   </div>
                   <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
-                    {data.paidOrdersCount.toLocaleString("en-US")} / {data.ordersCount.toLocaleString("en-US")} {t("orders")}
+                    {t("paidOfOrders", {
+                      paid: data.paidOrdersCount.toLocaleString("en-US"),
+                      total: data.ordersCount.toLocaleString("en-US"),
+                    })}
                   </p>
                 </div>
                 <div>
