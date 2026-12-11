@@ -1,5 +1,5 @@
--- migration_325_newsletter_rollback.sql
--- Rollback twin for migration_325_newsletter.sql.
+-- migration_328_newsletter_rollback.sql
+-- Rollback twin for migration_328_newsletter.sql.
 -- Guarded with IF EXISTS so it is safe to run more than once.
 
 BEGIN;

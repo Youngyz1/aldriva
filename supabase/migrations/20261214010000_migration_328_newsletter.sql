@@ -1,4 +1,4 @@
--- migration_325_newsletter.sql
+-- migration_328_newsletter.sql
 -- Platform newsletter: double opt-in subscribers and an idempotent send log.
 --
 -- Access model: both tables are service-role only. RLS is enabled with NO

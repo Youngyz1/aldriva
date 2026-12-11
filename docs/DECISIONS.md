@@ -807,7 +807,7 @@ Verification: changed-file ESLint clean; `tsc --noEmit` clean for changed files;
 ## DEC-0077 — Newsletter is double opt-in, service-role only, and idempotent
 
 - **Decision Date**: 2026-12-11
-- **Status**: Implemented in the newsletter worktree; migration 325 drafted and **not applied**
+- **Status**: Implemented in the newsletter worktree; migration 328 drafted and **not applied**
 - **Decision**:
   - The platform newsletter owns its list in `public.newsletter_subscribers` (email, language, status, consent time, source) and `public.newsletter_sends` (send idempotency). Both tables have RLS enabled with no policies and no `anon`/`authenticated` privileges; only the service role reads or writes them.
   - Sign-up is double opt-in. A pending row is created and a confirmation email is sent; the address is never broadcast until the confirmation link is used and `consent_at` is recorded. The form returns the same reply for new, pending, confirmed, and unsubscribed addresses, and never says "subscribed".
