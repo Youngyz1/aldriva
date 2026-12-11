@@ -15,6 +15,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import {
   IconLayoutDashboard as LayoutDashboard,
+  IconChartBar as ChartBar,
   IconUsers as Users,
   IconBuilding as Building2,
   IconShoppingBag as ShoppingBag,
@@ -92,6 +93,7 @@ export const adminNavGroups: NavGroup[] = [
     label: "Dashboard",
     items: [
       { label: "Overview", href: "/admin", icon: LayoutDashboard },
+      { label: "Analytics", href: "/admin/analytics", icon: ChartBar },
     ],
   },
   {

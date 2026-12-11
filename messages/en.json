@@ -4043,6 +4043,26 @@
       "rentals_unpaid": "Unpaid balances: booking rental amount minus net applied payments across active/open non-cancelled rental bookings."
     }
   },
+  "AdminAnalytics": {
+    "eyebrow": "Platform",
+    "title": "Platform analytics",
+    "subtitle": "Sales, orders, bookings, tickets and donations across all organizers. Amounts stay separated by currency.",
+    "sales": "Sales",
+    "orders": "Orders",
+    "paidOrders": "Paid orders",
+    "bookings": "Bookings",
+    "reservations": "Reservations",
+    "rentalBookings": "Rental bookings",
+    "rentalRevenue": "Rental revenue",
+    "tickets": "Tickets",
+    "ticketsSold": "Tickets sold",
+    "ticketRevenue": "Ticket revenue",
+    "donations": "Donations",
+    "byOrganizer": "By organizer",
+    "organizer": "Organizer",
+    "noData": "No data in this period.",
+    "approximate": "Figures capped for very large periods; treat as approximate."
+  },
   "EntityAnalytics": {
     "periodToday": "Today",
     "period7d": "7 days",

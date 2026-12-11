@@ -4043,6 +4043,26 @@
       "rentals_unpaid": "Soldes impayés : montant de la location moins paiements nets appliqués sur les locations non annulées."
     }
   },
+  "AdminAnalytics": {
+    "eyebrow": "Plateforme",
+    "title": "Analytique de la plateforme",
+    "subtitle": "Ventes, commandes, réservations, billets et dons de tous les organisateurs. Les montants restent séparés par devise.",
+    "sales": "Ventes",
+    "orders": "Commandes",
+    "paidOrders": "Commandes payées",
+    "bookings": "Réservations",
+    "reservations": "Réservations de place",
+    "rentalBookings": "Locations",
+    "rentalRevenue": "Revenus de location",
+    "tickets": "Billets",
+    "ticketsSold": "Billets vendus",
+    "ticketRevenue": "Revenus de billets",
+    "donations": "Dons",
+    "byOrganizer": "Par organisateur",
+    "organizer": "Organisateur",
+    "noData": "Aucune donnée sur cette période.",
+    "approximate": "Chiffres plafonnés sur les très grandes périodes ; valeurs approximatives."
+  },
   "EntityAnalytics": {
     "periodToday": "Aujourd'hui",
     "period7d": "7 jours",
