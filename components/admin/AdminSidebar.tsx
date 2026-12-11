@@ -27,6 +27,7 @@ import {
   IconHeartHandshake as Handshake,
   IconCreditCard as CreditCard,
   IconSend as Send,
+  IconMail as Mail,
   IconSettings as Settings,
   IconStar as Star,
   IconFileText as ScrollText,
@@ -111,6 +112,7 @@ export const adminNavGroups: NavGroup[] = [
       { label: "Businesses", href: "/admin/businesses", icon: Building2 },
       { label: "Products", href: "/admin/products", icon: ShoppingBag },
       { label: "Articles", href: "/admin/articles", icon: ScrollText },
+      { label: "Newsletter", href: "/admin/newsletter", icon: Mail },
     ],
   },
   {

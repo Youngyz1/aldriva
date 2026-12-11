@@ -23,14 +23,17 @@ export type PlatformSettingKey =
   | "allow_guest_checkout"
   | "require_email_verification"
   | "enable_admin_2fa"
-  | "visitor_assistant_enabled";
+  | "visitor_assistant_enabled"
+  | "newsletter_business_name"
+  | "newsletter_postal_address";
 
 export type PlatformSettingGroupId =
   | "payments"
   | "moderation"
   | "email"
   | "branding"
-  | "security";
+  | "security"
+  | "newsletter";
 
 export interface PlatformSettingField {
   key: PlatformSettingKey;
@@ -100,6 +103,21 @@ export const PLATFORM_SETTING_GROUPS: PlatformSettingGroup[] = [
       { key: "visitor_assistant_enabled", label: "Enable Visitor Assistant", inputType: "boolean" },
     ],
   },
+  {
+    id: "newsletter",
+    title: "Newsletter",
+    description:
+      "Sender identity used in every newsletter footer. The postal address must be a real address; nothing is invented.",
+    fields: [
+      { key: "newsletter_business_name", label: "Business Name", inputType: "text" },
+      {
+        key: "newsletter_postal_address",
+        label: "Postal Address",
+        inputType: "text",
+        description: "Real mailing address shown in the footer. Sending is blocked while empty.",
+      },
+    ],
+  },
 ];
 
 export const PLATFORM_SETTING_KEYS: PlatformSettingKey[] = PLATFORM_SETTING_GROUPS.flatMap(
@@ -127,6 +145,8 @@ export const DEFAULT_PLATFORM_SETTINGS: Record<PlatformSettingKey, string> = {
   require_email_verification: "false",
   enable_admin_2fa: "false",
   visitor_assistant_enabled: "false",
+  newsletter_business_name: "Aldriva",
+  newsletter_postal_address: "",
 };
 
 export function mergePlatformSettings(

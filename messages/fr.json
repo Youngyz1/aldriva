@@ -1010,6 +1010,19 @@
     "themeLight": "Clair",
     "themeDark": "Sombre"
   },
+  "Newsletter": {
+    "newsletterTitle": "L’infolettre Aldriva",
+    "description": "Nouvelles de la plateforme, événements à découvrir et histoires de collectes. Confirmation par e-mail, désabonnement à tout moment.",
+    "emailPlaceholder": "Entrez votre adresse e-mail",
+    "consent": "J’accepte de recevoir l’infolettre. Je peux me désabonner à tout moment.",
+    "privacyLink": "Politique de confidentialité",
+    "subscribe": "S’abonner",
+    "sending": "Envoi…",
+    "checkEmail": "Consultez votre boîte de réception et cliquez sur le lien de confirmation. Vous ne serez inscrit qu’après confirmation.",
+    "invalidEmail": "Saisissez une adresse e-mail valide.",
+    "consentRequired": "Veuillez accepter de recevoir l’infolettre.",
+    "error": "Nous n’avons pas pu envoyer l’e-mail de confirmation. Réessayez dans quelques instants."
+  },
   "Formatting": {
     "dateLong": "{date}",
     "dateShort": "{date}"

@@ -1010,6 +1010,19 @@
     "themeLight": "Light",
     "themeDark": "Dark"
   },
+  "Newsletter": {
+    "newsletterTitle": "The Aldriva newsletter",
+    "description": "Occasional platform news, event highlights, and fundraising stories. Confirmed by email, unsubscribe anytime.",
+    "emailPlaceholder": "Enter your email",
+    "consent": "I agree to receive the newsletter. I can unsubscribe at any time.",
+    "privacyLink": "Privacy Policy",
+    "subscribe": "Subscribe",
+    "sending": "Sending…",
+    "checkEmail": "Check your inbox and click the confirmation link. You are not on the list until you confirm.",
+    "invalidEmail": "Enter a valid email address.",
+    "consentRequired": "Please agree to receive the newsletter.",
+    "error": "We could not send the confirmation email. Please try again shortly."
+  },
   "Formatting": {
     "dateLong": "{date}",
     "dateShort": "{date}"

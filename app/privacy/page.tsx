@@ -47,6 +47,7 @@ const sections = [
   "Residents Of Certain States",
   "Brazil Only",
   "Notice For People Who Don't Use Aldriva Services",
+  "Newsletter And Email Updates",
 ];
 
 function slugify(value: string) {
@@ -99,7 +100,7 @@ export default async function PrivacyPage() {
                 {isFr ? "Politique de confidentialité Aldriva" : "Aldriva Privacy Policy"}
               </h1>
               <p className="mt-4 text-base font-semibold text-zinc-500">
-                {isFr ? "Dernière mise à jour : 10 décembre 2026" : "Last Updated: December 10, 2026"}
+                {isFr ? "Dernière mise à jour : 11 décembre 2026" : "Last Updated: December 11, 2026"}
               </p>
               {isFr && (
                 <div className="mt-6 rounded-xl border border-orange-200 bg-orange-50 p-5 text-sm leading-7 text-zinc-800">
@@ -108,6 +109,8 @@ export default async function PrivacyPage() {
                     <li>Aldriva collecte uniquement les données nécessaires à la création de compte, aux réservations, aux achats de billets, aux dons, aux paiements et à la sécurité.</li>
                     <li>Les cookies et le stockage local essentiels servent à l’authentification, au paiement et à la mémorisation de votre choix de consentement (<code>Aldriva-cookie-consent</code>).</li>
                     <li>Google Analytics est facultatif et se charge uniquement après avoir cliqué sur « Accepter » dans la bannière de cookies (jamais avant un choix ni après un refus, ni sur les écrans privés de cuisine).</li>
+                    <li>L’infolettre utilise une double confirmation : votre adresse n’est inscrite qu’après avoir cliqué sur le lien envoyé par e-mail. Nous n’ajoutons jamais automatiquement les comptes existants ni les clients de réservations.</li>
+                    <li>Nous conservons l’adresse e-mail, la langue, le statut, la source du formulaire et la date du consentement. Chaque e-mail contient un lien de désabonnement qui fonctionne sans connexion, et un désabonnement dans Resend met aussi notre liste à jour.</li>
                     <li>Pour exercer vos droits (accès, correction, suppression), contactez <a className="font-bold text-orange-700 underline" href="mailto:support@aldriva.com">support@aldriva.com</a>.</li>
                   </ul>
                 </div>
@@ -447,6 +450,87 @@ export default async function PrivacyPage() {
                   invitation, or enters attendee information. If you believe we hold information
                   about you and you do not use Aldriva, contact us at support@aldriva.com.
                 </p>
+              </section>
+
+              <section id="newsletter-and-email-updates">
+                <h2 className="text-2xl font-black text-zinc-950">
+                  {isFr
+                    ? "20. Infolettre et mises à jour par e-mail."
+                    : "20. Newsletter And Email Updates."}
+                </h2>
+                {isFr ? (
+                  <>
+                    <p className="mt-3">
+                      Les formulaires d’inscription à l’infolettre se trouvent dans le pied de page
+                      du site et sur la page Articles. Nous demandons uniquement votre adresse
+                      e-mail, la langue choisie (anglais ou français), la provenance du formulaire
+                      et la date de votre consentement. Une case à cocher distincte confirme votre
+                      accord ; vous pouvez laisser les deux vides sans conséquence.
+                    </p>
+                    <p className="mt-3">
+                      L’inscription utilise une double confirmation. Après votre demande, nous
+                      envoyons un e-mail contenant un lien de confirmation. Votre adresse reste au
+                      statut « en attente » et n’est jamais utilisée pour une infolettre tant que
+                      vous n’avez pas cliqué sur ce lien. Après confirmation, nous enregistrons la
+                      date du consentement. Nous n’ajoutons jamais automatiquement les personnes
+                      qui ont un compte Aldriva, qui ont acheté un billet ou qui ont effectué une
+                      réservation.
+                    </p>
+                    <p className="mt-3">
+                      Nous utilisons Resend pour envoyer les e-mails de confirmation et les
+                      infolettres, et pour gérer l’inscription et le désabonnement. Resend traite
+                      votre adresse e-mail en notre nom pour assurer la livraison. Chaque e-mail
+                      contient un lien de désabonnement qui fonctionne sans connexion. Si vous
+                      vous désabonnez depuis Resend, nous mettons également notre liste à jour et
+                      nous ne vous enverrons plus l’infolettre.
+                    </p>
+                    <p className="mt-3">
+                      Nous conservons votre adresse et le statut correspondant (en attente,
+                      confirmé ou désabonné) afin d’honorer votre choix. Les enregistrements
+                      désabonnés sont conservés pour éviter de vous réinscrire par erreur. Vous
+                      pouvez demander la suppression de votre inscription en écrivant à{" "}
+                      <a className="font-bold text-orange-600" href="mailto:support@aldriva.com">
+                        support@aldriva.com
+                      </a>
+                      . Les e-mails transactionnels (billets, reçus, réservations, sécurité) ne
+                      dépendent pas de cette infolettre et peuvent continuer à être envoyés.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="mt-3">
+                      Newsletter sign-up forms appear in the site footer and on the Articles page.
+                      We ask only for your email address, your chosen language (English or
+                      French), which form you used, and when you gave consent. A separate checkbox
+                      records your agreement; you can leave both fields empty without consequence.
+                    </p>
+                    <p className="mt-3">
+                      Sign-up uses double confirmation. After your request, we send an email with a
+                      confirmation link. Your address stays in a pending state and is never used
+                      for a newsletter until you click that link. Once confirmed, we record the
+                      consent time. We never automatically add people who have an Aldriva account,
+                      bought a ticket, or made a booking.
+                    </p>
+                    <p className="mt-3">
+                      We use Resend to send confirmation emails and newsletters and to manage
+                      subscription and unsubscription. Resend processes your email address on our
+                      behalf to deliver those messages. Every email includes an unsubscribe link
+                      that works without signing in. If you unsubscribe through Resend, we also
+                      update our list and stop sending you the newsletter.
+                    </p>
+                    <p className="mt-3">
+                      We keep your address and its status (pending, confirmed, or unsubscribed) so
+                      we can honour your choice. Unsubscribed records are retained to avoid adding
+                      you again by mistake. You can ask us to delete your subscription record by
+                      emailing{" "}
+                      <a className="font-bold text-orange-600" href="mailto:support@aldriva.com">
+                        support@aldriva.com
+                      </a>
+                      . Transactional emails (tickets, receipts, bookings, security notices) are
+                      separate from the newsletter and may still be sent.
+                    </p>
+                  </>
+                )}
               </section>
             </div>
 

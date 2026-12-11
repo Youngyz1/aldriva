@@ -487,5 +487,6 @@
   "lib/pos/__tests__/pos-refund-ui.test.ts",
   "lib/pos/__tests__/pos-cash-movement-ui.test.ts",
   "lib/__tests__/business-analytics-shared.test.cjs",
-  "lib/__tests__/event-fundraiser-analytics.test.cjs"
+  "lib/__tests__/event-fundraiser-analytics.test.cjs",
+  "lib/__tests__/newsletter-rules.test.cjs"
 ]

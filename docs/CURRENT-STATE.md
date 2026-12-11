@@ -1,5 +1,14 @@
 # Aldriva - Current Implementation State & Living Status
 
+## 2026-12-11 — Platform newsletter
+
+- **BUILT, MIGRATION NOT APPLIED:** migration 325 adds `newsletter_subscribers` (email, language, pending/confirmed/unsubscribed status, consent time, source, hashed tokens) and `newsletter_sends` (unique content hash, per-language sent tracking). RLS is enabled with no policies and `anon`/`authenticated` privileges are revoked. Forward, guarded rollback, and a byte-identical Supabase mirror exist; no SQL was run.
+- Sign-up appears in the footer and on Articles. It requires an explicit consent checkbox, uses a signed time-delayed form token plus a honeypot and per-IP/per-hashed-email limits, and always shows the same "check your inbox" message. Nothing is described as subscribed before the confirmation link is used; raw IPs and plaintext tokens are never stored.
+- `/admin/newsletter` (admins only, data inside Suspense) shows confirmed counts per language, up to 100 recent records, recent sends, an EN/FR composer, a test send to the signed-in admin, and a recipient-count confirmation dialog before sending.
+- Broadcasts use Resend segments `RESEND_NEWSLETTER_SEGMENT_EN_ID` / `_FR_ID`, sync confirmed rows only, and add `{{{RESEND_UNSUBSCRIBE_URL}}}` to every message. A unique content hash plus `sent_languages` blocks a duplicate send and lets a partial failure retry only the unsent language. Resend `contact.updated` unsubscribes update the platform list; the public unsubscribe route needs no login.
+- `newsletter_business_name` and `newsletter_postal_address` are platform settings. Sending and confirmation emails are refused while the postal address is empty, so no address is invented.
+- **VERIFIED:** focused newsletter rules tests pass; changed-file ESLint and `npx tsc --noEmit` pass. **NOT VERIFIED:** migration application, live Resend broadcasts, webhook delivery, and all browser visual checks.
+
 ## 2026-12-10 — Organization overview visual refresh
 
 - The organization overview now has a FOOD-only layout selected from the persisted, normalized `businesses.industry === "Food & Beverage"` value. It shows period comparisons, the attention list, feature-gated tiles and links, seven-day sales, and the order heatmap grouped into 00–12, 12–15, 15–18, and 18–24. Event and fundraiser summaries remain on the shared overview for their own entity types, and the separate `/dashboard/events/[id]/overview` and `/dashboard/fundraisers/[id]/overview` routes remain available.

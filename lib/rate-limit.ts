@@ -329,6 +329,19 @@ export const RATE_LIMITS = {
   homepageHeroRequest: { limit: 5, windowSeconds: 86400 },
   /** Homepage promotion link previews: bound safe outbound reads per authenticated user. */
   homepageHeroLinkPreview: { limit: 10, windowSeconds: 3600 },
+
+  /**
+   * Newsletter sign-up. Two buckets per submission: per-IP (spray) and per
+   * hashed email (repeated confirmation requests for one address). Both are
+   * fail-open like the public form limiters above; the form additionally
+   * requires a signed, time-delayed token and a honeypot.
+   */
+  newsletterSubscribe: { limit: 5, windowSeconds: 600 },
+  newsletterSubscribeEmail: { limit: 3, windowSeconds: 3600 },
+
+  /** Admin newsletter test sends and broadcast sends, per admin user. */
+  newsletterAdminTest: { limit: 10, windowSeconds: 3600 },
+  newsletterAdminSend: { limit: 5, windowSeconds: 3600 },
 } as const;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

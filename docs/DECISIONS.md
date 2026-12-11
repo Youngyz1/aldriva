@@ -803,3 +803,15 @@ Verification: changed-file ESLint clean; `tsc --noEmit` clean for changed files;
   - Apply filters before the 48-result ceiling and page at 24. Search dates use the business timezone or `DEFAULT_SITE_TIMEZONE`, enforce search-only 30-day and 365-day limits, and reuse one existing category overlap check per distinct matching category. Booking-time quote and availability checks remain authoritative.
   - A Book link carries the exact vehicle ID and optional valid date prefill. A category remains a search filter and never becomes the booking selection.
   - No schema change is required for this search path; use bounded server reads and existing location/availability data.
+
+## DEC-0077 — Newsletter is double opt-in, service-role only, and idempotent
+
+- **Decision Date**: 2026-12-11
+- **Status**: Implemented in the newsletter worktree; migration 325 drafted and **not applied**
+- **Decision**:
+  - The platform newsletter owns its list in `public.newsletter_subscribers` (email, language, status, consent time, source) and `public.newsletter_sends` (send idempotency). Both tables have RLS enabled with no policies and no `anon`/`authenticated` privileges; only the service role reads or writes them.
+  - Sign-up is double opt-in. A pending row is created and a confirmation email is sent; the address is never broadcast until the confirmation link is used and `consent_at` is recorded. The form returns the same reply for new, pending, confirmed, and unsubscribed addresses, and never says "subscribed".
+  - Bots are slowed by a signed, time-delayed form token, a honeypot field, and per-IP/per-email rate limits. Raw IPs and plaintext tokens are never stored; only SHA-256 token hashes are persisted.
+  - Sending uses Resend Broadcasts against one segment per language. Only confirmed rows are synced, and the copy is sent in each subscriber's language. A unique `content_hash` plus per-language `sent_languages` makes duplicate sends impossible, including after a partial failure.
+  - Every message carries an unsubscribe link that works without signing in; Resend `contact.updated` webhooks mirror unsubscribes back into the platform list. The footer business name and postal address come from `platform_settings`; sending is blocked while the postal address is empty, so no address is invented.
+  - Existing accounts and booking customers are never added automatically.

@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from 'next-intl';
 import {
-  IconSend as Send,
   IconSun as Sun,
   IconMoon as Moon,
   IconChevronDown as ChevronDown,
@@ -14,7 +13,6 @@ import { FaFacebookF, FaInstagram, FaLinkedinIn, FaTiktok } from "react-icons/fa
 import BrandMark from "@/components/BrandMark";
 import { BRAND } from "@/config/branding";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import {
@@ -24,6 +22,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { PwaInstallButton } from "@/components/PwaRegister";
+import { NewsletterSignupForm } from "@/components/newsletter/NewsletterSignupForm";
 import { cn } from "@/lib/utils";
 import { usePlatformTheme, type PlatformThemeMode } from "@/components/PlatformThemeProvider";
 
@@ -98,10 +97,6 @@ export function MarketingFooter({
     setOpenSection((prev) => (prev === section ? null : section));
   };
 
-  const handleSubscribe = (e: React.FormEvent) => {
-    e.preventDefault();
-  };
-
   return (
     <footer className="relative border-t border-zinc-200 bg-white text-zinc-950 transition-colors duration-300 dark:border-zinc-900 dark:bg-zinc-950 dark:text-white">
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 md:px-8 lg:py-12">
@@ -117,22 +112,9 @@ export function MarketingFooter({
                 <p className="mb-4 mt-2 max-w-xs text-xs leading-5 text-zinc-600 sm:text-sm dark:text-zinc-400">
                   {t('newsletterDescription')}
                 </p>
-                <form onSubmit={handleSubscribe} className="relative w-full max-w-xs">
-                  <Input
-                    type="email"
-                    placeholder={t('emailPlaceholder')}
-                    aria-label={t('emailPlaceholder')}
-                    className="h-10 w-full rounded-full border-zinc-200 bg-white px-4 pr-12 text-sm font-medium text-zinc-950 placeholder:text-zinc-500 focus-visible:ring-orange-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-white"
-                  />
-                  <Button
-                    type="submit"
-                    size="icon"
-                    className="absolute right-1 top-1 h-8 w-8 rounded-full bg-orange-600 text-white transition-transform hover:scale-105 hover:bg-orange-700"
-                  >
-                    <Send className="h-4 w-4" />
-                    <span className="sr-only">{t('subscribe')}</span>
-                  </Button>
-                </form>
+                <div className="w-full max-w-xs">
+                  <NewsletterSignupForm source="footer" />
+                </div>
               </>
             ) : (
               <p className="mt-3 max-w-xs text-xs leading-5 text-zinc-600 sm:text-sm dark:text-zinc-400">

@@ -1,3 +1,12 @@
+## [2026-12-11] - Platform newsletter (double opt-in + Resend Broadcasts)
+
+- Added draft migration 325 (`db/` forward, guarded rollback, byte-identical Supabase mirror) for `newsletter_subscribers` and `newsletter_sends`. Both tables are service-role only: RLS enabled with no policies, `anon`/`authenticated` revoked. **The migration was not applied.**
+- Footer and Articles sign-up forms now use a real double opt-in flow: explicit consent line with a privacy link, signed time-delayed form token, honeypot, per-IP and per-hashed-email limits, and one identical reply for every address state. Confirmation emails are localized and no message claims a subscription was saved.
+- Added `/admin/newsletter` (admins only) with confirmed counts per language, recent subscribers and sends, EN/FR composer, test send to the signed-in admin, and a recipient-count confirmation before sending. Sending uses Resend Broadcasts per language segment; a unique content hash plus per-language sent tracking prevents duplicate sends, including partial retries.
+- Added public confirm/unsubscribe routes, a signed Resend `contact.updated` webhook that mirrors unsubscribes, and `newsletter_business_name` / `newsletter_postal_address` platform settings. Broadcasts are blocked while the postal address is empty.
+- Privacy policy EN/FR now documents what is stored, double opt-in, Resend processing, unsubscribe behaviour, retention, and that existing users and booking customers are never added automatically.
+- Focused newsletter rules tests pass; changed-file ESLint and `npx tsc --noEmit` pass. No browser or live Resend verification was possible here.
+
 ## [2026-12-09] - Business profile service, product, and menu search
 
 - Added independent city, text, and category search with anchored pagination for business profile services, products, and menu items. Search preserves other section filters and rental query parameters.
