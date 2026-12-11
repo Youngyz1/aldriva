@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -10,7 +11,28 @@ import {
 import { getDashboardContext, supabaseAdmin } from "@/lib/dashboard-context";
 import { loadPersonalAnalyticsEntities } from "@/lib/analytics/personal";
 
-export default async function AccountAnalyticsPage() {
+function PersonalAnalyticsSkeleton() {
+  return (
+    <div className="w-full px-4 sm:px-6 lg:px-8 py-5 space-y-6 animate-pulse">
+      <div className="h-10 w-64 rounded-xl bg-zinc-200 dark:bg-zinc-800" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="h-36 rounded-[22px] bg-zinc-200 dark:bg-zinc-800" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default function AccountAnalyticsPage() {
+  return (
+    <Suspense fallback={<PersonalAnalyticsSkeleton />}>
+      <AccountAnalyticsContent />
+    </Suspense>
+  );
+}
+
+async function AccountAnalyticsContent() {
   const ctx = await getDashboardContext();
   if (!ctx) redirect("/login");
 

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -16,14 +17,40 @@ import {
   NotificationBar,
   type NotificationBarItem,
 } from "@/components/dashboard/overview/NotificationBar";
+import { OverviewTile } from "@/components/dashboard/overview/OverviewTile";
 import {
-  OverviewTile,
   OVERVIEW_TILE_COUNT_CLASS,
   overviewTileMutedClass,
-} from "@/components/dashboard/overview/OverviewTile";
+} from "@/components/dashboard/overview/overview-tile-styles";
 import { computeDeltaPercent } from "@/lib/analytics/business/shared";
 
-export default async function AdminOverviewPage({
+function AdminOverviewSkeleton() {
+  return (
+    <div className="w-full space-y-6 animate-pulse">
+      <div className="h-10 w-64 rounded-xl bg-zinc-200 dark:bg-zinc-800" />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="h-32 rounded-[22px] bg-zinc-200 dark:bg-zinc-800" />
+        ))}
+      </div>
+      <div className="h-64 rounded-[22px] bg-zinc-200 dark:bg-zinc-800" />
+    </div>
+  );
+}
+
+export default function AdminOverviewPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  return (
+    <Suspense fallback={<AdminOverviewSkeleton />}>
+      <AdminOverviewContent searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function AdminOverviewContent({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;

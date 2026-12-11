@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { cookies } from "next/headers";
@@ -59,7 +60,34 @@ type ShiftRow = {
 };
 type Agg = { minutes: number; shifts: number; cancelled: number };
 
-export default async function OrgAnalyticsPage({
+function OrgAnalyticsSkeleton() {
+  return (
+    <div className="w-full px-4 sm:px-6 lg:px-8 py-5 space-y-6 animate-pulse">
+      <div className="h-10 w-64 rounded-xl bg-zinc-200 dark:bg-zinc-800" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="h-32 rounded-[22px] bg-zinc-200 dark:bg-zinc-800" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default function OrgAnalyticsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  return (
+    <Suspense fallback={<OrgAnalyticsSkeleton />}>
+      <OrgAnalyticsContent params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function OrgAnalyticsContent({
   params,
   searchParams,
 }: {

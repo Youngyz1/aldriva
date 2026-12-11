@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -7,11 +8,11 @@ import { loadAdminAnalytics, NO_ORGANIZER_ID } from "@/lib/admin/analytics-data"
 import { DEVICE_TIMEZONE_COOKIE, resolveDeviceOrSavedTimezone } from "@/lib/date-timezone";
 import { formatMoney } from "@/lib/money";
 import type { CurrencyComparison } from "@/lib/analytics/business/types";
+import { OverviewTile } from "@/components/dashboard/overview/OverviewTile";
 import {
-  OverviewTile,
   OVERVIEW_TILE_COUNT_CLASS,
   overviewTileMutedClass,
-} from "@/components/dashboard/overview/OverviewTile";
+} from "@/components/dashboard/overview/overview-tile-styles";
 
 function DeltaText({ current, previous }: { current: number; previous: number }) {
   if (!Number.isFinite(current) || !Number.isFinite(previous) || previous <= 0 || current <= 0) {
@@ -157,7 +158,33 @@ function MiniSeriesCard({
   );
 }
 
-export default async function AdminAnalyticsPage({
+function AdminAnalyticsSkeleton() {
+  return (
+    <div className="w-full space-y-6 animate-pulse">
+      <div className="h-10 w-64 rounded-xl bg-zinc-200 dark:bg-zinc-800" />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="h-32 rounded-[22px] bg-zinc-200 dark:bg-zinc-800" />
+        ))}
+      </div>
+      <div className="h-64 rounded-[22px] bg-zinc-200 dark:bg-zinc-800" />
+    </div>
+  );
+}
+
+export default function AdminAnalyticsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  return (
+    <Suspense fallback={<AdminAnalyticsSkeleton />}>
+      <AdminAnalyticsContent searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function AdminAnalyticsContent({
   searchParams,
 }: {
   searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;

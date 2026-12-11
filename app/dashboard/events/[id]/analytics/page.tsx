@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { cookies } from "next/headers";
 import { getLocale } from "next-intl/server";
@@ -9,7 +10,34 @@ import { parseAnalyticsPeriodDays } from "@/lib/analytics/business/shared";
 import { loadEventAnalyticsData } from "@/lib/analytics/event";
 import { EventAnalyticsClient } from "@/components/dashboard/analytics/EventAnalyticsClient";
 
-export default async function EventAnalyticsPage({
+function EventAnalyticsSkeleton() {
+  return (
+    <div className="w-full px-4 sm:px-6 lg:px-8 py-5 space-y-6 animate-pulse">
+      <div className="h-10 w-64 rounded-xl bg-zinc-200 dark:bg-zinc-800" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="h-32 rounded-[22px] bg-zinc-200 dark:bg-zinc-800" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default function EventAnalyticsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  return (
+    <Suspense fallback={<EventAnalyticsSkeleton />}>
+      <EventAnalyticsContent params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function EventAnalyticsContent({
   params,
   searchParams,
 }: {
