@@ -749,7 +749,7 @@ function Row({
       style={{ fontSize: fs(strong ? 14 : 11.5) }}
     >
       <span className="min-w-0 break-words">{l}</span>
-      <span className={cn("min-w-0 break-words text-right tabular-nums", mono && "font-mono")}>
+      <span className={cn("min-w-0 text-right tabular-nums", mono ? "whitespace-nowrap font-mono" : "break-words")}>
         {r}
       </span>
     </div>

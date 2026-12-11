@@ -140,7 +140,7 @@ test("parsePosStockShortDetail never throws on odd inputs", () => {
 });
 
 test("POS_EXTRA_ERROR_KEYS are present", () => {
-  assert.deepEqual([...POS_EXTRA_ERROR_KEYS], ["pos_unknown", "not_allowed", "generic_error", "invalid_input", "pos_bad_tax_rate", "pos_bad_tax_label", "pos_bad_tax_country"]);
+  assert.deepEqual([...POS_EXTRA_ERROR_KEYS], ["pos_unknown", "not_allowed", "generic_error", "invalid_input", "pos_bad_tax_rate", "pos_bad_tax_label", "pos_bad_tax_country", "pos_reports_migration_missing"]);
 });
 
 

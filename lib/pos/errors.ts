@@ -51,6 +51,7 @@ export const POS_EXTRA_ERROR_KEYS = [
   "pos_bad_tax_rate",
   "pos_bad_tax_label",
   "pos_bad_tax_country",
+  "pos_reports_migration_missing",
 ] as const;
 
 export type MappedPosError = {
@@ -93,6 +94,16 @@ export function parsePosStockShortDetail(details: unknown): PosStockShortItem[] 
     out.push({ itemId, name, requested, available });
   }
   return out;
+}
+
+/**
+ * True when PostgREST or Postgres says the function itself does not exist.
+ * PGRST202 = schema-cache function lookup miss; 42883 = undefined_function.
+ */
+export function isMissingFunctionError(error: unknown): boolean {
+  const rec = asRecord(error);
+  const code = typeof rec?.code === "string" ? rec.code : "";
+  return code === "PGRST202" || code === "42883";
 }
 
 export function mapPosError(error: unknown): MappedPosError {

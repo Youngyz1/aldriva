@@ -475,7 +475,7 @@ export function PrintedReceipt({
                         {item.name}
                       </span>
                       {item.amount ? (
-                        <span className="shrink-0 font-mono text-[13px]">{item.amount}</span>
+                        <span className="shrink-0 whitespace-nowrap font-mono text-[13px]">{item.amount}</span>
                       ) : null}
                     </li>
                   ))}
@@ -497,8 +497,8 @@ export function PrintedReceipt({
                       </dt>
                       <dd
                         className={cn(
-                          "mt-1 break-words text-[14px] leading-snug",
-                          row.mono && "font-mono",
+                          "mt-1 text-[14px] leading-snug",
+                          row.mono ? "whitespace-nowrap font-mono" : "break-words",
                           row.emphasis ? "font-semibold" : "font-normal",
                         )}
                       >
@@ -521,7 +521,7 @@ export function PrintedReceipt({
                 >
                   {total.label}
                 </span>
-                <span className="font-mono text-[18px] font-bold tracking-tight">
+                <span className="whitespace-nowrap font-mono text-[18px] font-bold tracking-tight">
                   {total.value}
                 </span>
               </div>

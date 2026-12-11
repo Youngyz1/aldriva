@@ -67,9 +67,11 @@ export default async function OrgPosPage({
         loadErrorKey={data.loadErrorKey}
         settingsHref={`/dashboard/org/${organizerId}/pos/settings?business=${activeBusiness.id}`}
         importHref={`/dashboard/org/${organizerId}/pos/import?business=${activeBusiness.id}`}
+        reportsHref={`/dashboard/org/${organizerId}/pos/reports?business=${activeBusiness.id}`}
         registerBasePath={`/dashboard/org/${organizerId}/pos/register`}
         registerQuery={`?business=${activeBusiness.id}`}
       />
     </>
+
   );
 }

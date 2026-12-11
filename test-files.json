@@ -485,5 +485,7 @@
   "lib/pos/__tests__/pos-void-input.test.ts",
   "lib/pos/__tests__/pos-void-ui.test.ts",
   "lib/pos/__tests__/pos-refund-ui.test.ts",
-  "lib/pos/__tests__/pos-cash-movement-ui.test.ts"
+  "lib/pos/__tests__/pos-cash-movement-ui.test.ts",
+  "lib/pos/__tests__/pos-sales-report.test.ts",
+  "lib/__tests__/pos-sales-report-migration.test.cjs"
 ]

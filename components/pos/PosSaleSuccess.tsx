@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { formatMinorForDisplay } from "@/lib/pos/open-shift-input";
 import type { PosSaleResult } from "@/lib/pos/types";
-import { useReceiptPrinterLabels } from "@/components/receipt/receiptPrinterLabels";
 import { PosReceiptDialog } from "@/components/pos/PosReceiptDialog";
 
 type Props = {
@@ -20,8 +19,7 @@ function money(minor: string, currency: string): string {
 
 export function PosSaleSuccess({ result, businessId, onNewSale }: Props) {
   const t = useTranslations("Pos");
-  const labels = useReceiptPrinterLabels();
-  const [receiptOpen, setReceiptOpen] = useState(true);
+  const [receiptOpen, setReceiptOpen] = useState(false);
 
   return (
     <section className="space-y-4 border-t border-zinc-200 pt-4">
@@ -37,7 +35,7 @@ export function PosSaleSuccess({ result, businessId, onNewSale }: Props) {
       <div className="space-y-2 text-sm">
         <div className="flex items-center justify-between gap-3 border-t border-zinc-200 pt-2">
           <span className="text-base font-semibold text-zinc-900">{t("saleChangeDue")}</span>
-          <span className="text-base font-semibold text-zinc-900">{money(result.changeDueMinor, result.currency)}</span>
+          <span className="whitespace-nowrap text-base font-semibold text-zinc-900">{money(result.changeDueMinor, result.currency)}</span>
         </div>
       </div>
 
@@ -47,7 +45,7 @@ export function PosSaleSuccess({ result, businessId, onNewSale }: Props) {
         className="h-12 w-full"
         onClick={() => setReceiptOpen(true)}
       >
-        {labels.launcherButton}
+        {t("receiptPrint")}
       </Button>
 
       <Button type="button" className="h-12 w-full" onClick={onNewSale}>
