@@ -15,7 +15,7 @@ import {
 } from "@tabler/icons-react";
 import { formatMoney } from "@/lib/money";
 import type { AttentionItem } from "@/lib/overview-types";
-import { AttentionCard } from "./AttentionCard";
+import { NotificationBar } from "./NotificationBar";
 import { CountUpMetric } from "./CountUpMetric";
 import { OverviewTile, OVERVIEW_TILE_COUNT_CLASS } from "./OverviewTile";
 
@@ -139,7 +139,17 @@ export function ServiceOverview({
     <div className="w-full space-y-5">
       {/* Needs attention */}
       {attentionItems.length > 0 && (
-        <AttentionCard items={attentionItems} organizerId={organizerId} />
+        <NotificationBar
+          items={attentionItems.map((item) => ({
+            id: item.id,
+            title: item.title,
+            description: item.description,
+            href: item.href,
+            iconKind: item.kind,
+          }))}
+          organizerId={organizerId}
+          storageKey={`org:${organizerId}`}
+        />
       )}
 
       {/* 4 KPI Tiles */}

@@ -15,7 +15,7 @@ import {
 } from "@tabler/icons-react";
 import { formatMoney } from "@/lib/money";
 import type { AttentionItem } from "@/lib/overview-types";
-import { AttentionCard } from "@/components/dashboard/overview/AttentionCard";
+import { NotificationBar } from "@/components/dashboard/overview/NotificationBar";
 import { CountUpMetric } from "@/components/dashboard/overview/CountUpMetric";
 
 export interface EventOverviewDayPoint {
@@ -355,7 +355,17 @@ export function EventOverviewClient({
 
       {/* Needs attention */}
       {attentionItems.length > 0 && (
-        <AttentionCard items={attentionItems} organizerId={organizerId} />
+        <NotificationBar
+          items={attentionItems.map((item) => ({
+            id: item.id,
+            title: item.title,
+            description: item.description,
+            href: item.href,
+            iconKind: item.kind,
+          }))}
+          organizerId={organizerId}
+          storageKey={`event:${eventId}`}
+        />
       )}
 
       {/* 4 KPI Tiles — matching restaurant Overview */}

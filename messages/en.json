@@ -2421,7 +2421,10 @@
     "attentionCard": {
       "ariaLabel": "Items needing attention",
       "title": "Needs attention",
-      "seeAll": "See all {count} items"
+      "seeAll": "See all {count} items",
+      "ofCount": "{current} of {total}",
+      "close": "Dismiss notifications",
+      "seeAllBar": "See all"
     },
     "grossSalesCurrency": "Gross sales ({currency})",
     "raisedCurrency": "Raised ({currency})",

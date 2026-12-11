@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import {
   IconAlertTriangle,
-  IconArrowRight,
   IconChevronRight,
   IconCircleCheck,
   IconClock,
@@ -20,6 +19,7 @@ import type { CurrencyTotal, CumulativeDayPoint } from "@/lib/fundraiser-dashboa
 import FundraisingProgressRing from "@/components/ui/FundraisingProgressRing";
 import FundraiserHeaderActions from "@/components/fundraisers/FundraiserHeaderActions.client";
 import { CountUpMetric } from "@/components/dashboard/overview/CountUpMetric";
+import { NotificationBar } from "@/components/dashboard/overview/NotificationBar";
 
 export interface FundraiserRecentDonation {
   id: string;
@@ -157,13 +157,6 @@ export function FundraiserOverviewClient({
   const maxChartVal = Math.max(...chartDays.map((d) => d.value), 1);
   const hasChartData = chartDays.some((d) => d.value > 0);
 
-  const attentionTone =
-    recommended.urgency === "high"
-      ? "border-l-red-600 bg-red-500/10 text-red-800 dark:text-red-300"
-      : recommended.urgency === "medium"
-      ? "border-l-amber-500 bg-amber-500/10 text-amber-900 dark:text-amber-300"
-      : "border-l-primary bg-card text-foreground";
-
   const projectedFinishText =
     status === "completed"
       ? t("goalReached")
@@ -203,22 +196,18 @@ export function FundraiserOverviewClient({
         <FundraiserHeaderActions fundraiserId={fundraiserId} slug={slug} />
       </header>
 
-      {/* 2. Needs attention: recommended action as a slim strip */}
-      <Link
-        href={recommended.href}
-        className={`flex flex-wrap items-center justify-between gap-3 rounded-[22px] border border-border border-l-4 px-5 py-3.5 transition hover:opacity-95 ${attentionTone}`}
-      >
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="shrink-0 text-xs font-bold uppercase tracking-wider opacity-80">
-            {t("needsAttention")}
-          </span>
-          <span className="truncate text-sm font-medium">{recommended.reason}</span>
-        </div>
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground">
-          <span>{recommended.label}</span>
-          <IconArrowRight className="h-3.5 w-3.5" />
-        </span>
-      </Link>
+      {/* 2. Needs attention: notification bar with the recommended action */}
+      <NotificationBar
+        items={[
+          {
+            id: `fundraiser-${fundraiserId}-recommended`,
+            title: recommended.reason,
+            description: recommended.label,
+            href: recommended.href,
+          },
+        ]}
+        storageKey={`fundraiser:${fundraiserId}`}
+      />
 
       {/* 3. Tiles: Raised (orange, with goal bar & days left), Donations, Donors, Average donation (near-black) */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

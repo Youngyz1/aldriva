@@ -34,7 +34,7 @@ import { resolveActiveBusiness, getActiveBusinessCookieName } from "@/lib/active
 import { CreateInvitationButton } from "@/components/events/CreateInvitationButton";
 import { OverviewShell } from "@/components/dashboard/overview/OverviewShell";
 import { EntityHeader } from "@/components/dashboard/overview/EntityHeader";
-import { AttentionCard } from "@/components/dashboard/overview/AttentionCard";
+import { NotificationBar } from "@/components/dashboard/overview/NotificationBar";
 import { SetupBanner } from "@/components/dashboard/overview/SetupBanner";
 import { StatCard } from "@/components/dashboard/overview/StatCard";
 import { SalesAnalyticsSection } from "@/components/dashboard/overview/SalesAnalyticsSection";
@@ -1827,9 +1827,16 @@ export default async function OrgOverviewPage({
       <div className="space-y-6 pb-6">
       {/* 1. Needs Attention */}
       {attentionItems.length > 0 && (
-        <AttentionCard
-          items={attentionItems}
+        <NotificationBar
+          items={attentionItems.map((item) => ({
+            id: item.id,
+            title: item.title,
+            description: item.description,
+            href: item.href,
+            iconKind: item.kind,
+          }))}
           organizerId={organizerId}
+          storageKey={`org:${organizerId}:${primaryBusiness?.id ?? "all"}`}
         />
       )}
 

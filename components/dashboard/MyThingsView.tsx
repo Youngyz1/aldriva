@@ -7,7 +7,7 @@ import {
   type AccountDashboardData,
   isBrandNewAccount,
 } from "@/lib/dashboard/account-blocks-registry";
-import { NeedsAttentionBlock } from "./blocks/NeedsAttentionBlock";
+import { NotificationBar } from "@/components/dashboard/overview/NotificationBar";
 import { WorkspacesBlock } from "./blocks/WorkspacesBlock";
 import { EventsBlock } from "./blocks/EventsBlock";
 import { FundraisersBlock } from "./blocks/FundraisersBlock";
@@ -60,7 +60,16 @@ export function MyThingsView({
       ) : (
         <div className="space-y-6 sm:space-y-8">
           {/* 1. Needs attention */}
-          <NeedsAttentionBlock items={accountData.attentionItems} />
+          <NotificationBar
+            items={accountData.attentionItems.map((item) => ({
+              id: item.id,
+              title: item.title,
+              description: item.detail,
+              href: item.href,
+              iconKind: item.category,
+            }))}
+            storageKey="main"
+          />
 
           {/* 2. Workspaces (organizers/businesses) */}
           <WorkspacesBlock workspaces={accountData.workspaces} />

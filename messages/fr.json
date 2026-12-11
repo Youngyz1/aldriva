@@ -2421,7 +2421,10 @@
     "attentionCard": {
       "ariaLabel": "Éléments nécessitant votre attention",
       "title": "Actions requises",
-      "seeAll": "Voir les {count} éléments"
+      "seeAll": "Voir les {count} éléments",
+      "ofCount": "{current} sur {total}",
+      "close": "Ignorer les notifications",
+      "seeAllBar": "Tout voir"
     },
     "grossSalesCurrency": "Ventes brutes ({currency})",
     "raisedCurrency": "Montant collecté ({currency})",

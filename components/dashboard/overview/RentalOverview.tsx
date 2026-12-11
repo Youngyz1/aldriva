@@ -22,7 +22,7 @@ import {
 import { formatMoney } from "@/lib/money";
 import { vehicleLabel } from "@/lib/vehicle-label";
 import type { AttentionItem } from "@/lib/overview-types";
-import { AttentionCard } from "./AttentionCard";
+import { NotificationBar } from "./NotificationBar";
 import { CountUpMetric } from "./CountUpMetric";
 import {
   OverviewTile,
@@ -693,7 +693,17 @@ export function RentalOverview({
       {/* 1. Needs attention first */}
       {attentionItems.length > 0 && (
         <motion.div {...entranceProps(0)}>
-          <AttentionCard items={attentionItems} organizerId={organizerId} />
+          <NotificationBar
+            items={attentionItems.map((item) => ({
+              id: item.id,
+              title: item.title,
+              description: item.description,
+              href: item.href,
+              iconKind: item.kind,
+            }))}
+            organizerId={organizerId}
+            storageKey={`org:${organizerId}`}
+          />
         </motion.div>
       )}
 

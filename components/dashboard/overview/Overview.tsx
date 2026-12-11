@@ -17,7 +17,7 @@ import {
 } from "@tabler/icons-react";
 import { formatMoney } from "@/lib/money";
 import type { AttentionItem, RecentOrderSummary } from "@/lib/overview-types";
-import { AttentionCard } from "./AttentionCard";
+import { NotificationBar } from "./NotificationBar";
 import { CountUpMetric } from "./CountUpMetric";
 import {
   OverviewTile,
@@ -553,7 +553,17 @@ export function Overview({
     <div className="space-y-6">
       {attentionItems.length > 0 && (
         <motion.div {...entranceProps(0)}>
-          <AttentionCard items={attentionItems} organizerId={organizerId} />
+          <NotificationBar
+            items={attentionItems.map((item) => ({
+              id: item.id,
+              title: item.title,
+              description: item.description,
+              href: item.href,
+              iconKind: item.kind,
+            }))}
+            organizerId={organizerId}
+            storageKey={`org:${organizerId}:${businessId}`}
+          />
         </motion.div>
       )}
 

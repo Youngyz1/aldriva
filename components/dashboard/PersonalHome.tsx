@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import {
-  IconAlertTriangle,
   IconArrowRight,
   IconArticle,
   IconBuildingStore,
@@ -23,6 +22,7 @@ import {
   OVERVIEW_TILE_COUNT_CLASS,
   overviewTileMutedClass,
 } from "@/components/dashboard/overview/OverviewTile";
+import { NotificationBar } from "@/components/dashboard/overview/NotificationBar";
 
 export interface PersonalHomeOrganizerRow {
   id: string;
@@ -66,7 +66,6 @@ export function PersonalHome({
   const t = useTranslations("PersonalHome");
   const locale = useLocale();
   const [createOpen, setCreateOpen] = useState(false);
-  const [showAllAttention, setShowAllAttention] = useState(false);
   const createRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -89,7 +88,6 @@ export function PersonalHome({
   ];
 
   const attentionItems = accountData.attentionItems;
-  const visibleAttention = showAllAttention ? attentionItems : attentionItems.slice(0, 5);
 
   const pendingHref =
     organizers.find((o) => o.status === "pending")?.href ??
@@ -166,48 +164,18 @@ export function PersonalHome({
         </div>
       </header>
 
-      {/* 2. Needs attention: slim one-line rows, 5 at most, then "Show all". Hide if empty. */}
+      {/* 2. Needs attention: rotating notification bar. Hide if empty. */}
       {attentionItems.length > 0 && (
-        <section className="rounded-[22px] border border-border bg-card p-4 sm:p-5">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <IconAlertTriangle className="h-4 w-4 text-amber-500" />
-              <h2 className="text-sm font-semibold text-foreground">{t("needsAttention")}</h2>
-            </div>
-            {attentionItems.length > 5 && (
-              <button
-                type="button"
-                onClick={() => setShowAllAttention((v) => !v)}
-                className="text-xs font-semibold text-primary hover:underline"
-              >
-                {showAllAttention
-                  ? t("showLess")
-                  : t("showAll", { count: attentionItems.length })}
-              </button>
-            )}
-          </div>
-
-          <ul className="divide-y divide-border">
-            {visibleAttention.map((item) => (
-              <li key={item.id}>
-                <Link
-                  href={item.href}
-                  className="group flex items-center justify-between gap-3 py-2.5 text-sm transition hover:opacity-85"
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="truncate font-medium text-foreground">{item.title}</span>
-                    {item.detail && (
-                      <span className="hidden truncate text-xs text-muted-foreground sm:inline">
-                        · {item.detail}
-                      </span>
-                    )}
-                  </div>
-                  <IconChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5 group-hover:text-foreground" />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <NotificationBar
+          items={attentionItems.map((item) => ({
+            id: item.id,
+            title: item.title,
+            description: item.detail,
+            href: item.href,
+            iconKind: item.category,
+          }))}
+          storageKey="main"
+        />
       )}
 
       {/* 3. Four tiles using shared OverviewTile */}
