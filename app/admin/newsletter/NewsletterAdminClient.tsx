@@ -22,13 +22,23 @@ const EMPTY: NewsletterComposerInput = {
 type Busy = "idle" | "test" | "count" | "send";
 type Notice = { tone: "ok" | "error"; text: string } | null;
 
+type Readiness = {
+  identityConfigured: boolean;
+  resendConfigured: boolean;
+  fromConfigured: boolean;
+  segmentEn: boolean;
+  segmentFr: boolean;
+};
+
 const fieldClass =
   "w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm font-medium text-zinc-950 outline-none transition placeholder:text-zinc-400 focus:border-orange-500 focus:ring-2 focus:ring-orange-100 dark:border-zinc-800 dark:bg-zinc-950 dark:text-white";
 
 export default function NewsletterAdminClient({
   counts,
+  readiness,
 }: {
   counts: NewsletterRecipientCounts;
+  readiness: Readiness;
 }) {
   const [composer, setComposer] = useState<NewsletterComposerInput>(EMPTY);
   const [activeLang, setActiveLang] = useState<"en" | "fr">("en");
@@ -37,13 +47,69 @@ export default function NewsletterAdminClient({
   const [pendingCounts, setPendingCounts] = useState<NewsletterRecipientCounts | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const complete =
-    composer.subjectEn.trim() &&
-    composer.subjectFr.trim() &&
-    composer.bodyEn.trim() &&
-    composer.bodyFr.trim();
-  const disabled = busy !== "idle" || !complete;
-  const nothingToSend = counts.total <= 0;
+  const targetLanguages = (() => {
+    const langs: Array<"en" | "fr"> = [];
+    if (composer.subjectEn.trim() && composer.bodyEn.trim()) langs.push("en");
+    if (composer.subjectFr.trim() && composer.bodyFr.trim()) langs.push("fr");
+    return langs;
+  })();
+
+  const composerMissing = (() => {
+    const lines: string[] = [];
+    const entries: Array<{ language: "en" | "fr"; subject: string; body: string }> = [
+      { language: "en", subject: composer.subjectEn, body: composer.bodyEn },
+      { language: "fr", subject: composer.subjectFr, body: composer.bodyFr },
+    ];
+    let anyComplete = false;
+    for (const entry of entries) {
+      const s = entry.subject.trim();
+      const b = entry.body.trim();
+      if (s && b) {
+        anyComplete = true;
+        continue;
+      }
+      if (!s && !b) continue;
+      const name = entry.language === "en" ? "English" : "French";
+      if (!s) lines.push(`Add a ${name} subject.`);
+      else if (!b) lines.push(`Add a ${name} message.`);
+      else lines.push(`Add a ${name} subject and message.`);
+    }
+    if (anyComplete) return [];
+    if (lines.length === 0) {
+      const name = activeLang === "en" ? "English" : "French";
+      lines.push(`Add a ${name} subject and message.`);
+    }
+    return lines;
+  })();
+
+  const configMissing = (() => {
+    const lines: string[] = [];
+    if (!readiness.identityConfigured) lines.push("Add a postal address in Settings.");
+    if (!readiness.resendConfigured) lines.push("Configure RESEND_API_KEY.");
+    if (!readiness.fromConfigured) lines.push("Configure a newsletter sender address.");
+    if (!readiness.segmentEn && targetLanguages.includes("en"))
+      lines.push("Add RESEND_NEWSLETTER_SEGMENT_EN_ID before sending.");
+    if (!readiness.segmentFr && targetLanguages.includes("fr"))
+      lines.push("Add RESEND_NEWSLETTER_SEGMENT_FR_ID before sending.");
+    return lines;
+  })();
+
+  const nothingToSend =
+    targetLanguages.length === 0 ||
+    targetLanguages.every((language) => counts[language] <= 0);
+
+  const composerOrConfigMissing = composerMissing.length > 0 || configMissing.length > 0;
+  const disabled = busy !== "idle" || composerOrConfigMissing;
+
+  let missingLine: string | null = null;
+  if (composerMissing.length > 0) missingLine = composerMissing.join(" ");
+  else if (configMissing.length > 0) missingLine = configMissing[0];
+  else if (nothingToSend) {
+    missingLine =
+      counts.total <= 0
+        ? "No confirmed subscribers yet."
+        : "No confirmed recipients in the language(s) you wrote.";
+  }
 
   function update<K extends keyof NewsletterComposerInput>(key: K, value: string) {
     setComposer((previous) => ({ ...previous, [key]: value }));
@@ -57,7 +123,10 @@ export default function NewsletterAdminClient({
     setBusy("idle");
     setNotice(
       result.ok
-        ? { tone: "ok", text: `Test sent to ${result.sentTo} in English and French.` }
+        ? {
+            tone: "ok",
+            text: `Test sent to ${result.sentTo} in ${result.languages.map((lang) => lang.toUpperCase()).join(" and ")}.`,
+          }
         : { tone: "error", text: result.error }
     );
   }
@@ -87,7 +156,7 @@ export default function NewsletterAdminClient({
         ? {
             tone: "ok",
             text: `Sent ${result.sentLanguages.map((lang) => lang.toUpperCase()).join(" + ")} to ${
-              result.counts.en + result.counts.fr
+              result.sentLanguages.reduce((sum, lang) => sum + (result.counts[lang] ?? 0), 0)
             } confirmed subscribers.`,
           }
         : { tone: "error", text: result.error }
@@ -221,6 +290,11 @@ export default function NewsletterAdminClient({
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
           Sends one Broadcast per language. Identical copy can never be sent twice.
         </p>
+        {missingLine && (
+          <p className="mt-2 text-xs font-medium text-orange-600 dark:text-orange-400">
+            {missingLine}
+          </p>
+        )}
       </div>
 
       <ConfirmDialog
@@ -232,7 +306,9 @@ export default function NewsletterAdminClient({
         title="Send this newsletter now?"
         description={
           pendingCounts
-            ? `English: ${pendingCounts.en} confirmed recipients. French: ${pendingCounts.fr} confirmed recipients. Total ${pendingCounts.total}. Sending cannot be undone.`
+            ? `${targetLanguages
+                .map((lang) => `${lang.toUpperCase()}: ${pendingCounts[lang]} confirmed recipients`)
+                .join(" · ")}. Sending cannot be undone.`
             : undefined
         }
         confirmLabel={busy === "send" ? "Sending…" : "Send now"}

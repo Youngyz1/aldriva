@@ -1,6 +1,11 @@
 import { Suspense } from "react";
 import { requireAdmin } from "@/lib/auth";
 import PageHeader from "@/components/admin/PageHeader";
+import {
+  getNewsletterFromAddress,
+  isResendSegmentConfigured,
+  readNewsletterIdentity,
+} from "@/lib/newsletter";
 import { loadNewsletterAdminData } from "@/lib/newsletter-admin-data";
 import NewsletterAdminClient from "./NewsletterAdminClient";
 
@@ -25,6 +30,16 @@ export default function AdminNewsletterPage() {
 async function NewsletterContent() {
   await requireAdmin();
   const data = await loadNewsletterAdminData();
+  const identity = await readNewsletterIdentity();
+  const from = getNewsletterFromAddress();
+
+  const readiness = {
+    identityConfigured: identity.configured,
+    resendConfigured: Boolean(process.env.RESEND_API_KEY),
+    fromConfigured: Boolean(from),
+    segmentEn: isResendSegmentConfigured("en"),
+    segmentFr: isResendSegmentConfigured("fr"),
+  };
 
   const statusTone: Record<string, string> = {
     confirmed:
@@ -78,6 +93,7 @@ async function NewsletterContent() {
           fr: data.counts.confirmedFr,
           total: data.counts.confirmedEn + data.counts.confirmedFr,
         }}
+        readiness={readiness}
       />
 
       <section aria-labelledby="newsletter-subscribers" className="space-y-3">

@@ -11,6 +11,12 @@ export function newsletterContentHash(input: {
   bodyEn: unknown;
   bodyFr: unknown;
 }): string;
+export function newsletterCompleteLanguages(input: {
+  subjectEn: unknown;
+  subjectFr: unknown;
+  bodyEn: unknown;
+  bodyFr: unknown;
+}): NewsletterLanguage[];
 export function escapeHtml(value: unknown): string;
 export function textToParagraphHtml(text: unknown): string;
 export function buildEmailFooter(input: {

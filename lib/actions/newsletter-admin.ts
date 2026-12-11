@@ -13,6 +13,7 @@ import {
 } from "@/lib/newsletter";
 import {
   buildBroadcastHtml,
+  newsletterCompleteLanguages,
   newsletterContentHash,
   type NewsletterLanguage,
 } from "@/lib/newsletter-rules.mjs";
@@ -42,15 +43,17 @@ function clean(value: unknown): string {
 }
 
 function validateComposer(input: NewsletterComposerInput):
-  | { ok: true; value: Required<NewsletterComposerInput> }
+  | { ok: true; value: Required<NewsletterComposerInput>; languages: NewsletterLanguage[] }
   | { ok: false; error: string } {
   const subjectEn = clean(input.subjectEn);
   const subjectFr = clean(input.subjectFr);
   const bodyEn = clean(input.bodyEn);
   const bodyFr = clean(input.bodyFr);
 
-  if (!subjectEn || !subjectFr) return { ok: false, error: "Both subjects are required." };
-  if (!bodyEn || !bodyFr) return { ok: false, error: "Both message bodies are required." };
+  const languages = newsletterCompleteLanguages({ subjectEn, subjectFr, bodyEn, bodyFr });
+  if (languages.length === 0) {
+    return { ok: false, error: "Add a subject and message in at least one language." };
+  }
   if (
     [subjectEn, subjectFr].some((subject) => subject.length > MAX_SUBJECT)
   ) {
@@ -59,7 +62,7 @@ function validateComposer(input: NewsletterComposerInput):
   if ([bodyEn, bodyFr].some((body) => body.length > MAX_BODY)) {
     return { ok: false, error: `Messages must be ${MAX_BODY.toLocaleString()} characters or fewer.` };
   }
-  return { ok: true, value: { subjectEn, subjectFr, bodyEn, bodyFr } };
+  return { ok: true, value: { subjectEn, subjectFr, bodyEn, bodyFr }, languages };
 }
 
 async function guardAdmin(rateLimitName?: "newsletterAdminTest" | "newsletterAdminSend") {
@@ -121,7 +124,7 @@ export async function getNewsletterRecipientCounts(): Promise<
 
 export async function sendNewsletterTest(
   input: NewsletterComposerInput
-): Promise<AdminResult<{ sentTo: string }>> {
+): Promise<AdminResult<{ sentTo: string; languages: NewsletterLanguage[] }>> {
   const guard = await guardAdmin("newsletterAdminTest");
   if (!guard.ok) return guard;
 
@@ -147,15 +150,13 @@ export async function sendNewsletterTest(
 
   const resend = new Resend(apiKey);
   const siteUrl = getSiteUrl();
-  const languages: Array<{ language: NewsletterLanguage; subject: string; body: string }> = [
-    { language: "en", subject: validated.value.subjectEn, body: validated.value.bodyEn },
-    { language: "fr", subject: validated.value.subjectFr, body: validated.value.bodyFr },
-  ];
 
-  for (const item of languages) {
+  for (const language of validated.languages) {
+    const subject = language === "fr" ? validated.value.subjectFr : validated.value.subjectEn;
+    const body = language === "fr" ? validated.value.bodyFr : validated.value.bodyEn;
     const html = buildBroadcastHtml({
-      language: item.language,
-      body: item.body,
+      language,
+      body,
       businessName: identity.businessName,
       postalAddress: identity.postalAddress,
       // Test emails are not broadcasts, so the Resend placeholder would show
@@ -167,7 +168,7 @@ export async function sendNewsletterTest(
     const { error } = await resend.emails.send({
       from,
       to,
-      subject: `[TEST ${item.language.toUpperCase()}] ${item.subject}`,
+      subject: `[TEST ${language.toUpperCase()}] ${subject}`,
       html,
     });
     if (error) {
@@ -176,7 +177,7 @@ export async function sendNewsletterTest(
     }
   }
 
-  return { ok: true, sentTo: to };
+  return { ok: true, sentTo: to, languages: validated.languages };
 }
 
 /**
@@ -217,7 +218,7 @@ export async function sendNewsletterBroadcast(
   if (!countsResult.ok) return countsResult;
   const { counts } = countsResult;
 
-  for (const language of ["en", "fr"] as const) {
+  for (const language of validated.languages) {
     if (
       Number(expected?.[language]) !== counts[language]
     ) {
@@ -229,12 +230,16 @@ export async function sendNewsletterBroadcast(
     }
   }
 
-  if (!isResendSegmentConfigured("en") || !isResendSegmentConfigured("fr")) {
-    return {
-      ok: false,
-      error:
-        "Add RESEND_NEWSLETTER_SEGMENT_EN_ID and RESEND_NEWSLETTER_SEGMENT_FR_ID before sending.",
-    };
+  for (const language of validated.languages) {
+    if (!isResendSegmentConfigured(language)) {
+      return {
+        ok: false,
+        error:
+          language === "fr"
+            ? "Add RESEND_NEWSLETTER_SEGMENT_FR_ID before sending."
+            : "Add RESEND_NEWSLETTER_SEGMENT_EN_ID before sending.",
+      };
+    }
   }
 
   const admin = createSupabaseAdmin();
@@ -307,7 +312,7 @@ export async function sendNewsletterBroadcast(
   };
   const errors: string[] = [];
 
-  for (const language of ["en", "fr"] as const) {
+  for (const language of validated.languages) {
     if (counts[language] <= 0 || sentLanguages.has(language)) continue;
 
     const sync = await syncConfirmedSubscribersToResend(language);
@@ -374,8 +379,8 @@ export async function sendNewsletterBroadcast(
     }
   }
 
-  const allLanguages = (["en", "fr"] as const).filter((language) => counts[language] > 0);
-  const allSent = allLanguages.every((language) => sentLanguages.has(language));
+  const targetLanguages = validated.languages.filter((language) => counts[language] > 0);
+  const allSent = targetLanguages.length > 0 && targetLanguages.every((language) => sentLanguages.has(language));
   const finalStatus = allSent ? "sent" : sentLanguages.size > 0 ? "partial" : "failed";
 
   const { error: finalUpdateError } = await admin
