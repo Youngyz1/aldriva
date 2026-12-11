@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import PageHeader from "@/components/admin/PageHeader";
-import { loadAdminAnalytics } from "@/lib/admin/analytics-data";
+import { loadAdminAnalytics, NO_ORGANIZER_ID } from "@/lib/admin/analytics-data";
 import { DEVICE_TIMEZONE_COOKIE, resolveDeviceOrSavedTimezone } from "@/lib/date-timezone";
 import { formatMoney } from "@/lib/money";
 import type { CurrencyComparison } from "@/lib/analytics/business/types";
@@ -116,7 +116,7 @@ export default async function AdminAnalyticsPage({
     { days: 90, label: tp("period90d") },
   ] as const;
 
-  const topOrganizers = data.organizers.slice(0, 15);
+  const topOrganizers = data.organizers;
 
   return (
     <div className="space-y-6">
@@ -156,9 +156,40 @@ export default async function AdminAnalyticsPage({
           <div className="mt-3">
             <MoneyList items={data.salesByCurrency} locale={moneyLocale} emptyLabel={t("noData")} />
           </div>
-          <div className="mt-4 grid grid-cols-2 gap-4 border-t border-zinc-100 pt-4">
-            <CountStat label={t("orders")} value={data.ordersCount} previous={data.previousOrdersCount} />
-            <CountStat label={t("paidOrders")} value={data.paidOrdersCount} previous={data.previousPaidOrdersCount} />
+          <div className="mt-4 grid grid-cols-1 gap-4 border-t border-zinc-100 pt-4 sm:grid-cols-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                {t("orderSales")}
+              </p>
+              <div className="mt-1">
+                <MoneyList items={data.orderSalesByCurrency} locale={moneyLocale} emptyLabel="—" />
+              </div>
+              <p className="mt-1 text-xs text-zinc-500 tabular-nums">
+                {data.paidOrdersCount.toLocaleString("en-US")} / {data.ordersCount.toLocaleString("en-US")} {t("orders")}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                {t("posSales")}
+              </p>
+              <div className="mt-1">
+                <MoneyList items={data.posSalesByCurrency} locale={moneyLocale} emptyLabel="—" />
+              </div>
+              <p className="mt-1 text-xs text-zinc-500 tabular-nums">
+                {data.posSalesCount.toLocaleString("en-US")}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                {t("shopSales")}
+              </p>
+              <div className="mt-1">
+                <MoneyList items={data.shopSalesByCurrency} locale={moneyLocale} emptyLabel="—" />
+              </div>
+              <p className="mt-1 text-xs text-zinc-500 tabular-nums">
+                {data.shopOrdersCount.toLocaleString("en-US")}
+              </p>
+            </div>
           </div>
         </section>
 
@@ -167,7 +198,7 @@ export default async function AdminAnalyticsPage({
           <div className="mt-3 grid grid-cols-3 gap-4">
             <CountStat label={t("reservations")} value={data.reservationsCount} previous={0} />
             <CountStat label={t("rentalBookings")} value={data.rentalBookingsCount} previous={0} />
-            <CountStat label={t("bookings")} value={data.bookingsCount} previous={data.previousBookingsCount} />
+            <CountStat label={t("total")} value={data.bookingsCount} previous={data.previousBookingsCount} />
           </div>
           <div className="mt-4 border-t border-zinc-100 pt-4">
             <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{t("rentalRevenue")}</p>
@@ -223,7 +254,7 @@ export default async function AdminAnalyticsPage({
                 {topOrganizers.map((org) => (
                   <tr key={org.id} className="border-b border-zinc-100 align-top last:border-0">
                     <td className="max-w-56 truncate py-2.5 pr-4 text-sm font-bold text-zinc-950">
-                      {org.name}
+                      {org.id === NO_ORGANIZER_ID ? t("noOrganizer") : org.name}
                     </td>
                     <td className="py-2.5 pr-4">
                       <MoneyStack items={org.salesByCurrency} locale={moneyLocale} />

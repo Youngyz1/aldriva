@@ -22,16 +22,21 @@ import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import {
   addCurrencyAmount,
   mergeCurrencyComparisons,
+  minorToMajorAmount,
   parseAnalyticsPeriodDays,
   resolveAnalyticsWindows,
 } from "@/lib/analytics/business/shared";
 import type { AnalyticsPeriodDays, CurrencyComparison } from "@/lib/analytics/business/types";
+
+export const NO_ORGANIZER_ID = "__no_organizer__";
 
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 10;
 
 const PAID_TICKET_STATUSES = ["valid", "used", "completed", "paid"];
 const COUNTED_DONATION_STATUSES = ["completed", "succeeded"];
+const POS_COUNTED_STATUSES = ["completed", "partially_refunded"];
+const SHOP_COUNTED_STATUSES = ["paid", "shipped", "completed"];
 
 type Row = Record<string, unknown>;
 
@@ -44,7 +49,8 @@ async function fetchPagedAdmin(
   columns: string,
   fromIso: string,
   toIso: string,
-  filter?: RowFilter
+  filter?: RowFilter,
+  dateColumn: string = "created_at"
 ): Promise<{ rows: Row[]; approximate: boolean }> {
   const admin = createSupabaseAdmin();
   const rows: Row[] = [];
@@ -52,9 +58,9 @@ async function fetchPagedAdmin(
     let query = admin
       .from(table)
       .select(columns)
-      .gte("created_at", fromIso)
-      .lte("created_at", toIso)
-      .order("created_at", { ascending: true })
+      .gte(dateColumn, fromIso)
+      .lte(dateColumn, toIso)
+      .order(dateColumn, { ascending: true })
       .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
     if (filter?.op === "eq") query = query.eq(filter.column, filter.value);
     else if (filter?.op === "in") query = query.in(filter.column, filter.value);
@@ -96,10 +102,17 @@ export interface AdminAnalyticsData {
   currentEndDateKey: string;
   approximate: boolean;
   salesByCurrency: CurrencyComparison[];
+  orderSalesByCurrency: CurrencyComparison[];
+  posSalesByCurrency: CurrencyComparison[];
+  shopSalesByCurrency: CurrencyComparison[];
   ordersCount: number;
   previousOrdersCount: number;
   paidOrdersCount: number;
   previousPaidOrdersCount: number;
+  posSalesCount: number;
+  previousPosSalesCount: number;
+  shopOrdersCount: number;
+  previousShopOrdersCount: number;
   bookingsCount: number;
   previousBookingsCount: number;
   reservationsCount: number;
@@ -124,20 +137,35 @@ export async function loadAdminAnalytics(
   const windows = resolveAnalyticsWindows(periodDays, timezone);
   const admin = createSupabaseAdmin();
 
-  const windowPair = (table: string, columns: string, filter?: RowFilter) =>
+  const windowPair = (
+    table: string,
+    columns: string,
+    filter?: RowFilter,
+    dateColumn: string = "created_at"
+  ) =>
     Promise.all([
-      fetchPagedAdmin(table, columns, windows.currentFromIso, windows.currentToIso, filter),
+      fetchPagedAdmin(
+        table,
+        columns,
+        windows.currentFromIso,
+        windows.currentToIso,
+        filter,
+        dateColumn
+      ),
       fetchPagedAdmin(
         table,
         columns,
         windows.previousFrom.toISOString(),
         windows.previousTo.toISOString(),
-        filter
+        filter,
+        dateColumn
       ),
     ]);
 
   const [
     ordersPair,
+    posSalesPair,
+    productOrdersPair,
     reservationsPair,
     rentalBookingsPair,
     rentalPaymentsPair,
@@ -145,6 +173,17 @@ export async function loadAdminAnalytics(
     donationsPair,
   ] = await Promise.all([
     windowPair("orders", "organizer_id, business_id, total_amount, currency, status, payment_status"),
+    windowPair(
+      "pos_sales",
+      "id, business_id, status, currency, total_minor",
+      { column: "status", op: "in", value: POS_COUNTED_STATUSES },
+      "sold_at"
+    ),
+    windowPair("product_orders", "product_id, total_amount, currency, status", {
+      column: "status",
+      op: "in",
+      value: SHOP_COUNTED_STATUSES,
+    }),
     windowPair("reservations", "organizer_id, status"),
     windowPair("rental_bookings", "id, business_id, status"),
     windowPair("rental_payments", "booking_id, organizer_id, amount, currency, direction, kind, applied", {
@@ -167,18 +206,33 @@ export async function loadAdminAnalytics(
   // --- Orders / sales (current window drives organizer rows) ---
   const salesCurrent: Record<string, number> = {};
   const salesPrevious: Record<string, number> = {};
+  const orderSalesCurrent: Record<string, number> = {};
+  const orderSalesPrevious: Record<string, number> = {};
+  const posSalesCurrent: Record<string, number> = {};
+  const posSalesPrevious: Record<string, number> = {};
+  const shopSalesCurrent: Record<string, number> = {};
+  const shopSalesPrevious: Record<string, number> = {};
   let ordersCount = 0;
   let previousOrdersCount = 0;
   let paidOrdersCount = 0;
   let previousPaidOrdersCount = 0;
+  let posSalesCount = 0;
+  let previousPosSalesCount = 0;
+  let shopOrdersCount = 0;
+  let previousShopOrdersCount = 0;
   const organizerMap = new Map<string, OrganizerAnalyticsRow>();
 
-  function organizerRow(id: string): OrganizerAnalyticsRow {
+  function resolveOrgKey(organizerId: string): string {
+    return organizerId.trim() || NO_ORGANIZER_ID;
+  }
+
+  function organizerRow(rawId: string): OrganizerAnalyticsRow {
+    const id = resolveOrgKey(rawId);
     let row = organizerMap.get(id);
     if (!row) {
       row = {
         id,
-        name: id.slice(0, 8),
+        name: id === NO_ORGANIZER_ID ? "No organizer" : id.slice(0, 8),
         salesByCurrency: [],
         ordersCount: 0,
         bookingsCount: 0,
@@ -219,14 +273,16 @@ export async function loadAdminAnalytics(
     const status = str(row.status).toLowerCase();
     if (status === "cancelled") continue;
     ordersCount += 1;
-    const organizerId = str(row.organizer_id);
-    if (organizerId) organizerRow(organizerId).ordersCount += 1;
+    const organizerId = resolveOrgKey(str(row.organizer_id));
+    organizerRow(organizerId).ordersCount += 1;
     if (isPaidSale(row)) {
       paidOrdersCount += 1;
       const amount = Number(row.total_amount ?? 0);
       if (Number.isFinite(amount) && amount !== 0) {
-        addCurrencyAmount(salesCurrent, currencyOf(row), amount);
-        if (organizerId) addToOrganizerMoney(organizerId, "salesByCurrency", currencyOf(row), amount);
+        const cur = currencyOf(row);
+        addCurrencyAmount(salesCurrent, cur, amount);
+        addCurrencyAmount(orderSalesCurrent, cur, amount);
+        addToOrganizerMoney(organizerId, "salesByCurrency", cur, amount);
       }
     }
   }
@@ -238,8 +294,133 @@ export async function loadAdminAnalytics(
       previousPaidOrdersCount += 1;
       const amount = Number(row.total_amount ?? 0);
       if (Number.isFinite(amount) && amount !== 0) {
-        addCurrencyAmount(salesPrevious, currencyOf(row), amount);
+        const cur = currencyOf(row);
+        addCurrencyAmount(salesPrevious, cur, amount);
+        addCurrencyAmount(orderSalesPrevious, cur, amount);
       }
+    }
+  }
+
+  // --- Shared business_id -> organizer_id map (POS + rentals) ---
+  const countRentalBooking = (row: Row) => {
+    const status = str(row.status).toLowerCase();
+    return !["cancelled", "expired", "no_show"].includes(status);
+  };
+  const rentalBookingsCurrent = rentalBookingsPair[0].rows.filter(countRentalBooking);
+  const rentalBookingsPrevious = rentalBookingsPair[1].rows.filter(countRentalBooking);
+
+  const allBusinessIds = Array.from(
+    new Set(
+      [
+        ...rentalBookingsCurrent.map((r) => str(r.business_id)),
+        ...posSalesPair[0].rows.map((r) => str(r.business_id)),
+      ].filter(Boolean)
+    )
+  );
+  const businessOrganizer = new Map<string, string>();
+  for (let i = 0; i < allBusinessIds.length; i += 200) {
+    const chunk = allBusinessIds.slice(i, i + 200);
+    const { data } = await admin.from("businesses").select("id, organizer_id").in("id", chunk);
+    for (const row of ((data ?? []) as unknown) as Row[]) {
+      businessOrganizer.set(str(row.id), str(row.organizer_id));
+    }
+  }
+
+  // --- POS sales (subtracting pos_refunds if migration 322 table exists) ---
+  const partialSaleIds = [...posSalesPair[0].rows, ...posSalesPair[1].rows]
+    .filter((r) => str(r.status).toLowerCase() === "partially_refunded")
+    .map((r) => str(r.id))
+    .filter(Boolean);
+  const posRefundedMinor = new Map<string, number>();
+  for (let i = 0; i < partialSaleIds.length; i += 200) {
+    const chunk = partialSaleIds.slice(i, i + 200);
+    const { data, error } = await admin
+      .from("pos_refunds")
+      .select("sale_id, amount_minor")
+      .in("sale_id", chunk);
+    if (error) break;
+    for (const r of ((data ?? []) as unknown) as Row[]) {
+      const sid = str(r.sale_id);
+      const minor = Number(r.amount_minor ?? 0);
+      if (sid && Number.isFinite(minor) && minor > 0) {
+        posRefundedMinor.set(sid, (posRefundedMinor.get(sid) ?? 0) + minor);
+      }
+    }
+  }
+  for (const row of posSalesPair[0].rows) {
+    posSalesCount += 1;
+    const cur = currencyOf(row);
+    const grossMinor = Number(row.total_minor ?? 0);
+    const refundMinor =
+      str(row.status).toLowerCase() === "partially_refunded"
+        ? posRefundedMinor.get(str(row.id)) ?? 0
+        : 0;
+    const amount = minorToMajorAmount(Math.max(0, grossMinor - refundMinor), cur);
+    const organizerId = resolveOrgKey(businessOrganizer.get(str(row.business_id)) ?? "");
+    if (amount > 0) {
+      addCurrencyAmount(salesCurrent, cur, amount);
+      addCurrencyAmount(posSalesCurrent, cur, amount);
+      addToOrganizerMoney(organizerId, "salesByCurrency", cur, amount);
+    }
+  }
+  for (const row of posSalesPair[1].rows) {
+    previousPosSalesCount += 1;
+    const cur = currencyOf(row);
+    const grossMinor = Number(row.total_minor ?? 0);
+    const refundMinor =
+      str(row.status).toLowerCase() === "partially_refunded"
+        ? posRefundedMinor.get(str(row.id)) ?? 0
+        : 0;
+    const amount = minorToMajorAmount(Math.max(0, grossMinor - refundMinor), cur);
+    if (amount > 0) {
+      addCurrencyAmount(salesPrevious, cur, amount);
+      addCurrencyAmount(posSalesPrevious, cur, amount);
+    }
+  }
+
+  // --- Shop product_orders (products.owner_id -> organizers.user_id) ---
+  const shopProductIds = Array.from(
+    new Set(productOrdersPair[0].rows.map((r) => str(r.product_id)).filter(Boolean))
+  );
+  const productOwner = new Map<string, string>();
+  for (let i = 0; i < shopProductIds.length; i += 200) {
+    const chunk = shopProductIds.slice(i, i + 200);
+    const { data } = await admin.from("products").select("id, owner_id").in("id", chunk);
+    for (const row of ((data ?? []) as unknown) as Row[]) {
+      productOwner.set(str(row.id), str(row.owner_id));
+    }
+  }
+  const ownerUserIds = Array.from(new Set([...productOwner.values()].filter(Boolean)));
+  const userOrganizer = new Map<string, string>();
+  for (let i = 0; i < ownerUserIds.length; i += 200) {
+    const chunk = ownerUserIds.slice(i, i + 200);
+    const { data } = await admin.from("organizers").select("id, user_id").in("user_id", chunk);
+    for (const row of ((data ?? []) as unknown) as Row[]) {
+      const uid = str(row.user_id);
+      if (uid && !userOrganizer.has(uid)) {
+        userOrganizer.set(uid, str(row.id));
+      }
+    }
+  }
+  for (const row of productOrdersPair[0].rows) {
+    shopOrdersCount += 1;
+    const amount = Number(row.total_amount ?? 0);
+    if (Number.isFinite(amount) && amount > 0) {
+      const cur = currencyOf(row);
+      const ownerId = productOwner.get(str(row.product_id)) ?? "";
+      const organizerId = resolveOrgKey(userOrganizer.get(ownerId) ?? "");
+      addCurrencyAmount(salesCurrent, cur, amount);
+      addCurrencyAmount(shopSalesCurrent, cur, amount);
+      addToOrganizerMoney(organizerId, "salesByCurrency", cur, amount);
+    }
+  }
+  for (const row of productOrdersPair[1].rows) {
+    previousShopOrdersCount += 1;
+    const amount = Number(row.total_amount ?? 0);
+    if (Number.isFinite(amount) && amount > 0) {
+      const cur = currencyOf(row);
+      addCurrencyAmount(salesPrevious, cur, amount);
+      addCurrencyAmount(shopSalesPrevious, cur, amount);
     }
   }
 
@@ -249,40 +430,16 @@ export async function loadAdminAnalytics(
   for (const row of reservationsPair[0].rows) {
     if (str(row.status).toLowerCase() === "cancelled") continue;
     reservationsCount += 1;
-    const organizerId = str(row.organizer_id);
-    if (organizerId) organizerRow(organizerId).bookingsCount += 1;
+    organizerRow(resolveOrgKey(str(row.organizer_id))).bookingsCount += 1;
   }
   for (const row of reservationsPair[1].rows) {
     if (str(row.status).toLowerCase() === "cancelled") continue;
     previousReservationsCount += 1;
   }
 
-  const rentalBookingBusiness = new Map<string, string>();
-  for (const row of [...rentalBookingsPair[0].rows, ...rentalBookingsPair[1].rows]) {
-    rentalBookingBusiness.set(str(row.id), str(row.business_id));
-  }
-  const countRentalBooking = (row: Row) => {
-    const status = str(row.status).toLowerCase();
-    return !["cancelled", "expired", "no_show"].includes(status);
-  };
-  const rentalBookingsCurrent = rentalBookingsPair[0].rows.filter(countRentalBooking);
-  const rentalBookingsPrevious = rentalBookingsPair[1].rows.filter(countRentalBooking);
-
-  // Business -> organizer (only for businesses appearing in rental bookings)
-  const businessIds = Array.from(
-    new Set(rentalBookingsCurrent.map((r) => str(r.business_id)).filter(Boolean))
-  );
-  const businessOrganizer = new Map<string, string>();
-  for (let i = 0; i < businessIds.length; i += 200) {
-    const chunk = businessIds.slice(i, i + 200);
-    const { data } = await admin.from("businesses").select("id, organizer_id").in("id", chunk);
-    for (const row of ((data ?? []) as unknown) as Row[]) {
-      businessOrganizer.set(str(row.id), str(row.organizer_id));
-    }
-  }
   for (const row of rentalBookingsCurrent) {
-    const organizerId = businessOrganizer.get(str(row.business_id)) ?? "";
-    if (organizerId) organizerRow(organizerId).bookingsCount += 1;
+    const organizerId = resolveOrgKey(businessOrganizer.get(str(row.business_id)) ?? "");
+    organizerRow(organizerId).bookingsCount += 1;
   }
 
   // --- Rental revenue (applied payments, credits minus refunds) ---
@@ -300,10 +457,8 @@ export async function loadAdminAnalytics(
     const signed = isDebit ? -amount : amount;
     addCurrencyAmount(target, currencyOf(row), signed);
     if (byOrganizer) {
-      const organizerId = str(row.organizer_id);
-      if (organizerId) {
-        addToOrganizerMoney(organizerId, "rentalRevenueByCurrency", currencyOf(row), signed);
-      }
+      const organizerId = resolveOrgKey(str(row.organizer_id));
+      addToOrganizerMoney(organizerId, "rentalRevenueByCurrency", currencyOf(row), signed);
     }
   };
   for (const row of rentalPaymentsPair[0].rows) applyRentalPayment(row, rentalRevenueCurrent, true);
@@ -343,13 +498,11 @@ export async function loadAdminAnalytics(
     if (Number.isFinite(amount) && amount !== 0) {
       addCurrencyAmount(ticketsRevenueCurrent, currencyOf(row), amount);
     }
-    const organizerId = eventOrganizer.get(ticketEvent.get(str(row.ticket_id)) ?? "") ?? "";
-    if (organizerId) {
-      const entry = organizerRow(organizerId);
-      entry.ticketsQuantity += safeQty;
-      if (Number.isFinite(amount) && amount !== 0) {
-        addToOrganizerMoney(organizerId, "ticketsRevenueByCurrency", currencyOf(row), amount);
-      }
+    const organizerId = resolveOrgKey(eventOrganizer.get(ticketEvent.get(str(row.ticket_id)) ?? "") ?? "");
+    const entry = organizerRow(organizerId);
+    entry.ticketsQuantity += safeQty;
+    if (Number.isFinite(amount) && amount !== 0) {
+      addToOrganizerMoney(organizerId, "ticketsRevenueByCurrency", currencyOf(row), amount);
     }
   }
   for (const row of ticketOrdersPair[1].rows) {
@@ -384,12 +537,10 @@ export async function loadAdminAnalytics(
     if (Number.isFinite(amount) && amount !== 0) {
       addCurrencyAmount(donationsCurrent, currencyOf(row), amount);
     }
-    const organizerId = fundraiserOrganizer.get(str(row.fundraiser_id)) ?? "";
-    if (organizerId) {
-      organizerRow(organizerId).donationsCount += 1;
-      if (Number.isFinite(amount) && amount !== 0) {
-        addToOrganizerMoney(organizerId, "donationsByCurrency", currencyOf(row), amount);
-      }
+    const organizerId = resolveOrgKey(fundraiserOrganizer.get(str(row.fundraiser_id)) ?? "");
+    organizerRow(organizerId).donationsCount += 1;
+    if (Number.isFinite(amount) && amount !== 0) {
+      addToOrganizerMoney(organizerId, "donationsByCurrency", currencyOf(row), amount);
     }
   }
   for (const row of donationsPair[1].rows) {
@@ -401,7 +552,7 @@ export async function loadAdminAnalytics(
   }
 
   // --- Organizer names for rows that appear ---
-  const organizerIds = Array.from(organizerMap.keys());
+  const organizerIds = Array.from(organizerMap.keys()).filter((id) => id !== NO_ORGANIZER_ID);
   const organizerNames = new Map<string, string>();
   for (let i = 0; i < organizerIds.length; i += 200) {
     const chunk = organizerIds.slice(i, i + 200);
@@ -413,13 +564,18 @@ export async function loadAdminAnalytics(
   const organizers = Array.from(organizerMap.values())
     .map((row) => ({
       ...row,
-      name: organizerNames.get(row.id)?.trim() || row.name,
+      name:
+        row.id === NO_ORGANIZER_ID
+          ? "No organizer"
+          : organizerNames.get(row.id)?.trim() || row.name,
       salesByCurrency: row.salesByCurrency.sort((a, b) => b.amount - a.amount),
       ticketsRevenueByCurrency: row.ticketsRevenueByCurrency.sort((a, b) => b.amount - a.amount),
       donationsByCurrency: row.donationsByCurrency.sort((a, b) => b.amount - a.amount),
       rentalRevenueByCurrency: row.rentalRevenueByCurrency.sort((a, b) => b.amount - a.amount),
     }))
     .sort((a, b) => {
+      if (a.id === NO_ORGANIZER_ID) return 1;
+      if (b.id === NO_ORGANIZER_ID) return -1;
       const activity = (r: OrganizerAnalyticsRow) =>
         r.ordersCount + r.bookingsCount + r.ticketsQuantity + r.donationsCount;
       return activity(b) - activity(a);
@@ -427,6 +583,8 @@ export async function loadAdminAnalytics(
 
   const approximate =
     ordersPair[0].approximate || ordersPair[1].approximate ||
+    posSalesPair[0].approximate || posSalesPair[1].approximate ||
+    productOrdersPair[0].approximate || productOrdersPair[1].approximate ||
     reservationsPair[0].approximate || reservationsPair[1].approximate ||
     rentalBookingsPair[0].approximate || rentalBookingsPair[1].approximate ||
     rentalPaymentsPair[0].approximate || rentalPaymentsPair[1].approximate ||
@@ -440,10 +598,17 @@ export async function loadAdminAnalytics(
     currentEndDateKey: windows.currentEndDateKey,
     approximate,
     salesByCurrency: mergeCurrencyComparisons(salesCurrent, salesPrevious),
+    orderSalesByCurrency: mergeCurrencyComparisons(orderSalesCurrent, orderSalesPrevious),
+    posSalesByCurrency: mergeCurrencyComparisons(posSalesCurrent, posSalesPrevious),
+    shopSalesByCurrency: mergeCurrencyComparisons(shopSalesCurrent, shopSalesPrevious),
     ordersCount,
     previousOrdersCount,
     paidOrdersCount,
     previousPaidOrdersCount,
+    posSalesCount,
+    previousPosSalesCount,
+    shopOrdersCount,
+    previousShopOrdersCount,
     bookingsCount:
       reservationsCount + rentalBookingsCurrent.length,
     previousBookingsCount:
