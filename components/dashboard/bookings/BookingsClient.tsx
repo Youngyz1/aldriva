@@ -69,10 +69,10 @@ export function BookingsClient({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 rounded-[22px] border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-sm font-bold text-zinc-900">{t("switchLabel")}</p>
-          <p className="mt-0.5 text-xs text-zinc-500">{t("switchHint")}</p>
+          <p className="text-sm font-bold text-foreground">{t("switchLabel")}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{t("switchHint")}</p>
         </div>
         <button
           type="button"
@@ -81,7 +81,7 @@ export function BookingsClient({
           disabled={!canManage || isToggling}
           onClick={() => handleToggle(!enabled)}
           className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-            enabled ? "bg-emerald-600" : "bg-zinc-300"
+            enabled ? "bg-emerald-600" : "bg-muted"
           }`}
         >
           <span
@@ -93,25 +93,25 @@ export function BookingsClient({
       </div>
 
       {toggleError ? (
-        <p role="alert" className="text-xs font-medium text-red-700">{toggleError}</p>
+        <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">{toggleError}</p>
       ) : null}
 
       {!enabled ? (
-        <div className="rounded-xl border border-zinc-200 bg-white p-6">
-          <h2 className="text-base font-bold text-zinc-900">{t("checklistTitle")}</h2>
+        <div className="rounded-[22px] border border-border bg-card p-6">
+          <h2 className="text-base font-bold text-foreground">{t("checklistTitle")}</h2>
           <ol className="mt-4 space-y-3">
             {steps.map((step) => (
               <li key={step.key} className="flex items-center gap-3">
                 <span
                   className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                    step.done ? "bg-emerald-100 text-emerald-700" : "bg-zinc-100 text-zinc-500"
+                    step.done ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-muted text-muted-foreground"
                   }`}
                 >
                   {step.done ? "✓" : ""}
                 </span>
-                <span className="flex-1 text-sm text-zinc-700">{tDynamic(`checklistStep${step.key.charAt(0).toUpperCase() + step.key.slice(1)}`)}</span>
+                <span className="flex-1 text-sm text-foreground">{tDynamic(`checklistStep${step.key.charAt(0).toUpperCase() + step.key.slice(1)}`)}</span>
                 {step.href ? (
-                  <a href={step.href} className="text-xs font-semibold text-[var(--primary,#c2410c)] hover:underline">
+                  <a href={step.href} className="text-xs font-semibold text-primary hover:underline">
                     {tDynamic(`checklistCta${step.key.charAt(0).toUpperCase() + step.key.slice(1)}`)}
                   </a>
                 ) : null}
@@ -120,10 +120,10 @@ export function BookingsClient({
           </ol>
         </div>
       ) : bookings.length === 0 ? (
-        <div className="rounded-xl border border-zinc-200 bg-white px-8 py-16 text-center">
-          <CalendarDays className="mx-auto h-10 w-10 text-zinc-300" />
-          <p className="mt-3 text-base font-medium text-zinc-800">{t("emptyTitle")}</p>
-          <p className="mt-1 text-sm text-zinc-500">{t("emptyBody")}</p>
+        <div className="rounded-[22px] border border-dashed border-border bg-card/60 px-8 py-16 text-center">
+          <CalendarDays className="mx-auto h-10 w-10 text-muted-foreground/60" />
+          <p className="mt-3 text-base font-medium text-foreground">{t("emptyTitle")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t("emptyBody")}</p>
         </div>
       ) : (
         <div className="space-y-3">

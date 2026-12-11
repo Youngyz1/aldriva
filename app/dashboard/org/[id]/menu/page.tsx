@@ -26,10 +26,10 @@ export default async function MenuPage({ params }: { params: Promise<{ id: strin
   }
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Menu</h1>
-        <div className="text-sm text-zinc-500">Published by adding a Menu block in the website builder.</div>
+    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">Menu</h1>
+        <div className="text-sm text-muted-foreground">Published by adding a Menu block in the website builder.</div>
       </div>
       <MenuManager organizerId={organizerId} sections={sections || []} itemsBySection={itemsBySection} tenantId={organizerId} canEdit={canEdit} canDelete={canDelete} />
     </div>

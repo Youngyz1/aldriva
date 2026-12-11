@@ -61,7 +61,7 @@ export function QuickActions({ actions, organizerId, additionalAction }: QuickAc
 
   return (
     <section aria-labelledby="quick-actions-heading" className="space-y-3">
-      <h2 id="quick-actions-heading" className="text-sm font-black uppercase tracking-wider text-zinc-400">
+      <h2 id="quick-actions-heading" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
         Quick Actions
       </h2>
 
@@ -76,16 +76,16 @@ export function QuickActions({ actions, organizerId, additionalAction }: QuickAc
                 key={act.id}
                 type="button"
                 onClick={() => handleCopy(act)}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-xs font-bold text-zinc-700 shadow-xs hover:bg-zinc-50 transition active:scale-95"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition active:scale-95"
               >
                 {isCopied ? (
                   <>
                     <Check className="h-4 w-4 text-emerald-600" />
-                    <span className="text-emerald-700 font-bold">Link copied!</span>
+                    <span className="text-emerald-700 dark:text-emerald-300 font-semibold">Link copied!</span>
                   </>
                 ) : (
                   <>
-                    <Copy className="h-4 w-4 text-zinc-500" />
+                    <Copy className="h-4 w-4 text-muted-foreground" />
                     <span>{act.label}</span>
                   </>
                 )}
@@ -97,10 +97,10 @@ export function QuickActions({ actions, organizerId, additionalAction }: QuickAc
           const isOutline = act.variant === "outline";
 
           const buttonCls = isPrimary
-            ? "bg-orange-700 text-white hover:bg-orange-800 shadow-xs"
+            ? "bg-primary text-primary-foreground hover:bg-primary/90"
             : isOutline
-            ? "border border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-50 shadow-xs"
-            : "bg-zinc-900 text-white hover:bg-zinc-800 shadow-xs";
+            ? "border border-border bg-card text-foreground hover:bg-muted"
+            : "bg-foreground text-background hover:opacity-90";
 
           return (
             <Link
@@ -108,7 +108,7 @@ export function QuickActions({ actions, organizerId, additionalAction }: QuickAc
               href={resolveHref(act.href)}
               target={act.external ? "_blank" : undefined}
               rel={act.external ? "noopener noreferrer" : undefined}
-              className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition active:scale-95 ${buttonCls}`}
+              className={`inline-flex min-h-[44px] items-center gap-2 rounded-full px-4 py-2.5 text-xs font-semibold transition active:scale-95 ${buttonCls}`}
             >
               <Icon className="h-4 w-4" aria-hidden="true" />
               <span>{act.label}</span>

@@ -23,10 +23,14 @@ const MANAGE_ROLES: EntityRole[] = ["owner", "admin", "manager"];
 
 export default async function OrdersPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const { id: organizerId } = await params;
+  const query = await searchParams;
+  const requestedBusinessId = typeof query.business === "string" ? query.business : null;
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
@@ -38,15 +42,26 @@ export default async function OrdersPage({
   const canManage = access.role ? MANAGE_ROLES.includes(access.role) : false;
 
   const admin = createSupabaseAdmin();
+  if (requestedBusinessId) {
+    const { data: scopedBusiness } = await admin
+      .from("businesses")
+      .select("id")
+      .eq("id", requestedBusinessId)
+      .eq("organizer_id", organizerId)
+      .maybeSingle();
+    if (!scopedBusiness) return notFound();
+  }
   let orders: DashboardOrderRow[] = [];
 
   // 1. Fetch orders: try full migration 175 columns first
-  const { data: deliveryOrders, error: deliveryError } = await admin
+  let deliveryOrdersQuery = admin
     .from("orders")
     .select(
       "id, business_id, order_number, customer_name, customer_phone, customer_email, fulfilment_type, delivery_address, customer_note, currency, subtotal, delivery_fee, total_amount, status, payment_method, payment_status, payment_expires_at, scheduled_for, estimated_ready_at, status_history, cancellation_reason, items, created_at, provider, provider_reference, courier_worker_id, rider_name, rider_phone, table_id, table_session_id, table_label, dine_in_confirmation, dine_in_declined_reason"
     )
-    .eq("organizer_id", organizerId)
+    .eq("organizer_id", organizerId);
+  if (requestedBusinessId) deliveryOrdersQuery = deliveryOrdersQuery.eq("business_id", requestedBusinessId);
+  const { data: deliveryOrders, error: deliveryError } = await deliveryOrdersQuery
     .order("created_at", { ascending: false })
     .limit(200);
 
@@ -54,12 +69,14 @@ export default async function OrdersPage({
     orders = deliveryOrders as unknown as DashboardOrderRow[];
   } else {
     // Fallback: try migration 174 columns
-    const { data: timingOrders, error: timingError } = await admin
+    let timingOrdersQuery = admin
       .from("orders")
       .select(
         "id, business_id, order_number, customer_name, customer_phone, customer_email, fulfilment_type, delivery_address, customer_note, currency, subtotal, delivery_fee, total_amount, status, payment_method, payment_status, payment_expires_at, scheduled_for, estimated_ready_at, status_history, cancellation_reason, items, created_at, provider, provider_reference"
       )
-      .eq("organizer_id", organizerId)
+      .eq("organizer_id", organizerId);
+    if (requestedBusinessId) timingOrdersQuery = timingOrdersQuery.eq("business_id", requestedBusinessId);
+    const { data: timingOrders, error: timingError } = await timingOrdersQuery
       .order("created_at", { ascending: false })
       .limit(200);
 
@@ -71,12 +88,14 @@ export default async function OrdersPage({
       })) as unknown as DashboardOrderRow[];
     } else {
       // Resilient fallback if migration 174 is not yet applied
-      const { data: baselineOrders, error: baselineError } = await admin
+      let baselineOrdersQuery = admin
         .from("orders")
         .select(
           "id, business_id, order_number, customer_name, customer_phone, customer_email, fulfilment_type, delivery_address, customer_note, currency, subtotal, delivery_fee, total_amount, status, payment_method, payment_status, payment_expires_at, scheduled_for, items, created_at, provider, provider_reference"
         )
-        .eq("organizer_id", organizerId)
+        .eq("organizer_id", organizerId);
+      if (requestedBusinessId) baselineOrdersQuery = baselineOrdersQuery.eq("business_id", requestedBusinessId);
+      const { data: baselineOrders, error: baselineError } = await baselineOrdersQuery
         .order("created_at", { ascending: false })
         .limit(200);
 
@@ -96,17 +115,18 @@ export default async function OrdersPage({
   }
 
   // 2. Fetch website metadata and business details for courier dispatch & settings
+  let businessQuery = admin
+    .from("businesses")
+    .select("name, address, phone, offerings")
+    .eq("organizer_id", organizerId);
+  if (requestedBusinessId) businessQuery = businessQuery.eq("id", requestedBusinessId);
   const [websiteRes, businessRes] = await Promise.all([
     admin
       .from("tenant_websites")
       .select("id, slug, metadata")
       .eq("tenant_id", organizerId)
       .maybeSingle(),
-    admin
-      .from("businesses")
-      .select("name, address, phone, offerings")
-      .eq("organizer_id", organizerId)
-      .maybeSingle(),
+    businessQuery.maybeSingle(),
   ]);
 
   const websiteRow = websiteRes.data;
@@ -131,7 +151,11 @@ export default async function OrdersPage({
   }> = [];
   if (canManage) {
     const courierResult = await listCouriersForAssignment(organizerId);
-    if (courierResult.ok) registeredCouriers = courierResult.couriers;
+    if (courierResult.ok) {
+      registeredCouriers = courierResult.couriers.filter((courier) =>
+        !requestedBusinessId || courier.businessId === requestedBusinessId
+      );
+    }
   }
 
   const orderIds = orders.map((order) => order.id).filter(Boolean);
@@ -193,8 +217,8 @@ export default async function OrdersPage({
     <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-semibold text-zinc-900 tracking-tight">{t("title")}</h1>
-          <p className="mt-1 text-sm text-zinc-500">{t("subtitle")}</p>
+          <h1 className="text-2xl sm:text-3xl font-semibold text-foreground tracking-tight">{t("title")}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{t("subtitle")}</p>
         </div>
       </div>
 

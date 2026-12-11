@@ -3,6 +3,7 @@ import { getDashboardContext } from "@/lib/dashboard-context";
 import { hasEventOrOrganizerAccess, EVENT_SCAN_ENTITY_ROLES } from "@/lib/event-auth";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import ScannerClient from "./ScannerClient";
+import { EventSectionTabs } from "@/components/events/EventSectionTabs";
 
 export default async function EventScannerPage({
   params,
@@ -32,10 +33,11 @@ export default async function EventScannerPage({
 
   // Fetch event details and staff member entrance assignment
   const admin = createSupabaseAdmin();
-  const [{ data: event }, { data: teamMember }] = await Promise.all([
+  const [canManage, { data: event }, { data: teamMember }] = await Promise.all([
+    hasEventOrOrganizerAccess(ctx.user.id, eventId, ["event_manager"]),
     admin
       .from("events")
-      .select("id, title, event_date, venue, city")
+      .select("id, title, event_date, venue, city, kind")
       .eq("id", eventId)
       .single(),
     admin
@@ -50,7 +52,14 @@ export default async function EventScannerPage({
   const assignedEntrance = teamMember?.entrance_id || null;
 
   return (
-    <ScannerClient
+    <>
+      <EventSectionTabs
+        eventId={eventId}
+        group="guests"
+        isInvitationKind={event?.kind === "invitation"}
+        canManage={canManage}
+      />
+      <ScannerClient
       eventId={eventId}
       userId={ctx.user.id}
       staffMemberId={teamMember?.id || null}
@@ -66,5 +75,6 @@ export default async function EventScannerPage({
           : undefined
       }
     />
+    </>
   );
 }

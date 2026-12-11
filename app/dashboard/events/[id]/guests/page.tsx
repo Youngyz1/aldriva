@@ -10,6 +10,7 @@ import {
   withEmptyGuestInvitationColumns,
 } from "@/lib/guest-invitation-columns";
 import GuestsClient from "./GuestsClient";
+import { EventSectionTabs } from "@/components/events/EventSectionTabs";
 
 export default async function EventGuestsPage({
   params,
@@ -173,13 +174,16 @@ export default async function EventGuestsPage({
   });
 
   return (
-    <GuestsClient
-      eventId={eventId}
-      eventTitle={event.title || "Event"}
-      initialGuests={initialGuests}
-      initialAvailableSeats={availableSeats || []}
-      guestColumnsAvailable={guestColumnsAvailable}
-      initialWishes={initialWishes}
-    />
+    <>
+      <EventSectionTabs eventId={eventId} group="guests" isInvitationKind canManage />
+      <GuestsClient
+        eventId={eventId}
+        eventTitle={event.title || "Event"}
+        initialGuests={initialGuests}
+        initialAvailableSeats={availableSeats || []}
+        guestColumnsAvailable={guestColumnsAvailable}
+        initialWishes={initialWishes}
+      />
+    </>
   );
 }

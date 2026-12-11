@@ -17,6 +17,7 @@ function iconForTab(id: string): string {
     scan: "QrCode",
     guests: "Users",
     memories: "Camera",
+    design: "Palette",
     "ticket-design": "Palette",
     "invitation-page": "Globe",
     seating: "Armchair",
@@ -70,6 +71,7 @@ export default async function EventDashboardLayout({
         label: tab.label,
         href: tab.href,
         icon: iconForTab(tab.id),
+        matchPrefixes: tab.matchPrefixes,
       })),
     },
   ];
@@ -93,7 +95,7 @@ export default async function EventDashboardLayout({
 
   const headerSlot = (
     <div className="px-3 pt-5 space-y-3">
-      <Link href="/dashboard" className="flex items-center gap-1.5 text-xs font-semibold text-zinc-500 hover:text-zinc-900">
+      <Link href="/dashboard" className="flex items-center gap-1.5 text-xs font-semibold text-slate-300 hover:text-white">
         <ArrowLeft className="h-3.5 w-3.5" /> Back to Dashboard
       </Link>
       <EventSwitcher currentId={eventId} items={switcherItems} variant="light" />

@@ -345,10 +345,10 @@ export function OrdersClient({
                 href={`/site/${websiteSlug}`}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex min-h-[44px] items-center gap-1.5 px-3 py-1.5 rounded-xl border border-zinc-200 bg-white text-xs font-medium text-zinc-700 hover:bg-zinc-50 shadow-xs transition-colors"
+                className="inline-flex min-h-[44px] items-center gap-1.5 px-4 py-1.5 rounded-full border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition-colors"
               >
                 <span>{t("viewLiveSite")}</span>
-                <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
+                <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
               </a>
             )}
 
@@ -356,11 +356,11 @@ export function OrdersClient({
               type="button"
               onClick={handleManualRefresh}
               disabled={isPending}
-              className="inline-flex min-h-[44px] items-center gap-1.5 px-3 py-1.5 rounded-xl border border-zinc-200 bg-white text-xs font-medium text-zinc-700 hover:bg-zinc-50 shadow-xs disabled:opacity-50 transition-colors"
+              className="inline-flex min-h-[44px] items-center gap-1.5 px-4 py-1.5 rounded-full border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50 transition-colors"
               title={t("refresh")}
             >
               <RotateCw
-                className={`w-3.5 h-3.5 text-zinc-500 ${isPending ? "animate-spin" : ""}`}
+                className={`w-3.5 h-3.5 text-muted-foreground ${isPending ? "animate-spin text-primary" : ""}`}
               />
               <span className="hidden sm:inline">{t("refresh")}</span>
             </button>
@@ -369,19 +369,19 @@ export function OrdersClient({
 
         {/* Search input */}
         <div className="relative">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 pointer-events-none" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t("searchPlaceholder")}
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-zinc-200 bg-white text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 shadow-xs transition-colors"
+            className="w-full pl-10 pr-4 py-2.5 rounded-[14px] border border-border bg-card text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring transition-colors"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-zinc-400 hover:text-zinc-600"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-muted-foreground hover:text-foreground"
             >
               {t("close")}
             </button>
@@ -416,8 +416,8 @@ export function OrdersClient({
 
       {/* Orders List / Empty state */}
       {sortedOrders.length === 0 ? (
-        <div className="border-t border-zinc-200 py-10 text-center">
-          <p className="text-sm font-semibold text-zinc-900">
+        <div className="rounded-[22px] border border-dashed border-border bg-card/60 px-6 py-12 text-center">
+          <p className="text-sm font-semibold text-foreground">
             {searchQuery
               ? t("emptyAll")
               : activeTab === "needs_attention"

@@ -304,21 +304,21 @@ export default function InventoryClient({
   }
 
   return (
-    <div className="space-y-6">
-      <p className="text-xs font-semibold text-zinc-500">{businessName}</p>
+    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
+      <p className="text-xs font-semibold text-muted-foreground">{businessName}</p>
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl font-black">{t("title")}</h1>
-          <p className="text-sm text-zinc-500">{t("subtitle")}</p>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">{t("title")}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{t("subtitle")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canManageCatalog && locations.length === 0 && (
-            <Button variant="outline" size="sm" onClick={handleCreateLocation} disabled={creatingLocation}>
+            <Button variant="outline" size="sm" className="rounded-full" onClick={handleCreateLocation} disabled={creatingLocation}>
               {t("createLocation")}
             </Button>
           )}
           {canManageCatalog && (
-            <Button size="sm" onClick={() => setAdding(true)}>
+            <Button size="sm" className="rounded-full" onClick={() => setAdding(true)}>
               <Plus className="mr-1 h-4 w-4" />
               {t("addItem")}
             </Button>

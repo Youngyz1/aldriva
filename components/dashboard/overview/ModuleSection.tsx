@@ -75,9 +75,9 @@ export function ModuleSection({
   className = "",
 }: ModuleSectionProps) {
   const defaultSkeleton = (
-    <div className="min-h-[140px] rounded-xl border border-zinc-200/80 bg-white p-4 space-y-3 animate-pulse">
-      <div className="h-4 w-32 bg-zinc-200 rounded" />
-      <div className="h-10 w-full bg-zinc-100 rounded" />
+    <div className="min-h-[140px] rounded-[22px] border border-border bg-card p-5 space-y-3 animate-pulse">
+      <div className="h-4 w-32 bg-muted rounded" />
+      <div className="h-10 w-full bg-muted/60 rounded" />
       <div className="h-4 w-48 bg-zinc-100 rounded" />
     </div>
   );

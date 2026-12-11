@@ -1,5 +1,6 @@
 import { supabaseAdmin } from "@/lib/dashboard-context";
 import type { DashboardContext } from "@/lib/dashboard-context";
+import { formatMoney } from "@/lib/money";
 import {
   type AccountDashboardData,
   type AttentionItem,
@@ -72,7 +73,7 @@ export async function getMyThingsData(ctx: DashboardContext): Promise<{
     user.email
       ? supabaseAdmin
           .from("ticket_orders")
-          .select("id, status, created_at, quantity, total_amount, events(id, title, slug, event_date)")
+          .select("id, status, created_at, quantity, total_amount, currency, events(id, title, slug, event_date)")
           .ilike("buyer_email", user.email)
           .eq("status", "valid")
           .order("created_at", { ascending: false })
@@ -82,7 +83,7 @@ export async function getMyThingsData(ctx: DashboardContext): Promise<{
     // My Donations
     supabaseAdmin
       .from("donations")
-      .select("id, amount, status, created_at, fundraisers(id, title, slug)")
+      .select("id, amount, currency, status, created_at, fundraisers(id, title, slug)")
       .eq("user_id", user.id)
       .in("status", ["succeeded", "completed"])
       .order("created_at", { ascending: false })
@@ -364,11 +365,13 @@ export async function getMyThingsData(ctx: DashboardContext): Promise<{
     created_at: string;
     quantity?: number | null;
     total_amount?: number | null;
+    currency?: string | null;
     events?: { id: string; title: string; slug: string | null; event_date: string | null } | Array<{ id: string; title: string; slug: string | null; event_date: string | null }> | null;
   };
   type RawDonation = {
     id: string;
     amount: number;
+    currency?: string | null;
     status: string;
     created_at: string;
     fundraisers?: { id: string; title: string; slug: string | null } | Array<{ id: string; title: string; slug: string | null }> | null;
@@ -381,7 +384,8 @@ export async function getMyThingsData(ctx: DashboardContext): Promise<{
 
   for (const t of rawTickets) {
     const qty = t.quantity ?? 1;
-    const amountStr = t.total_amount != null ? `$${Number(t.total_amount).toFixed(2)}` : "";
+    const cur = (t.currency || "USD").toUpperCase();
+    const amountStr = t.total_amount != null ? formatMoney(Number(t.total_amount), cur) : "";
     const detail = `Ticket · ${qty} ticket${qty > 1 ? "s" : ""}${amountStr ? ` (${amountStr})` : ""}`;
     const ev = Array.isArray(t.events) ? t.events[0] : t.events;
     supporting.push({
@@ -391,17 +395,18 @@ export async function getMyThingsData(ctx: DashboardContext): Promise<{
       detail,
       status: t.status,
       created_at: t.created_at,
-      href: "/dashboard/tickets",
+      href: "/my-tickets",
     });
   }
 
   for (const d of rawDonations) {
     const fund = Array.isArray(d.fundraisers) ? d.fundraisers[0] : d.fundraisers;
+    const cur = (d.currency || "USD").toUpperCase();
     supporting.push({
       id: d.id,
       type: "donation",
       title: fund?.title || "Fundraiser Donation",
-      detail: `Donation · $${Number(d.amount).toFixed(2)}`,
+      detail: `Donation · ${formatMoney(Number(d.amount), cur)}`,
       status: d.status,
       created_at: d.created_at,
       href: "/dashboard/donations",
@@ -446,7 +451,7 @@ export async function getMyThingsData(ctx: DashboardContext): Promise<{
       name: org.name,
       typeChip: ORG_TYPE_LABELS[org.org_type || ""] || "Organization",
       statLabel,
-      href: `/dashboard/organizers/${org.id}/overview`,
+      href: `/dashboard/org/${org.id}/overview`,
       isBusiness: org.org_type === "restaurant" || org.org_type === "business",
     });
   }
@@ -475,7 +480,7 @@ export async function getMyThingsData(ctx: DashboardContext): Promise<{
         title: org.name,
         detail: `${pending} pending request${pending === 1 ? "" : "s"} to review`,
         badge: "Pending requests",
-        href: `/dashboard/organizers/${org.id}/overview`,
+        href: `/dashboard/org/${org.id}/overview`,
         urgent: true,
       });
     }
@@ -508,51 +513,55 @@ export async function getMyThingsData(ctx: DashboardContext): Promise<{
     });
   }
 
+  const fmtDraftDate = (iso: string) =>
+    new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
   const namedDraftEvents = normalEvents.filter(
     (ev) => ev.status === "draft" || ev.status === "pending"
   );
-  for (const ev of namedDraftEvents.slice(0, 3)) {
+  for (const ev of namedDraftEvents.slice(0, 5)) {
+    const datePart = ev.event_date ? fmtDraftDate(ev.event_date) : fmtDraftDate(ev.created_at);
     attentionItems.push({
       id: `draft-event-${ev.id}`,
       category: "draft",
       title: ev.title,
-      detail: "Unpublished event draft",
+      detail: `Draft event · ${datePart}`,
       badge: "Draft event",
       href: `/dashboard/events/${ev.id}/overview`,
     });
   }
 
   const draftArticles = articles.filter((a) => a.status === "draft");
-  for (const a of draftArticles.slice(0, 2)) {
+  for (const a of draftArticles.slice(0, 3)) {
     attentionItems.push({
       id: `draft-article-${a.id}`,
       category: "draft",
       title: a.title,
-      detail: "Unpublished article draft",
+      detail: `Draft article · ${fmtDraftDate(a.created_at)}`,
       badge: "Draft article",
       href: `/dashboard/articles/${a.id}/edit`,
     });
   }
 
   const draftProducts = products.filter((p) => p.status === "draft");
-  for (const p of draftProducts.slice(0, 2)) {
+  for (const p of draftProducts.slice(0, 3)) {
     attentionItems.push({
       id: `draft-product-${p.id}`,
       category: "draft",
       title: p.name,
-      detail: "Unpublished product draft",
+      detail: `Draft product · ${fmtDraftDate(p.created_at)}`,
       badge: "Draft product",
       href: `/dashboard/products/${p.id}/edit`,
     });
   }
 
   const draftFundraisers = fundraisers.filter((f) => f.status === "draft");
-  for (const f of draftFundraisers.slice(0, 2)) {
+  for (const f of draftFundraisers.slice(0, 3)) {
     attentionItems.push({
       id: `draft-fundraiser-${f.id}`,
       category: "draft",
       title: f.title,
-      detail: "Unpublished campaign draft",
+      detail: `Draft campaign · ${fmtDraftDate(f.created_at)}`,
       badge: "Draft campaign",
       href: `/dashboard/fundraisers/${f.id}/overview`,
     });

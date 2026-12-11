@@ -3,6 +3,7 @@ import { getDashboardContext } from "@/lib/dashboard-context";
 import { hasEventOrOrganizerAccess } from "@/lib/event-auth";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import CheckinsClient from "./CheckinsClient";
+import { EventSectionTabs } from "@/components/events/EventSectionTabs";
 
 export default async function EventCheckinsPage({
   params,
@@ -32,9 +33,19 @@ export default async function EventCheckinsPage({
   const admin = createSupabaseAdmin();
   const { data: event } = await admin
     .from("events")
-    .select("id, title")
+    .select("id, title, kind")
     .eq("id", eventId)
     .single();
 
-  return <CheckinsClient eventId={eventId} eventTitle={event?.title || "Event"} />;
+  return (
+    <>
+      <EventSectionTabs
+        eventId={eventId}
+        group="guests"
+        isInvitationKind={event?.kind === "invitation"}
+        canManage
+      />
+      <CheckinsClient eventId={eventId} eventTitle={event?.title || "Event"} />
+    </>
+  );
 }

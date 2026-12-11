@@ -3,6 +3,7 @@ import { assertCanManageFundraiser } from "@/lib/entity-authz";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { getFundraiserDonationStats, type CurrencyTotal } from "@/lib/fundraiser-dashboard";
 import DonationsClient from "./DonationsClient";
+import { FundraiserSectionTabs } from "@/components/fundraisers/FundraiserSectionTabs";
 
 export type DonationRow = {
   id: string;
@@ -106,17 +107,20 @@ export default async function FundraiserDonationsPage({
   const { data: donations, count } = await donationQuery;
 
   return (
-    <DonationsClient
-      fundraiserId={id}
-      fundraiserTitle={fundraiser.title ?? "Fundraiser"}
-      donations={((donations ?? []) as DonationRow[])}
-      totalCount={count ?? 0}
-      pageSize={PAGE_SIZE}
-      currentPage={pageNum}
-      currentQ={q}
-      currentStatus={status}
-      currentSort={sort}
-      metrics={metrics}
-    />
+    <>
+      <FundraiserSectionTabs fundraiserId={id} group="donations" />
+      <DonationsClient
+        fundraiserId={id}
+        fundraiserTitle={fundraiser.title ?? "Fundraiser"}
+        donations={((donations ?? []) as DonationRow[])}
+        totalCount={count ?? 0}
+        pageSize={PAGE_SIZE}
+        currentPage={pageNum}
+        currentQ={q}
+        currentStatus={status}
+        currentSort={sort}
+        metrics={metrics}
+      />
+    </>
   );
 }

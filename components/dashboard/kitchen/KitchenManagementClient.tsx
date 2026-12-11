@@ -230,16 +230,16 @@ export function KitchenManagementClient({ organizerId, businesses, courierBusine
   }
 
   return (
-    <div className="space-y-6">
+    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
       <header>
-        <h1 className="mt-1 text-2xl font-bold text-foreground">Kitchen access</h1>
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">Kitchen access</h1>
         <p className="mt-1 text-sm text-muted-foreground">Manage kitchens and invite cooks for each business.</p>
       </header>
 
-      {error && !addCookBusinessId && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      {error && !addCookBusinessId && <p role="alert" className="rounded-[22px] border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
 
       {oneTimeLink && (
-        <section className="rounded-xl border border-orange-200 bg-orange-50 p-4" aria-live="polite">
+        <section className="rounded-[22px] border border-orange-200 bg-orange-50 p-5 dark:border-orange-900 dark:bg-orange-950/30" aria-live="polite">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <h2 className="font-semibold text-zinc-950">{oneTimeLink.label} — copy now</h2>

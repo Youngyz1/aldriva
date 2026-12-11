@@ -240,18 +240,27 @@ export interface FundraiserDonationStats {
 type DonorRecord = StatsDonorRecord;
 
 /**
- * ONE donor-grouping rule for every surface: logged-in giver by user_id,
- * else guest by normalized email, else by normalized name — except gifts
- * with no identity at all (missing/“Anonymous” name and no email), which
- * stay separate per row so strangers are never merged.
+ * Anonymous donations (missing/blank name or "Anonymous") never share identity,
+ * even if user_id or donor_email is present on the row.
+ */
+export function isAnonymousDonation(d: Pick<FundraiserDonationRow, "donor_name">): boolean {
+  const name = (d.donor_name ?? "").trim().toLowerCase();
+  return !name || name === "anonymous";
+}
+
+/**
+ * ONE donor-grouping rule for every surface: anonymous gifts always stay
+ * separate per row (never merged into any named donor, even with the same
+ * account or email); otherwise group by user_id, else normalized email,
+ * else normalized name.
  */
 export function donorGroupKey(d: FundraiserDonationRow): string {
+  if (isAnonymousDonation(d)) return `anon:${d.id}`;
   if (d.user_id) return `user:${d.user_id}`;
   const email = (d.donor_email ?? "").trim().toLowerCase();
   if (email) return `email:${email}`;
   const name = (d.donor_name ?? "").trim().toLowerCase();
-  if (name && name !== "anonymous") return `named:${name}`;
-  return `anon:${d.id}`;
+  return `named:${name}`;
 }
 
 function rowCurrency(d: FundraiserDonationRow): string {
@@ -306,9 +315,8 @@ export function computeFundraiserDonationStats(
     const amount = Number(d.amount ?? 0);
     const currency = rowCurrency(d);
     const name = (d.donor_name ?? "").trim();
-    const displayName = name || "Anonymous";
-    const isAnonymous =
-      !d.user_id && !(d.donor_email ?? "").trim() && (!name || name.toLowerCase() === "anonymous");
+    const isAnonymous = isAnonymousDonation(d);
+    const displayName = isAnonymous ? "Anonymous" : name;
     const created = d.created_at ?? new Date().toISOString();
     const existing = donorMap.get(key);
     if (!existing) {
@@ -343,7 +351,7 @@ export function computeFundraiserDonationStats(
   const donorRecords = [...donorMap.values()];
   for (const rec of donorRecords) {
     const primaryCount = rec.donations.filter((x) => x.currency === primaryCurrency).length;
-    rec.avgGift = primaryCount > 0 ? Math.round(rec.totalGiven / primaryCount) : 0;
+    rec.avgGift = primaryCount > 0 ? Math.round((rec.totalGiven / primaryCount) * 100) / 100 : 0;
     rec.isRepeat = rec.donationCount > 1;
     rec.donations.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   }
@@ -398,7 +406,7 @@ export function computeFundraiserDonationStats(
     primaryCurrency,
     donationCount: counted.length,
     donorCount: donorRecords.length,
-    averageDonation: primaryCount > 0 ? Math.round(primaryTotal / primaryCount) : 0,
+    averageDonation: primaryCount > 0 ? Math.round((primaryTotal / primaryCount) * 100) / 100 : 0,
     todayAmount,
     todayCount: todayRows.length,
     dailySeries,

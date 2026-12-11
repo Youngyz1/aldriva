@@ -6,6 +6,7 @@ import { getShareLinkState } from "@/lib/actions/invitation-sharing";
 import type { Metadata } from "next";
 import InvitationPageDashboardClient from "./InvitationPageDashboardClient";
 import { InvitationHomeClient } from "../invitation-home/InvitationHomeClient";
+import { EventSectionTabs } from "@/components/events/EventSectionTabs";
 
 export const metadata: Metadata = {
   title: "Invitation Page | Aldriva Dashboard",
@@ -81,16 +82,19 @@ export default async function EventInvitationPageDashboardRoute({
   if (hasPage && query.edit !== "1") {
     const share = await getShareLinkState(eventId);
     return (
-      <InvitationHomeClient
-        eventId={eventId}
-        eventTitle={data.event.title || "Invitation"}
-        hasPage
-        pageStatus={data.draft.page_status}
-        hasUnpublishedChanges={data.hasUnpublishedChanges}
-        draftLocale={data.draft.locale}
-        shareEnabled={share.ok && (share.enabled ?? false)}
-        shareUrl={share.ok ? (share.url ?? null) : null}
-      />
+      <>
+        <EventSectionTabs eventId={eventId} group="design" isInvitationKind canManage />
+        <InvitationHomeClient
+          eventId={eventId}
+          eventTitle={data.event.title || "Invitation"}
+          hasPage
+          pageStatus={data.draft.page_status}
+          hasUnpublishedChanges={data.hasUnpublishedChanges}
+          draftLocale={data.draft.locale}
+          shareEnabled={share.ok && (share.enabled ?? false)}
+          shareUrl={share.ok ? (share.url ?? null) : null}
+        />
+      </>
     );
   }
 
@@ -99,9 +103,12 @@ export default async function EventInvitationPageDashboardRoute({
   // the default invitation template; other registered templates may still be
   // opened when their id is already saved (including unlisted templates).
   return (
-    <InvitationPageDashboardClient
-      eventId={eventId}
-      initialData={data}
-    />
+    <>
+      <EventSectionTabs eventId={eventId} group="design" isInvitationKind canManage />
+      <InvitationPageDashboardClient
+        eventId={eventId}
+        initialData={data}
+      />
+    </>
   );
 }

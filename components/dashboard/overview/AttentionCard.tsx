@@ -9,6 +9,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import {
   IconChevronRight as ChevronRight,
   IconAlertCircle as AlertCircle,
@@ -39,18 +40,18 @@ const TONE_CLASSES: Record<
 > = {
   critical: {
     border: "border-l-red-600",
-    text: "text-red-700",
-    bg: "bg-red-50",
+    text: "text-red-700 dark:text-red-300",
+    bg: "bg-red-50 dark:bg-red-950/40",
   },
   warning: {
     border: "border-l-amber-500",
-    text: "text-amber-700",
-    bg: "bg-amber-50",
+    text: "text-amber-800 dark:text-amber-300",
+    bg: "bg-amber-50 dark:bg-amber-950/40",
   },
   info: {
     border: "border-l-blue-500",
-    text: "text-blue-700",
-    bg: "bg-blue-50",
+    text: "text-blue-700 dark:text-blue-300",
+    bg: "bg-blue-50 dark:bg-blue-950/40",
   },
 };
 
@@ -84,6 +85,7 @@ function resolveItemHref(href: string | undefined, organizerId: string): string 
 
 export function AttentionCard({ items, organizerId, max = 3 }: AttentionCardProps) {
   const [expanded, setExpanded] = useState(false);
+  const t = useTranslations("Overview.attentionCard");
 
   if (!items || items.length === 0) return null;
 
@@ -94,22 +96,22 @@ export function AttentionCard({ items, organizerId, max = 3 }: AttentionCardProp
     <section
       role="status"
       aria-live="polite"
-      aria-label="Items needing attention"
-      className="rounded-xl border border-zinc-200 bg-white overflow-hidden"
+      aria-label={t("ariaLabel")}
+      className="overflow-hidden rounded-[22px] border border-border bg-card text-card-foreground"
     >
-      <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-100 bg-zinc-50/60">
+      <div className="flex items-center justify-between border-b border-border bg-muted/50 px-4 py-3">
         <div className="flex items-center gap-2">
           <span className="h-2 w-2 rounded-full bg-red-500" aria-hidden="true" />
-          <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-900">
-            Needs attention
+          <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
+            {t("title")}
           </h2>
         </div>
-        <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-xs font-bold bg-zinc-900 text-white">
+        <span className="inline-flex items-center justify-center rounded-full bg-foreground px-2 py-0.5 text-xs font-bold text-background">
           {items.length}
         </span>
       </div>
 
-      <div className="divide-y divide-zinc-100">
+      <div className="divide-y divide-border">
         {visibleItems.map((item) => {
           const tone = resolveItemTone(item.priority);
           const toneStyle = TONE_CLASSES[tone];
@@ -120,7 +122,7 @@ export function AttentionCard({ items, organizerId, max = 3 }: AttentionCardProp
             <Link
               key={item.id}
               href={href}
-              className={`min-h-[56px] flex items-center justify-between gap-3 px-4 py-3 border-l-4 ${toneStyle.border} hover:bg-zinc-50 transition group`}
+              className={`group flex min-h-[56px] items-center justify-between gap-3 border-l-4 px-4 py-3 transition hover:bg-muted ${toneStyle.border}`}
             >
               <div className="flex items-center gap-3 min-w-0">
                 <div
@@ -129,11 +131,11 @@ export function AttentionCard({ items, organizerId, max = 3 }: AttentionCardProp
                   <Icon className="h-4 w-4" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-[14px] sm:text-[15px] font-semibold text-zinc-900 truncate">
+                  <p className="truncate text-[14px] font-semibold text-foreground sm:text-[15px]">
                     {item.title}
                   </p>
                   {item.description && (
-                    <p className="text-[12px] sm:text-[13px] text-zinc-500 truncate">
+                    <p className="truncate text-[12px] text-muted-foreground sm:text-[13px]">
                       {item.description}
                     </p>
                   )}
@@ -142,11 +144,11 @@ export function AttentionCard({ items, organizerId, max = 3 }: AttentionCardProp
 
               <div className="flex items-center gap-2 shrink-0">
                 {item.actionLabel && (
-                  <span className="text-xs font-bold text-zinc-700 hidden sm:inline group-hover:text-zinc-950">
+                  <span className="hidden text-xs font-bold text-muted-foreground group-hover:text-foreground sm:inline">
                     {item.actionLabel}
                   </span>
                 )}
-                <ChevronRight className="h-4 w-4 text-zinc-400 group-hover:text-zinc-700 transition" />
+                <ChevronRight className="h-4 w-4 text-muted-foreground transition group-hover:text-foreground" />
               </div>
             </Link>
           );
@@ -154,13 +156,13 @@ export function AttentionCard({ items, organizerId, max = 3 }: AttentionCardProp
       </div>
 
       {hasMore && (
-        <div className="px-4 py-2.5 border-t border-zinc-100 bg-zinc-50/40 text-center">
+        <div className="border-t border-border bg-muted/30 px-4 py-2.5 text-center">
           <button
             type="button"
             onClick={() => setExpanded(true)}
-            className="text-xs font-bold text-brand-700 hover:text-brand-800 transition min-h-[44px] min-w-[44px] inline-flex items-center justify-center"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-xs font-bold text-primary transition hover:opacity-80"
           >
-            See all {items.length} items
+            {t("seeAll", { count: items.length })}
           </button>
         </div>
       )}
