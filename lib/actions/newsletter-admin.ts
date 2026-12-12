@@ -33,6 +33,8 @@ export type NewsletterComposerInput = {
   buttonUrlEn: string;
   buttonUrlFr: string;
   imageUrl: string;
+  imageDescriptionEn: string;
+  imageDescriptionFr: string;
   senderNameEn: string;
   senderNameFr: string;
 };
@@ -71,6 +73,8 @@ function validateComposer(input: NewsletterComposerInput):
   const senderNameEn = clean(input.senderNameEn);
   const senderNameFr = clean(input.senderNameFr);
   const imageUrl = clean(input.imageUrl);
+  const imageDescriptionEn = clean(input.imageDescriptionEn);
+  const imageDescriptionFr = clean(input.imageDescriptionFr);
 
   const languages = newsletterCompleteLanguages({
     subjectEn,
@@ -137,7 +141,9 @@ function validateComposer(input: NewsletterComposerInput):
       buttonTextFr,
       buttonUrlEn,
       buttonUrlFr,
-      imageUrl: clean(input.imageUrl),
+      imageUrl,
+      imageDescriptionEn,
+      imageDescriptionFr,
       senderNameEn,
       senderNameFr,
     },
@@ -244,6 +250,10 @@ export async function sendNewsletterTest(
       buttonUrl:
         language === "fr" ? validated.value.buttonUrlFr : validated.value.buttonUrlEn,
       imageUrl: validated.value.imageUrl,
+      imageDescription:
+        language === "fr"
+          ? validated.value.imageDescriptionFr
+          : validated.value.imageDescriptionEn,
       senderName:
         language === "fr" ? validated.value.senderNameFr : validated.value.senderNameEn,
       siteUrl,
@@ -264,6 +274,10 @@ export async function sendNewsletterTest(
       buttonUrl:
         language === "fr" ? validated.value.buttonUrlFr : validated.value.buttonUrlEn,
       imageUrl: validated.value.imageUrl,
+      imageDescription:
+        language === "fr"
+          ? validated.value.imageDescriptionFr
+          : validated.value.imageDescriptionEn,
       senderName:
         language === "fr" ? validated.value.senderNameFr : validated.value.senderNameEn,
       businessName: identity.businessName,
@@ -442,6 +456,10 @@ export async function sendNewsletterBroadcast(
       buttonUrl:
         language === "fr" ? validated.value.buttonUrlFr : validated.value.buttonUrlEn,
       imageUrl: validated.value.imageUrl,
+      imageDescription:
+        language === "fr"
+          ? validated.value.imageDescriptionFr
+          : validated.value.imageDescriptionEn,
       senderName:
         language === "fr" ? validated.value.senderNameFr : validated.value.senderNameEn,
       siteUrl,
@@ -465,6 +483,10 @@ export async function sendNewsletterBroadcast(
       buttonUrl:
         language === "fr" ? validated.value.buttonUrlFr : validated.value.buttonUrlEn,
       imageUrl: validated.value.imageUrl,
+      imageDescription:
+        language === "fr"
+          ? validated.value.imageDescriptionFr
+          : validated.value.imageDescriptionEn,
       senderName:
         language === "fr" ? validated.value.senderNameFr : validated.value.senderNameEn,
       businessName: identity.businessName,

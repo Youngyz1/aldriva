@@ -49,6 +49,8 @@ const EMPTY: NewsletterComposerInput = {
   buttonUrlEn: "",
   buttonUrlFr: "",
   imageUrl: "",
+  imageDescriptionEn: "",
+  imageDescriptionFr: "",
   senderNameEn: "",
   senderNameFr: "",
 };
@@ -245,17 +247,26 @@ export default function NewsletterAdminClient({
         </p>
       ));
 
-  const buttonElement = (
-    <a
-      href={composer.buttonUrlEn || composer.buttonUrlFr || "#"}
-      className="inline-block bg-orange-600 text-white px-4 py-2 text-sm font-semibold rounded-xl hover:bg-orange-700 text-decoration-none"
-    >
-      {activeLang === "en" ? composer.buttonTextEn : composer.buttonTextFr}
-    </a>
-  );
-
   const isButtonLayout =
     composer.layout === "announcement" || composer.layout === "spotlight";
+
+  const activeButtonText =
+    activeLang === "en" ? composer.buttonTextEn : composer.buttonTextFr;
+  const activeButtonUrl =
+    activeLang === "en" ? composer.buttonUrlEn : composer.buttonUrlFr;
+  const showButton =
+    isButtonLayout &&
+    activeButtonText.trim() !== "" &&
+    /^https:\/\//.test(activeButtonUrl.trim());
+
+  const buttonElement = (
+    <a
+      href={activeButtonUrl}
+      className="inline-block bg-orange-600 text-white px-4 py-2 text-sm font-semibold rounded-xl hover:bg-orange-700 text-decoration-none"
+    >
+      {activeButtonText}
+    </a>
+  );
 
   return (
     <section aria-labelledby="newsletter-compose" className="space-y-4">
@@ -365,21 +376,55 @@ export default function NewsletterAdminClient({
         </label>
 
         {composer.layout === "spotlight" && (
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-black uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-              Image URL
-            </span>
-            <input
-              type="url"
-              value={composer.imageUrl}
-              onChange={(event) => update("imageUrl", event.target.value)}
-              className={fieldClass}
-              placeholder="https://example.com/newsletter-feature.jpg"
-            />
-            <span className="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">
-              Large image shown at the top of the email.
-            </span>
-          </label>
+          <>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-black uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                Image URL
+              </span>
+              <input
+                type="url"
+                value={composer.imageUrl}
+                onChange={(event) => update("imageUrl", event.target.value)}
+                className={fieldClass}
+                placeholder="https://example.com/newsletter-feature.jpg"
+              />
+              <span className="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">
+                Large image shown at the top of the email.
+              </span>
+            </label>
+
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-black uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                Image description ({activeLang === "en" ? "English" : "French"})
+              </span>
+              <input
+                type="text"
+                maxLength={200}
+                value={
+                  activeLang === "en"
+                    ? composer.imageDescriptionEn
+                    : composer.imageDescriptionFr
+                }
+                onChange={(event) =>
+                  update(
+                    activeLang === "en"
+                      ? "imageDescriptionEn"
+                      : "imageDescriptionFr",
+                    event.target.value
+                  )
+                }
+                className={fieldClass}
+                placeholder={
+                  activeLang === "en"
+                    ? "What the image shows"
+                    : "Ce que montre l’image"
+                }
+              />
+              <span className="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">
+                Used as the image alt text in the email.
+              </span>
+            </label>
+          </>
         )}
 
         {(composer.layout === "announcement" || composer.layout === "spotlight") && (
@@ -518,7 +563,11 @@ export default function NewsletterAdminClient({
             {composer.layout === "spotlight" && composer.imageUrl && (
               <img
                 src={composer.imageUrl}
-                alt={activeLang === "en" ? composer.subjectEn : composer.subjectFr}
+                alt={
+                  activeLang === "en"
+                    ? composer.imageDescriptionEn || composer.subjectEn
+                    : composer.imageDescriptionFr || composer.subjectFr
+                }
                 className="w-full max-w-[600px] h-auto rounded-xl mb-4 block"
                 style={{ display: composer.imageUrl ? "block" : "none" }}
               />
@@ -530,7 +579,7 @@ export default function NewsletterAdminClient({
               </p>
             )}
             {paragraphs(activeLang === "en" ? composer.bodyEn : composer.bodyFr)}
-            {isButtonLayout && (
+            {showButton && (
               <div className="mt-2">{buttonElement}</div>
             )}
           </div>

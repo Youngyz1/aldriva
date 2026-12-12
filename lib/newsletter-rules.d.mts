@@ -18,6 +18,8 @@ export function newsletterContentHash(input: {
   buttonUrlEn: unknown;
   buttonUrlFr: unknown;
   imageUrl: unknown;
+  imageDescriptionEn: unknown;
+  imageDescriptionFr: unknown;
   senderNameEn: unknown;
   senderNameFr: unknown;
 }): string;
@@ -49,6 +51,7 @@ export function buildBroadcastHtml(input: {
   buttonText?: unknown;
   buttonUrl?: unknown;
   imageUrl?: unknown;
+  imageDescription?: unknown;
   senderName?: unknown;
   siteUrl?: unknown;
   businessName: unknown;
@@ -63,6 +66,7 @@ export function buildBroadcastText(input: {
   buttonText?: unknown;
   buttonUrl?: unknown;
   imageUrl?: unknown;
+  imageDescription?: unknown;
   senderName?: unknown;
   siteUrl?: unknown;
   businessName: unknown;
