@@ -1,3 +1,10 @@
+## [2026-12-11] - Branded HTML newsletter email
+
+- Redesigned broadcast emails from plain text into a branded HTML email: `lib/newsletter-rules.mjs` now builds a 600px table layout with inline styles and system fonts (white header with the Aldriva logo, subject headline, escaped paragraphs, optional https image, orange `#c2410c` https button, sign-off name, and a fixed footer with the configured business name, postal address, and Unsubscribe link), plus responsive (`max-width: 600px`) and dark-mode media queries. A matching plain-text version is built by `buildBroadcastText` and sent alongside the HTML to Resend.
+- The composer already offers layouts Announcement (headline, text, button), Spotlight (image on top, short text, button) and Letter (named sender, no image, no button) with per-language fields; the layout is part of the duplicate-send content hash and is shown in the live preview, and "Send test to me" sends the new design.
+- Every admin-typed value is HTML-escaped; button and image links are accepted only as absolute https URLs (http, mailto, javascript, and relative URLs are dropped); there are no tracking pixels. No database change was needed: migration 328's `content_hash` already covers the layout and every composer field.
+- Added focused tests for the HTML builder, plain-text builder, escaping, and https-only rules (11/11 pass). Changed-file ESLint and `npx tsc --noEmit` pass; full `npm test` matches the base commit's 55 pre-existing failures with zero new failures. Live Resend sends, migration application, and inbox rendering (Gmail/Outlook/Apple Mail, phones, dark mode) were not verified here.
+
 ## [2026-12-11] - Platform newsletter (double opt-in + Resend Broadcasts)
 
 - Added draft migration 328 (`db/` forward, guarded rollback, byte-identical Supabase mirror) for `newsletter_subscribers` and `newsletter_sends`. Both tables are service-role only: RLS enabled with no policies, `anon`/`authenticated` revoked. **The migration was not applied.**

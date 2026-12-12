@@ -94,6 +94,8 @@ async function NewsletterContent() {
           total: data.counts.confirmedEn + data.counts.confirmedFr,
         }}
         readiness={readiness}
+        businessName={identity.businessName}
+        postalAddress={identity.postalAddress}
       />
 
       <section aria-labelledby="newsletter-subscribers" className="space-y-3">

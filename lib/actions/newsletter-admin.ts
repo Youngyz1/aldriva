@@ -13,16 +13,28 @@ import {
 } from "@/lib/newsletter";
 import {
   buildBroadcastHtml,
+  buildBroadcastText,
+  isHttpsUrl,
+  NEWSLETTER_LAYOUTS,
   newsletterCompleteLanguages,
   newsletterContentHash,
   type NewsletterLanguage,
+  type NewsletterLayout,
 } from "@/lib/newsletter-rules.mjs";
 
 export type NewsletterComposerInput = {
+  layout: NewsletterLayout;
   subjectEn: string;
   subjectFr: string;
   bodyEn: string;
   bodyFr: string;
+  buttonTextEn: string;
+  buttonTextFr: string;
+  buttonUrlEn: string;
+  buttonUrlFr: string;
+  imageUrl: string;
+  senderNameEn: string;
+  senderNameFr: string;
 };
 
 export type NewsletterRecipientCounts = {
@@ -45,15 +57,66 @@ function clean(value: unknown): string {
 function validateComposer(input: NewsletterComposerInput):
   | { ok: true; value: Required<NewsletterComposerInput>; languages: NewsletterLanguage[] }
   | { ok: false; error: string } {
+  const layout = NEWSLETTER_LAYOUTS.includes(input.layout)
+    ? input.layout
+    : "announcement";
   const subjectEn = clean(input.subjectEn);
   const subjectFr = clean(input.subjectFr);
   const bodyEn = clean(input.bodyEn);
   const bodyFr = clean(input.bodyFr);
+  const buttonTextEn = clean(input.buttonTextEn);
+  const buttonTextFr = clean(input.buttonTextFr);
+  const buttonUrlEn = clean(input.buttonUrlEn);
+  const buttonUrlFr = clean(input.buttonUrlFr);
+  const senderNameEn = clean(input.senderNameEn);
+  const senderNameFr = clean(input.senderNameFr);
+  const imageUrl = clean(input.imageUrl);
 
-  const languages = newsletterCompleteLanguages({ subjectEn, subjectFr, bodyEn, bodyFr });
+  const languages = newsletterCompleteLanguages({
+    subjectEn,
+    subjectFr,
+    bodyEn,
+    bodyFr,
+  });
   if (languages.length === 0) {
     return { ok: false, error: "Add a subject and message in at least one language." };
   }
+
+  for (const language of languages) {
+    const subject = language === "fr" ? subjectFr : subjectEn;
+    const body = language === "fr" ? bodyFr : bodyEn;
+    if (!subject || !body) continue;
+    if (layout === "announcement" || layout === "spotlight") {
+      const buttonText = language === "fr" ? buttonTextFr : buttonTextEn;
+      const buttonUrl = language === "fr" ? buttonUrlFr : buttonUrlEn;
+      if (!buttonText || !buttonUrl) {
+        return {
+          ok: false,
+          error:
+            "Add a button label and link for each language before sending.",
+        };
+      }
+      if (!isHttpsUrl(buttonUrl)) {
+        return {
+          ok: false,
+          error: "Button links must use https.",
+        };
+      }
+    } else if (layout === "letter") {
+      const senderName = language === "fr" ? senderNameFr : senderNameEn;
+      if (!senderName) {
+        return {
+          ok: false,
+          error: "Add a sender name for each language before sending.",
+        };
+      }
+    }
+  }
+
+  if (imageUrl && !isHttpsUrl(imageUrl)) {
+    return { ok: false, error: "The image link must use https." };
+  }
+
   if (
     [subjectEn, subjectFr].some((subject) => subject.length > MAX_SUBJECT)
   ) {
@@ -62,7 +125,24 @@ function validateComposer(input: NewsletterComposerInput):
   if ([bodyEn, bodyFr].some((body) => body.length > MAX_BODY)) {
     return { ok: false, error: `Messages must be ${MAX_BODY.toLocaleString()} characters or fewer.` };
   }
-  return { ok: true, value: { subjectEn, subjectFr, bodyEn, bodyFr }, languages };
+  return {
+    ok: true,
+    value: {
+      layout,
+      subjectEn,
+      subjectFr,
+      bodyEn,
+      bodyFr,
+      buttonTextEn,
+      buttonTextFr,
+      buttonUrlEn,
+      buttonUrlFr,
+      imageUrl: clean(input.imageUrl),
+      senderNameEn,
+      senderNameFr,
+    },
+    languages,
+  };
 }
 
 async function guardAdmin(rateLimitName?: "newsletterAdminTest" | "newsletterAdminSend") {
@@ -154,22 +234,49 @@ export async function sendNewsletterTest(
   for (const language of validated.languages) {
     const subject = language === "fr" ? validated.value.subjectFr : validated.value.subjectEn;
     const body = language === "fr" ? validated.value.bodyFr : validated.value.bodyEn;
-    const html = buildBroadcastHtml({
+    const built = buildBroadcastHtml({
       language,
+      layout: validated.value.layout,
+      subject,
       body,
+      buttonText:
+        language === "fr" ? validated.value.buttonTextFr : validated.value.buttonTextEn,
+      buttonUrl:
+        language === "fr" ? validated.value.buttonUrlFr : validated.value.buttonUrlEn,
+      imageUrl: validated.value.imageUrl,
+      senderName:
+        language === "fr" ? validated.value.senderNameFr : validated.value.senderNameEn,
+      siteUrl,
       businessName: identity.businessName,
       postalAddress: identity.postalAddress,
       // Test emails are not broadcasts, so the Resend placeholder would show
       // literally. Point at the privacy section that explains the newsletter.
       unsubscribeUrl: `${siteUrl}/privacy#newsletter-and-email-updates`,
     });
-    if (!html) return { ok: false, error: "Could not build the test email." };
+    if (!built) return { ok: false, error: "Could not build the test email." };
+    const plain = buildBroadcastText({
+      language,
+      layout: validated.value.layout,
+      subject,
+      body,
+      buttonText:
+        language === "fr" ? validated.value.buttonTextFr : validated.value.buttonTextEn,
+      buttonUrl:
+        language === "fr" ? validated.value.buttonUrlFr : validated.value.buttonUrlEn,
+      imageUrl: validated.value.imageUrl,
+      senderName:
+        language === "fr" ? validated.value.senderNameFr : validated.value.senderNameEn,
+      businessName: identity.businessName,
+      postalAddress: identity.postalAddress,
+      unsubscribeUrl: `${siteUrl}/privacy#newsletter-and-email-updates`,
+    });
 
     const { error } = await resend.emails.send({
       from,
       to,
       subject: `[TEST ${language.toUpperCase()}] ${subject}`,
-      html,
+      html: built.html,
+      text: plain?.text,
     });
     if (error) {
       console.error("[newsletter] test send failed:", error.name, error.message);
@@ -304,6 +411,7 @@ export async function sendNewsletterBroadcast(
   if (!record) return { ok: false, error: "Could not create the send log." };
 
   const resend = new Resend(apiKey);
+  const siteUrl = getSiteUrl();
   const sentLanguages = new Set<string>(
     Array.isArray(record.sent_languages) ? record.sent_languages : []
   );
@@ -323,17 +431,46 @@ export async function sendNewsletterBroadcast(
       continue;
     }
 
-    const html = buildBroadcastHtml({
+    const built = buildBroadcastHtml({
       language,
+      layout: validated.value.layout,
+      subject:
+        language === "fr" ? validated.value.subjectFr : validated.value.subjectEn,
       body: language === "fr" ? validated.value.bodyFr : validated.value.bodyEn,
+      buttonText:
+        language === "fr" ? validated.value.buttonTextFr : validated.value.buttonTextEn,
+      buttonUrl:
+        language === "fr" ? validated.value.buttonUrlFr : validated.value.buttonUrlEn,
+      imageUrl: validated.value.imageUrl,
+      senderName:
+        language === "fr" ? validated.value.senderNameFr : validated.value.senderNameEn,
+      siteUrl,
       businessName: identity.businessName,
       postalAddress: identity.postalAddress,
       unsubscribeUrl: "{{{RESEND_UNSUBSCRIBE_URL}}}",
     });
-    if (!html) {
+    if (!built) {
       errors.push(`${language.toUpperCase()}: could not build the email.`);
       continue;
     }
+
+    const plain = buildBroadcastText({
+      language,
+      layout: validated.value.layout,
+      subject:
+        language === "fr" ? validated.value.subjectFr : validated.value.subjectEn,
+      body: language === "fr" ? validated.value.bodyFr : validated.value.bodyEn,
+      buttonText:
+        language === "fr" ? validated.value.buttonTextFr : validated.value.buttonTextEn,
+      buttonUrl:
+        language === "fr" ? validated.value.buttonUrlFr : validated.value.buttonUrlEn,
+      imageUrl: validated.value.imageUrl,
+      senderName:
+        language === "fr" ? validated.value.senderNameFr : validated.value.senderNameEn,
+      businessName: identity.businessName,
+      postalAddress: identity.postalAddress,
+      unsubscribeUrl: "{{{RESEND_UNSUBSCRIBE_URL}}}",
+    });
 
     const segmentId =
       language === "fr"
@@ -345,7 +482,8 @@ export async function sendNewsletterBroadcast(
         segmentId,
         from,
         subject: language === "fr" ? validated.value.subjectFr : validated.value.subjectEn,
-        html,
+        html: built.html,
+        text: plain?.text,
         name: `Aldriva newsletter — ${language.toUpperCase()} — ${new Date().toISOString().slice(0, 10)}`,
         send: true,
       },

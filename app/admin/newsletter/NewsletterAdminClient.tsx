@@ -1,7 +1,14 @@
 "use client";
 
-import { useState } from "react";
-import { IconSend as Send, IconMailForward as MailForward, IconLoader2 as Loader } from "@tabler/icons-react";
+import React, { useState } from "react";
+import {
+  IconSend as Send,
+  IconMailForward as MailForward,
+  IconLoader2 as Loader,
+  IconMail as Mail,
+  IconPhoto as Photo,
+  IconUser as User,
+} from "@tabler/icons-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -11,12 +18,39 @@ import {
   type NewsletterComposerInput,
   type NewsletterRecipientCounts,
 } from "@/lib/actions/newsletter-admin";
+import { NEWSLETTER_LAYOUTS } from "@/lib/newsletter-rules.mjs";
+
+const LAYOUT_LABEL: Record<string, string> = {
+  announcement: "Announcement",
+  spotlight: "Spotlight",
+  letter: "Letter",
+};
+
+const LAYOUT_HINT: Record<string, string> = {
+  announcement: "Headline, text, one button.",
+  spotlight: "Image on top, short text, one button.",
+  letter: "Plain text from a named sender.",
+};
+
+const LAYOUT_ICON: Record<string, React.ElementType> = {
+  announcement: Mail,
+  spotlight: Photo,
+  letter: User,
+};
 
 const EMPTY: NewsletterComposerInput = {
+  layout: "announcement",
   subjectEn: "",
   subjectFr: "",
   bodyEn: "",
   bodyFr: "",
+  buttonTextEn: "",
+  buttonTextFr: "",
+  buttonUrlEn: "",
+  buttonUrlFr: "",
+  imageUrl: "",
+  senderNameEn: "",
+  senderNameFr: "",
 };
 
 type Busy = "idle" | "test" | "count" | "send";
@@ -36,9 +70,13 @@ const fieldClass =
 export default function NewsletterAdminClient({
   counts,
   readiness,
+  businessName,
+  postalAddress,
 }: {
   counts: NewsletterRecipientCounts;
   readiness: Readiness;
+  businessName: string;
+  postalAddress: string;
 }) {
   const [composer, setComposer] = useState<NewsletterComposerInput>(EMPTY);
   const [activeLang, setActiveLang] = useState<"en" | "fr">("en");
@@ -54,30 +92,60 @@ export default function NewsletterAdminClient({
     return langs;
   })();
 
-  const composerMissing = (() => {
+  const previewSubject =
+    activeLang === "en" ? composer.subjectEn : composer.subjectFr;
+
+  const missingLines = (() => {
     const lines: string[] = [];
-    const entries: Array<{ language: "en" | "fr"; subject: string; body: string }> = [
-      { language: "en", subject: composer.subjectEn, body: composer.bodyEn },
-      { language: "fr", subject: composer.subjectFr, body: composer.bodyFr },
+    const entries: Array<{
+      language: "en" | "fr";
+      subject: string;
+      body: string;
+      buttonText: string;
+      buttonUrl: string;
+      senderName: string;
+    }> = [
+      {
+        language: "en",
+        subject: composer.subjectEn,
+        body: composer.bodyEn,
+        buttonText: composer.buttonTextEn,
+        buttonUrl: composer.buttonUrlEn,
+        senderName: composer.senderNameEn,
+      },
+      {
+        language: "fr",
+        subject: composer.subjectFr,
+        body: composer.bodyFr,
+        buttonText: composer.buttonTextFr,
+        buttonUrl: composer.buttonUrlFr,
+        senderName: composer.senderNameFr,
+      },
     ];
     let anyComplete = false;
     for (const entry of entries) {
       const s = entry.subject.trim();
       const b = entry.body.trim();
+      const name = entry.language === "en" ? "English" : "French";
       if (s && b) {
         anyComplete = true;
+        if (composer.layout === "announcement" || composer.layout === "spotlight") {
+          if (!entry.buttonText.trim()) lines.push(`Add a ${name} button label.`);
+          else if (!entry.buttonUrl.trim()) lines.push(`Add a ${name} button link.`);
+        } else if (composer.layout === "letter") {
+          if (!entry.senderName.trim()) lines.push(`Add a ${name} sender name.`);
+        }
         continue;
       }
       if (!s && !b) continue;
-      const name = entry.language === "en" ? "English" : "French";
       if (!s) lines.push(`Add a ${name} subject.`);
       else if (!b) lines.push(`Add a ${name} message.`);
-      else lines.push(`Add a ${name} subject and message.`);
     }
-    if (anyComplete) return [];
-    if (lines.length === 0) {
-      const name = activeLang === "en" ? "English" : "French";
-      lines.push(`Add a ${name} subject and message.`);
+    if (!anyComplete) {
+      if (lines.length === 0) {
+        const name = activeLang === "en" ? "English" : "French";
+        lines.push(`Add a ${name} subject and message.`);
+      }
     }
     return lines;
   })();
@@ -98,11 +166,10 @@ export default function NewsletterAdminClient({
     targetLanguages.length === 0 ||
     targetLanguages.every((language) => counts[language] <= 0);
 
-  const composerOrConfigMissing = composerMissing.length > 0 || configMissing.length > 0;
-  const disabled = busy !== "idle" || composerOrConfigMissing;
+  const disabled = busy !== "idle" || missingLines.length > 0 || configMissing.length > 0;
 
   let missingLine: string | null = null;
-  if (composerMissing.length > 0) missingLine = composerMissing.join(" ");
+  if (missingLines.length > 0) missingLine = missingLines.join(" ");
   else if (configMissing.length > 0) missingLine = configMissing[0];
   else if (nothingToSend) {
     missingLine =
@@ -163,6 +230,33 @@ export default function NewsletterAdminClient({
     );
   }
 
+  const paragraphs = (text: string) =>
+    text
+      .split(/\n{2,}/)
+      .filter((block) => block.trim())
+      .map((block, index) => (
+        <p key={index} className="mb-4 text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">
+          {block.split("\n").map((line, lineIndex) => (
+            <React.Fragment key={lineIndex}>
+              {line}
+              {lineIndex < block.split("\n").length - 1 && <br />}
+            </React.Fragment>
+          ))}
+        </p>
+      ));
+
+  const buttonElement = (
+    <a
+      href={composer.buttonUrlEn || composer.buttonUrlFr || "#"}
+      className="inline-block bg-orange-600 text-white px-4 py-2 text-sm font-semibold rounded-xl hover:bg-orange-700 text-decoration-none"
+    >
+      {activeLang === "en" ? composer.buttonTextEn : composer.buttonTextFr}
+    </a>
+  );
+
+  const isButtonLayout =
+    composer.layout === "announcement" || composer.layout === "spotlight";
+
   return (
     <section aria-labelledby="newsletter-compose" className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -199,6 +293,32 @@ export default function NewsletterAdminClient({
         </div>
       </div>
 
+      <div className="inline-flex items-center rounded-full border border-zinc-200 bg-white p-1 dark:border-zinc-800 dark:bg-zinc-950">
+        {NEWSLETTER_LAYOUTS.map((layout) => {
+          const Icon = LAYOUT_ICON[layout];
+          const active = composer.layout === layout;
+          return (
+            <button
+              key={layout}
+              type="button"
+              onClick={() => setComposer((previous) => ({ ...previous, layout }))}
+              aria-pressed={active}
+              className={`flex items-center gap-2 rounded-full px-4 py-1.5 text-sm font-semibold transition ${
+                active
+                  ? "bg-zinc-900 text-white"
+                  : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
+              }`}
+            >
+              <Icon className="h-4 w-4" aria-hidden="true" />
+              {LAYOUT_LABEL[layout]}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+        {LAYOUT_HINT[composer.layout]}
+      </p>
+
       <div className="grid gap-4">
         <label className="block">
           <span className="mb-1.5 block text-xs font-black uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
@@ -229,7 +349,7 @@ export default function NewsletterAdminClient({
             onChange={(event) =>
               update(activeLang === "en" ? "bodyEn" : "bodyFr", event.target.value)
             }
-            rows={12}
+            rows={10}
             maxLength={20000}
             className="font-medium"
             placeholder={
@@ -239,10 +359,91 @@ export default function NewsletterAdminClient({
             }
           />
           <span className="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">
-            Plain text. The Aldriva footer, unsubscribe link, and postal address are added
+            Plain text. The Aldriva header, footer, and unsubscribe link are added
             automatically.
           </span>
         </label>
+
+        {composer.layout === "spotlight" && (
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-black uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+              Image URL
+            </span>
+            <input
+              type="url"
+              value={composer.imageUrl}
+              onChange={(event) => update("imageUrl", event.target.value)}
+              className={fieldClass}
+              placeholder="https://example.com/newsletter-feature.jpg"
+            />
+            <span className="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">
+              Large image shown at the top of the email.
+            </span>
+          </label>
+        )}
+
+        {(composer.layout === "announcement" || composer.layout === "spotlight") && (
+          <>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-black uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                Button label ({activeLang === "en" ? "English" : "French"})
+              </span>
+              <input
+                type="text"
+                maxLength={80}
+                value={activeLang === "en" ? composer.buttonTextEn : composer.buttonTextFr}
+                onChange={(event) =>
+                  update(
+                    activeLang === "en" ? "buttonTextEn" : "buttonTextFr",
+                    event.target.value
+                  )
+                }
+                className={fieldClass}
+                placeholder={
+                  activeLang === "en" ? "Read more" : "En savoir plus"
+                }
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-black uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                Button link ({activeLang === "en" ? "English" : "French"})
+              </span>
+              <input
+                type="url"
+                maxLength={500}
+                value={activeLang === "en" ? composer.buttonUrlEn : composer.buttonUrlFr}
+                onChange={(event) =>
+                  update(activeLang === "en" ? "buttonUrlEn" : "buttonUrlFr", event.target.value)
+                }
+                className={fieldClass}
+                placeholder="https://example.com/page"
+              />
+            </label>
+          </>
+        )}
+
+        {composer.layout === "letter" && (
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-black uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+              Sender name ({activeLang === "en" ? "English" : "French"})
+            </span>
+            <input
+              type="text"
+              maxLength={120}
+              value={activeLang === "en" ? composer.senderNameEn : composer.senderNameFr}
+              onChange={(event) =>
+                update(
+                  activeLang === "en" ? "senderNameEn" : "senderNameFr",
+                  event.target.value
+                )
+              }
+              className={fieldClass}
+              placeholder={
+                activeLang === "en" ? "The Aldriva team" : "L’équipe Aldriva"
+              }
+            />
+          </label>
+        )}
       </div>
 
       {notice && (
@@ -295,6 +496,58 @@ export default function NewsletterAdminClient({
             {missingLine}
           </p>
         )}
+      </div>
+
+      <div className="mt-6 border border-zinc-200 rounded-xl p-4 dark:border-zinc-800 dark:bg-zinc-950">
+        <h3 className="text-xs font-black uppercase tracking-wide text-zinc-500 dark:text-zinc-400 mb-3">
+          Live preview
+        </h3>
+        <div className="max-w-[600px] border border-zinc-200 rounded-xl bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900 shadow-sm">
+          <div className="mb-6">
+            <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+              {businessName || "Aldriva"}
+            </p>
+            <h1 className="text-xl font-bold text-zinc-950 dark:text-zinc-100 leading-tight">
+              {previewSubject ||
+                (activeLang === "en"
+                  ? "Newsletter subject"
+                  : "Sujet de l’infolettre")}
+            </h1>
+          </div>
+          <div className="mb-6">
+            {composer.layout === "spotlight" && composer.imageUrl && (
+              <img
+                src={composer.imageUrl}
+                alt={activeLang === "en" ? composer.subjectEn : composer.subjectFr}
+                className="w-full max-w-[600px] h-auto rounded-xl mb-4 block"
+                style={{ display: composer.imageUrl ? "block" : "none" }}
+              />
+            )}
+            {composer.layout === "letter" && composer.senderNameEn && composer.senderNameFr && (
+              <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-2">
+                From{" "}
+                {activeLang === "en" ? composer.senderNameEn : composer.senderNameFr}
+              </p>
+            )}
+            {paragraphs(activeLang === "en" ? composer.bodyEn : composer.bodyFr)}
+            {isButtonLayout && (
+              <div className="mt-2">{buttonElement}</div>
+            )}
+          </div>
+          <div className="border-t border-zinc-200 pt-6 mt-6 dark:border-zinc-800">
+            <p className="text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+              <strong className="text-zinc-900 dark:text-zinc-100">
+                {businessName || "Aldriva"}
+              </strong>{" "}
+              {postalAddress ? postalAddress.replace(/\n/g, ", ") : ""}
+            </p>
+            <p className="mt-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+              <a href="#" className="underline underline-offset-4 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100">
+                Unsubscribe
+              </a>
+            </p>
+          </div>
+        </div>
       </div>
 
       <ConfirmDialog
